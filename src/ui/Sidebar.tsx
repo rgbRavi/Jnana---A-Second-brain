@@ -17,6 +17,7 @@ import { useWorkingLayout, useNotesSubView, setNotesSubView } from "../views/not
 import { allOpenNoteIds } from "../views/notes/working/layout"
 import { Home, PenLine, PanelsTopLeft, Library, Search, Network, Sparkles, Settings, FolderTree, ChevronDown, Folder, PanelLeftClose, PanelLeftDashed, PanelLeftOpen, X, ChevronUp, Check, AlertTriangle, Hourglass, Trash2 } from "lucide-react"
 import SidebarStyles from "./Sidebar.module.css"
+import { WorkspaceSwitcher } from "./WorkspaceSwitcher"
 
 const ICONS = {
   home: <Home size={18} strokeWidth={1.8} />,
@@ -116,6 +117,7 @@ export function Sidebar() {
       </div>
 
       <nav className={SidebarStyles.sidebarNav}>
+        <WorkspaceSwitcher collapsed={collapsed} />
         <NavLink to="/" end className={({ isActive }) => itemClass(isActive)} title={collapsed ? "Home" : undefined}>
           <span className={SidebarStyles.navIcon}>{ICONS.home}</span>
           <span className={SidebarStyles.label}>Home</span>

@@ -8,7 +8,7 @@ import { Sidebar } from './Sidebar'
 import { setSidebarPrefs } from '../hooks/useSidebarPrefs'
 
 vi.mock('../context/TranscriptionContext', () => ({ useTranscription: () => ({ jobs: [] }) }))
-vi.mock('../hooks/useWorkspaces', () => ({ useWorkspaces: () => ({ allWorkspaces: [] }) }))
+vi.mock('../hooks/useWorkspaces', () => ({ useWorkspaces: () => ({ allWorkspaces: [], workspaces: [] }) }))
 vi.mock('../hooks/usePluginActions', () => ({ usePluginActions: () => [] }))
 vi.mock('./editor/NoteCreator', () => ({ openComposer: vi.fn() }))
 
