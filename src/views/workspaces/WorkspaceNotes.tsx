@@ -8,7 +8,9 @@ import type { Note } from '../../types'
 import { NoteItem } from '../../ui/editor/NoteItem'
 import { NoteModal } from '../../ui/NoteModal'
 import { eventBus } from '../../lib/eventBus'
-import { log } from '../../lib/logger'
+import { scopedLog } from '../../lib/logger'
+
+const wsLog = scopedLog('workspaces')
 import { toast } from '../../lib/toast'
 import { getAllLinks } from '../../core/notes'
 import { isAutoTag } from '../../core/tags'
@@ -56,7 +58,7 @@ export function WorkspaceNotes({ workspaceId, onNewNote }: Props) {
     const refresh = () =>
       fetchFavourites()
         .then((ids) => { if (active) setFavSet(new Set(ids)) })
-        .catch((err) => log.warn('workspaces', 'favourites load failed', { error: err }))
+        .catch((err) => wsLog.warn('favourites load failed', err))
     refresh()
     eventBus.on('note:saved', refresh)
     return () => {
@@ -71,7 +73,7 @@ export function WorkspaceNotes({ workspaceId, onNewNote }: Props) {
     const refresh = () =>
       getAllLinks()
         .then((edges) => { if (active) setLinkCounts(buildLinkCounts(edges)) })
-        .catch((err) => log.warn('workspaces', 'link counts load failed', { error: err }))
+        .catch((err) => wsLog.warn('link counts load failed', err))
     refresh()
     eventBus.on('link:created', refresh)
     eventBus.on('link:removed', refresh)

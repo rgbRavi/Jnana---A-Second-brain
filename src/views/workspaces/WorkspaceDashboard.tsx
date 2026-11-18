@@ -10,7 +10,9 @@ import { getLastOpened } from '../../hooks/useSaveLastOpened'
 import { getAllLinks } from '../../core/notes'
 import { recentMedia } from '../../core/media'
 import { eventBus } from '../../lib/eventBus'
-import { log } from '../../lib/logger'
+import { scopedLog } from '../../lib/logger'
+
+const wsLog = scopedLog('workspaces')
 import { NoteModal } from '../../ui/NoteModal'
 import { relativeTime, preview } from '../home/dashboard/format'
 import type { Note, RecentMedia } from '../../types'
@@ -71,7 +73,7 @@ export function WorkspaceDashboard({ workspaceId, onGotoNotes }: Props) {
         })
         .catch((err) => {
           if (!active) return
-          log.warn('workspaces', 'dashboard load failed', { error: err })
+          wsLog.warn('dashboard load failed', err)
           setFailed(true)
           setLoaded(true)
         })

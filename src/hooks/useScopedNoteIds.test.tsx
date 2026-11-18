@@ -50,4 +50,12 @@ describe('useScopedNoteIds', () => {
     act(() => eventBus.emit('workspace:changed', null))
     await waitFor(() => expect(result.current.noteIds?.has('n3')).toBe(true))
   })
+
+  it('fails closed to an empty set when membership cannot load', async () => {
+    list.mockRejectedValue(new Error('db down'))
+    act(() => setWorkspaceScope('ws1'))
+    const { result } = renderHook(() => useScopedNoteIds())
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.noteIds).toEqual(new Set())
+  })
 })

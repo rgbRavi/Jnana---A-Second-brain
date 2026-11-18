@@ -17,7 +17,9 @@ import { openComposer } from '../../ui/editor/NoteCreator'
 import { GraphView } from '../../ui/graph/GraphView'
 import { showConfirmDialog } from '../../lib/dialog'
 import { toast } from '../../lib/toast'
-import { log } from '../../lib/logger'
+import { scopedLog } from '../../lib/logger'
+
+const wsLog = scopedLog('workspaces')
 import { WorkspaceNotes } from './WorkspaceNotes'
 import { WorkspaceDashboard } from './WorkspaceDashboard'
 import { WorkspaceInsights } from './WorkspaceInsights'
@@ -101,7 +103,7 @@ function Workspace() {
     try {
       await deleteWorkspace(id)
     } catch (e) {
-      log.error('workspaces', 'delete workspace failed', { error: e })
+      wsLog.error('delete workspace failed', e)
       toast.error(`Couldn't delete “${workspace.name}”.`)
       return
     }

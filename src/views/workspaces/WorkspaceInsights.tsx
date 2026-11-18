@@ -10,7 +10,9 @@ import { getAllLinks } from '../../core/notes'
 import { getIndexStats, getIndexTimes, staleNotes } from '../../core/ai'
 import { isAutoTag } from '../../core/tags'
 import { eventBus } from '../../lib/eventBus'
-import { log } from '../../lib/logger'
+import { scopedLog } from '../../lib/logger'
+
+const wsLog = scopedLog('workspaces')
 import { NoteModal } from '../../ui/NoteModal'
 import type { Note } from '../../types'
 import styles from './Workspaces.module.css'
@@ -74,7 +76,7 @@ export function WorkspaceInsights({ workspaceId }: Props) {
         })
         .catch((err) => {
           if (!active) return
-          log.warn('workspaces', 'insights load failed', { error: err })
+          wsLog.warn('insights load failed', err)
           setFailed(true)
           setLoaded(true)
         })

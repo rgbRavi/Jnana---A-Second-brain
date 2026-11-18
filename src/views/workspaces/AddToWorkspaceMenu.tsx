@@ -11,7 +11,9 @@ import {
   workspaceColor,
 } from '../../core/workspaces'
 import { toast } from '../../lib/toast'
-import { log } from '../../lib/logger'
+import { scopedLog } from '../../lib/logger'
+
+const wsLog = scopedLog('workspaces')
 import styles from './Workspaces.module.css'
 import panel from './WorkspacePanels.module.css'
 
@@ -53,7 +55,7 @@ export function AddToWorkspaceMenu({ noteIds, onClose }: Props) {
       })
       .catch((err) => {
         if (!active) return
-        log.warn('workspaces', 'membership load failed', { error: err })
+        wsLog.warn('membership load failed', err)
         setFailed(true)
         setLoaded(true)
       })
