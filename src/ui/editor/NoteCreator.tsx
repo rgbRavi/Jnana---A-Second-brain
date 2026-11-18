@@ -14,6 +14,7 @@ import { useNotesContext } from '../../context/NotesContext'
 import { eventBus } from '../../lib/eventBus'
 import { getWorkspaceScope } from '../../hooks/useWorkspaceScope'
 import { toast } from '../../lib/toast'
+import { scopedLog } from '../../lib/logger'
 import { addWorkspaceNote } from '../../core/workspaces'
 import { TagEditor } from '../TagEditor'
 import { ComposerSuggestions } from '../ai/ComposerSuggestions'
@@ -165,7 +166,8 @@ export function NoteCreator({ onCreate, onUpdate }: Props) {
     // When captured from inside a workspace, file the new note there too.
     const wsId = getWorkspaceScope()
     if (wsId) {
-      await addWorkspaceNote(wsId, saved.id).catch(() => {
+      await addWorkspaceNote(wsId, saved.id).catch((err) => {
+        scopedLog('workspaces').warn('add captured note to workspace failed', err)
         toast.error("Saved, but couldn't add it to the workspace.")
       })
     }

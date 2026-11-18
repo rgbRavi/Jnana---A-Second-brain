@@ -5,7 +5,7 @@
 // metrics, so each widget stays presentational. Frontend-only: reuses existing
 // core fns + the v7 backend additions (recent media, reading progress).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNotesContext } from '../../../context/NotesContext'
 import { useTranscription } from '../../../context/TranscriptionContext'
 import { getAllLinks, getFavouriteNoteIds, listNoteProgress } from '../../../core/notes'
@@ -20,7 +20,7 @@ import { logEvent } from '../../../lib/logger'
 import { eventBus } from '../../../lib/eventBus'
 import { useSuggestedPairs } from '../../../lib/suggestedLinks'
 import { useDashboardPrefs } from './useDashboardPrefs'
-import { DEFAULT_VAULT_ID, type AiProject, type Note, type RecentMedia } from '../../../types'
+import { DEFAULT_VAULT_ID, type AiProject, type IndexTime, type Note, type RecentMedia } from '../../../types'
 
 const PALETTE = [
   '#7c6af7', '#3fb950', '#e3b341', '#3ba7f7', '#f778ba', '#a371f7',
@@ -126,16 +126,14 @@ export function useDashboardData(): DashboardData {
   const [allProjects, setProjects] = useState<AiProject[]>([])
   const [projectCounts, setProjectCounts] = useState<Record<string, number>>({})
   const [indexedCount, setIndexedCount] = useState(0)
-  // The list, not just its length: the "Need indexing" tile indexes exactly these.
-  const [stale, setStale] = useState<Note[]>([])
+  // Raw index times; "Need indexing" and the indexed % derive from these over the
+  // (possibly workspace-scoped) notes, so they follow the scope without a refresh.
+  const [indexTimes, setIndexTimes] = useState<IndexTime[]>([])
   const [progress, setProgress] = useState<Record<string, number>>({})
   const [imports, setImports] = useState<RecentMedia[]>([])
   const [favIds, setFavIds] = useState<string[]>([])
   const [loaded, setLoaded] = useState(false)
   const [failedParts, setFailedParts] = useState<string[]>([])
-
-  const notesRef = useRef(notes)
-  notesRef.current = notes
 
   const refresh = useCallback(async () => {
     try {
@@ -159,7 +157,7 @@ export function useDashboardData(): DashboardData {
       setRawLinks(allLinks)
       setProjects(projs)
       setIndexedCount(stats.indexedNoteCount)
-      setStale(stats.indexedNoteCount > 0 ? staleNotes(notesRef.current, times) : [])
+      setIndexTimes(times)
       setProgress(Object.fromEntries(prog.map((p) => [p.noteId, p.progress])))
       setImports(media)
       setFavIds(favs)
@@ -223,6 +221,11 @@ export function useDashboardData(): DashboardData {
     }
 
     const embeddable = notes.filter(hasEmbeddableText).length
+    // The index count is vault-wide; while scoped, count only the workspace's indexed notes.
+    const indexedIds = new Set(indexTimes.map((t) => t.noteId))
+    const indexedHere = noteIds ? notes.filter((n) => indexedIds.has(n.id)).length : indexedCount
+    // The list, not just its length: the "Need indexing" tile indexes exactly these.
+    const stale = indexedCount > 0 ? staleNotes(notes, indexTimes) : []
 
     const orphanCount = notes.filter((n) => !degree.get(n.id)).length
     // Untagged = no tags at all, so this matches the Notes view's `untagged`
@@ -338,9 +341,9 @@ export function useDashboardData(): DashboardData {
         // note never gets a vector, so counting it would cap the bar below 100%
         // even with nothing left to index. Clamped because a PDF-only note can
         // be indexed off its attachment text while failing this test.
-        indexedPct: embeddable > 0 ? Math.min(100, Math.round((indexedCount / embeddable) * 100)) : 100,
+        indexedPct: embeddable > 0 ? Math.min(100, Math.round((indexedHere / embeddable) * 100)) : 100,
         embeddable,
-        indexedNotes: Math.min(indexedCount, embeddable),
+        indexedNotes: Math.min(indexedHere, embeddable),
       },
       orphanCount,
       untaggedCount,
@@ -356,7 +359,7 @@ export function useDashboardData(): DashboardData {
       streak,
       graph: { nodes: snapNodes, links: snapLinks },
     }
-  }, [notes, links, allProjects, activeVaultId, projectCounts, indexedCount, stale, progress, imports, favIds, jobs, notesLoading, scopeLoading, loaded])
+  }, [notes, links, allProjects, activeVaultId, projectCounts, indexedCount, indexTimes, noteIds, progress, imports, favIds, jobs, notesLoading, scopeLoading, loaded])
 
   return { ...data, failedParts, suggestedConnections: suggested.pairs.length, refresh }
 }

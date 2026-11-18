@@ -17,7 +17,7 @@ function Graph(){
     // Scope the main graph to the active vault (Obsidian-style) — switching vaults
     // swaps which nodes/edges appear, via GraphView's existing scopeIds path.
     const activeVaultId = useActiveVaultId()
-    const { workspaceId, noteIds } = useScopedNoteIds()
+    const { workspaceId, noteIds, loading } = useScopedNoteIds()
     const scopeIds = useMemo(
         () => new Set(inScope(notes.filter((n) => (n.vaultId ?? DEFAULT_VAULT_ID) === activeVaultId), noteIds).map((n) => n.id)),
         [notes, activeVaultId, noteIds],
@@ -26,7 +26,9 @@ function Graph(){
         <div className="graph-view">
             <ScopeChip />
             <div className="graph-view-body">
-                <GraphView onCreate={create} onUpdate={update} onRemove={remove} scopeIds={scopeIds} scopeNoun={workspaceId ? "workspace" : "vault"} />
+                {loading
+                    ? <div className="note-empty">Loading graph…</div>
+                    : <GraphView onCreate={create} onUpdate={update} onRemove={remove} scopeIds={scopeIds} scopeNoun={workspaceId ? "workspace" : "vault"} />}
             </div>
         </div>
     )

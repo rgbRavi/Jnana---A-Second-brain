@@ -24,6 +24,7 @@ import { DashboardGrid } from './components/DashboardGrid'
 import { HeroSection, type DashboardActions } from './sections'
 import { CustomizePanel } from './CustomizePanel'
 import { LayoutSwitcher } from './LayoutSwitcher'
+import { ScopeChip } from '../../../ui/ScopeChip'
 import { COLLAPSED_H, GRID_COLS, GRID_MARGIN, ROW_HEIGHT, type GridItem, type SectionId } from './types'
 
 /** "a", "a and b", "a, b and c" */
@@ -179,6 +180,7 @@ export function Dashboard() {
           <p className={styles.dashSubtitle}>
             {data.totals.notes} note{data.totals.notes === 1 ? '' : 's'} · {data.totals.connections} link{data.totals.connections === 1 ? '' : 's'}
           </p>
+          <ScopeChip />
         </div>
         <div className={styles.dashboardActions}>
           <button type="button" className={styles.iconBtn} title="Refresh" aria-label="Refresh" aria-busy={refreshing} onClick={manualRefresh}>

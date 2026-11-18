@@ -204,7 +204,7 @@ function Workspace() {
 
       <div className={styles.tabBody} id="ws-tabpanel" role="tabpanel" aria-labelledby={`ws-tab-${tab}`}>
         {tab === 'dashboard' && <WorkspaceDashboard workspaceId={id} onGotoNotes={() => setTab('notes')} />}
-        {tab === 'notes' && <WorkspaceNotes workspaceId={id} onNewNote={openComposer} />}
+        {tab === 'notes' && <WorkspaceNotes workspaceId={id} onNewNote={() => { setWorkspaceScope(id); openComposer() }} />}
         {tab === 'graph' && (
           <GraphView onCreate={create} onUpdate={update} onRemove={remove} scopeIds={scopeIds} instanceKey={`ws:${id}`} />
         )}

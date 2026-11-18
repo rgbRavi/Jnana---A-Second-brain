@@ -43,7 +43,7 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
         aria-haspopup="menu"
         aria-expanded={!!at}
         title={collapsed ? `Workspace: ${name}` : undefined}
-        aria-label={collapsed ? `Workspace: ${name}` : undefined}
+        aria-label={`Workspace: ${name}`}
         onClick={open}
       >
         <span

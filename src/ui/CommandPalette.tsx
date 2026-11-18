@@ -321,7 +321,7 @@ export function CommandPalette() {
           labelNode: <Highlighted text={title} terms={terms} />,
           detail: snippet ? <Highlighted text={snippet} terms={terms} /> : undefined,
           run: () => openNoteById(String(r.id)),
-          }
+        }
       }
       noteItems = inside.slice(0, 8).map(toItem)
       outsideItems = outside.slice(0, 8).map(toItem)
@@ -335,7 +335,7 @@ export function CommandPalette() {
     // Typing is mostly looking for a note, so notes lead once there's a query.
     return [
       { title: 'Notes', items: noteItems },
-      { title: `Outside ${scopeName ?? ''}`, items: outsideItems },
+      { title: `Outside ${scopeName ?? 'this workspace'}`, items: outsideItems },
       { title: 'AI', items: meaningItems },
       { title: 'Commands', items: cmdItems },
       { title: 'Settings', items: settingItems },
