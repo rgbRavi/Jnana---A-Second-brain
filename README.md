@@ -93,6 +93,11 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
 - Templates (Research / Course / Writing / …), per-workspace icon & colour, note-count badges,
   pinned + open workspaces in the sidebar (each workspace reopens on the tab you left it on), and
   quick-note capture straight into the active workspace
+- **Pick a workspace to focus on** — the switcher at the top of the sidebar narrows Home, Notes, the
+  Graph, search and AI to that workspace (a chip shows where you are; "Show all notes" undoes it).
+  Search never hides a match: results outside the workspace still appear under "Outside …". Links
+  and opening a note work as always, and deleting the workspace or switching vaults returns you to
+  All notes
 
 ### Canvas (freeform board)
 - A pannable / zoomable **spatial board per workspace** — drop **note cards**, text cards,
@@ -169,7 +174,7 @@ through Rust to only the host you configured.
 - **Local vector store** — embeddings live in SQLite; semantic search runs in-process (no vector DB)
 - **Hybrid providers** — chat and embeddings are independent: e.g. embed locally with Ollama while
   chatting through a cloud API
-- **Workspace scope** — point AI chat (and Search) at the whole vault or a single workspace
+- **Workspace scope** — the sidebar workspace switcher also points AI chat at the whole vault or a single workspace
 - **Adaptive Rules** — write reusable instructions ("Rules"), tick which apply per chat or per project
   (a project shares its rules with every chat under it), and Jnana keeps re-injecting them so the AI
   stays on-instruction deep into long conversations. How and when rules refresh — and how they're

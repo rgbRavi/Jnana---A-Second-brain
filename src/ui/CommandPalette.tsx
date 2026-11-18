@@ -5,6 +5,9 @@ import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, t
 import { useNavigate } from 'react-router-dom'
 import { useNotesContext } from '../context/NotesContext'
 import { useWorkspaces } from '../hooks/useWorkspaces'
+import { setWorkspaceScope } from '../hooks/useWorkspaceScope'
+import { useScopedNoteIds } from '../hooks/useScopedNoteIds'
+import { splitByScope } from '../lib/scopeNotes'
 import { eventBus } from '../lib/eventBus'
 import { openComposer } from './editor/NoteCreator'
 import { workspaceColor } from '../core/workspaces'
@@ -95,6 +98,8 @@ export function CommandPalette() {
   const [{ showDeveloperOptions }] = useGeneralSettings()
   const { notes, create } = useNotesContext()
   const { workspaces } = useWorkspaces()
+  const { workspaceId: scopeId, noteIds } = useScopedNoteIds()
+  const scopeName = scopeId ? workspaces.find((w) => w.id === scopeId)?.name ?? null : null
   const vaultId = useActiveVaultId()
   // Re-render when the note-type registry changes so a plugin loaded *after* mount
   // (built-ins register synchronously, but installed plugins load async at boot)
@@ -277,7 +282,13 @@ export function CommandPalette() {
         run: () => goto(`/workspaces/${w.id}`),
       }))
 
-    const cmdItems = q ? commands.filter((c) => c.label.toLowerCase().includes(q)) : commands
+    const allCommands: Item[] = scopeName
+      ? [
+          { key: 'cmd:scope-clear', icon: '🌐', label: `Show all notes (leave ${scopeName})`, run: () => { setWorkspaceScope(null); close() } },
+          ...commands,
+        ]
+      : commands
+    const cmdItems = q ? allCommands.filter((c) => c.label.toLowerCase().includes(q)) : allCommands
 
     // Settings only surface once you type, so the default list stays short.
     const settingItems: Item[] = q
@@ -294,23 +305,26 @@ export function CommandPalette() {
       : []
 
     let noteItems: Item[] = []
+    let outsideItems: Item[] = []
     if (q && noteIndex) {
-      noteItems = searchNotes(raw, noteIndex)
-        .slice(0, 8)
-        .map((r) => {
-          const doc = r as unknown as { title?: string; content?: string }
-          const terms = r.terms?.length ? r.terms : r.queryTerms ?? []
-          const title = doc.title || 'Untitled'
-          const snippet = snippetAround(plainText(doc.content), terms, 50, 90, 120)
-          return {
-            key: `note:${r.id}`,
-            icon: '📄',
-            label: title,
-            labelNode: <Highlighted text={title} terms={terms} />,
-            detail: snippet ? <Highlighted text={snippet} terms={terms} /> : undefined,
-            run: () => openNoteById(String(r.id)),
+      // Split before slicing so a crowd of outside matches can't hide in-scope ones.
+      const { inside, outside } = splitByScope(searchNotes(raw, noteIndex), (r) => String(r.id), noteIds)
+      const toItem = (r: (typeof inside)[number]): Item => {
+        const doc = r as unknown as { title?: string; content?: string }
+        const terms = r.terms?.length ? r.terms : r.queryTerms ?? []
+        const title = doc.title || 'Untitled'
+        const snippet = snippetAround(plainText(doc.content), terms, 50, 90, 120)
+        return {
+          key: `note:${r.id}`,
+          icon: '📄',
+          label: title,
+          labelNode: <Highlighted text={title} terms={terms} />,
+          detail: snippet ? <Highlighted text={snippet} terms={terms} /> : undefined,
+          run: () => openNoteById(String(r.id)),
           }
-        })
+      }
+      noteItems = inside.slice(0, 8).map(toItem)
+      outsideItems = outside.slice(0, 8).map(toItem)
     }
 
     const meaningItems: Item[] =
@@ -321,13 +335,14 @@ export function CommandPalette() {
     // Typing is mostly looking for a note, so notes lead once there's a query.
     return [
       { title: 'Notes', items: noteItems },
+      { title: `Outside ${scopeName ?? ''}`, items: outsideItems },
       { title: 'AI', items: meaningItems },
       { title: 'Commands', items: cmdItems },
       { title: 'Settings', items: settingItems },
       { title: 'Workspaces', items: wsItems },
     ].filter((g) => g.items.length > 0)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, meaning, meaningState, aiReady, workspaces, commands, noteIndex, notes, showDeveloperOptions])
+  }, [query, meaning, meaningState, aiReady, workspaces, commands, noteIndex, notes, showDeveloperOptions, noteIds, scopeName])
 
   // Flatten for keyboard navigation.
   const flat = useMemo(() => groups.flatMap((g) => g.items), [groups])

@@ -2,7 +2,20 @@
 // Copyright (c) 2026 Jnana Project
 
 import { describe, expect, it } from 'vitest'
-import { inScope } from './scopeNotes'
+import { inScope, splitByScope } from './scopeNotes'
+
+describe('splitByScope', () => {
+  const items = [{ id: 'a' }, { id: 'b' }, { id: 'c' }]
+  it('keeps order within each side', () => {
+    expect(splitByScope(items, (i) => i.id, new Set(['b']))).toEqual({
+      inside: [{ id: 'b' }],
+      outside: [{ id: 'a' }, { id: 'c' }],
+    })
+  })
+  it('puts everything inside when unscoped', () => {
+    expect(splitByScope(items, (i) => i.id, null)).toEqual({ inside: items, outside: [] })
+  })
+})
 
 describe('inScope', () => {
   it('passes through when unscoped', () => {
