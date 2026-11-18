@@ -240,6 +240,15 @@ body {
   min-height: 0;
   position: relative;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Holds the canvas below the optional ScopeChip so it keeps the remaining height. */
+.graph-view-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
 }
 
 /* Muted, centered empty/loading caption (search results, graph loading, …). */

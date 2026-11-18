@@ -14,6 +14,8 @@ import { listProjects, listProjectKnowledge } from '../../../core/aiWorkspace'
 import { getIndexStats, getIndexTimes, hasEmbeddableText, staleNotes } from '../../../core/ai'
 import { getLastOpened } from '../../../hooks/useSaveLastOpened'
 import { useActiveVaultId } from '../../../hooks/useVaults'
+import { useScopedNoteIds } from '../../../hooks/useScopedNoteIds'
+import { inScope } from '../../../lib/scopeNotes'
 import { logEvent } from '../../../lib/logger'
 import { eventBus } from '../../../lib/eventBus'
 import { useSuggestedPairs } from '../../../lib/suggestedLinks'
@@ -114,9 +116,10 @@ export function useDashboardData(): DashboardData {
   // metrics (counts, orphans, clusters, activity, snapshot graph, favourites) are
   // computed over just this vault's notes, and links are filtered to in-vault ends.
   const activeVaultId = useActiveVaultId()
+  const { noteIds, loading: scopeLoading } = useScopedNoteIds()
   const notes = useMemo(
-    () => allNotes.filter((n) => (n.vaultId ?? DEFAULT_VAULT_ID) === activeVaultId),
-    [allNotes, activeVaultId],
+    () => inScope(allNotes.filter((n) => (n.vaultId ?? DEFAULT_VAULT_ID) === activeVaultId), noteIds),
+    [allNotes, activeVaultId, noteIds],
   )
 
   const [rawLinks, setRawLinks] = useState<[string, string][]>([])
@@ -325,7 +328,7 @@ export function useDashboardData(): DashboardData {
     }))
 
     return {
-      loading: notesLoading || !loaded,
+      loading: notesLoading || scopeLoading || !loaded,
       notes,
       totals: {
         notes: notes.length,
@@ -353,7 +356,7 @@ export function useDashboardData(): DashboardData {
       streak,
       graph: { nodes: snapNodes, links: snapLinks },
     }
-  }, [notes, links, allProjects, activeVaultId, projectCounts, indexedCount, stale, progress, imports, favIds, jobs, notesLoading, loaded])
+  }, [notes, links, allProjects, activeVaultId, projectCounts, indexedCount, stale, progress, imports, favIds, jobs, notesLoading, scopeLoading, loaded])
 
   return { ...data, failedParts, suggestedConnections: suggested.pairs.length, refresh }
 }

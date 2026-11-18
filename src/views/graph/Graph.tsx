@@ -6,6 +6,9 @@ import { GraphView } from "../../ui/graph/GraphView"
 import { useNotesContext } from "../../context/NotesContext"
 import { useActiveVaultId } from "../../hooks/useVaults"
 import { DEFAULT_VAULT_ID } from "../../types"
+import { useScopedNoteIds } from "../../hooks/useScopedNoteIds"
+import { inScope } from "../../lib/scopeNotes"
+import { ScopeChip } from "../../ui/ScopeChip"
 
 function Graph(){
 
@@ -14,13 +17,17 @@ function Graph(){
     // Scope the main graph to the active vault (Obsidian-style) — switching vaults
     // swaps which nodes/edges appear, via GraphView's existing scopeIds path.
     const activeVaultId = useActiveVaultId()
+    const { workspaceId, noteIds } = useScopedNoteIds()
     const scopeIds = useMemo(
-        () => new Set(notes.filter((n) => (n.vaultId ?? DEFAULT_VAULT_ID) === activeVaultId).map((n) => n.id)),
-        [notes, activeVaultId],
+        () => new Set(inScope(notes.filter((n) => (n.vaultId ?? DEFAULT_VAULT_ID) === activeVaultId), noteIds).map((n) => n.id)),
+        [notes, activeVaultId, noteIds],
     )
     return(
         <div className="graph-view">
-            <GraphView onCreate={create} onUpdate={update} onRemove={remove} scopeIds={scopeIds} scopeNoun="vault" />
+            <ScopeChip />
+            <div className="graph-view-body">
+                <GraphView onCreate={create} onUpdate={update} onRemove={remove} scopeIds={scopeIds} scopeNoun={workspaceId ? "workspace" : "vault"} />
+            </div>
         </div>
     )
 }
