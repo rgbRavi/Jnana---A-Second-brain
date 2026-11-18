@@ -6,34 +6,24 @@ import { createPortal } from 'react-dom'
 import { ChevronDown, Folder } from 'lucide-react'
 import { useEscapeKey } from '../hooks/useEscapeKey'
 import { useWorkspaces } from '../hooks/useWorkspaces'
-import { getActiveWorkspaceId } from '../hooks/useActiveWorkspace'
-import { useAiScope, setScopeMode, setScopeWorkspace, type AiScope } from '../hooks/useAiScope'
+import { useWorkspaceScope, setWorkspaceScope } from '../hooks/useWorkspaceScope'
 import type { Workspace } from '../types'
 import styles from './ScopeBar.module.css'
 
 /**
- * Compact "from: Entire vault ▾" scope picker for the AI composer: range over
- * the whole vault or a single workspace. Writes the persisted AI-scope store,
- * which the AI view reads via useScopedNoteIds.
+ * Compact "from: All notes ▾" scope picker for the AI composer: range over
+ * all notes or a single workspace. Writes the app-wide workspace scope, which
+ * the AI view reads via useScopedNoteIds.
  */
 export function ScopeBar() {
-  const scope = useAiScope()
+  const scope = useWorkspaceScope()
   const { workspaces } = useWorkspaces()
-
-  // Default the workspace selection when first switching to workspace scope.
-  useEffect(() => {
-    if (scope.mode === 'workspace' && !scope.workspaceId && workspaces.length > 0) {
-      const preferred = getActiveWorkspaceId()
-      const exists = preferred && workspaces.some((w) => w.id === preferred)
-      setScopeWorkspace(exists ? preferred : workspaces[0].id)
-    }
-  }, [scope.mode, scope.workspaceId, workspaces])
 
   const [open, setOpen] = useState(false)
   const btnRef = useRef<HTMLButtonElement>(null)
 
-  const current = scope.mode === 'workspace' ? workspaces.find((w) => w.id === scope.workspaceId) : null
-  const label = scope.mode === 'vault' ? 'Entire vault' : current?.name ?? 'Workspace'
+  const current = scope ? workspaces.find((w) => w.id === scope) : null
+  const label = !scope ? 'All notes' : current?.name ?? 'Workspace'
 
   const menu = open && (
     <ScopeMenu
@@ -63,7 +53,7 @@ export function ScopeBar() {
   )
 }
 
-/** Portaled menu listing the vault and each workspace; opens upward (the trigger sits above the composer). */
+/** Portaled menu listing All notes and each workspace; opens upward (the trigger sits above the composer). */
 function ScopeMenu({
   anchor,
   workspaces,
@@ -72,7 +62,7 @@ function ScopeMenu({
 }: {
   anchor: RefObject<HTMLButtonElement | null>
   workspaces: Workspace[]
-  scope: AiScope
+  scope: string | null
   onClose: () => void
 }) {
   const menuRef = useRef<HTMLDivElement>(null)
@@ -114,7 +104,7 @@ function ScopeMenu({
   }
 
   if (!pos) return null
-  const vaultOn = scope.mode === 'vault'
+  const vaultOn = scope === null
   return createPortal(
     <>
       <div className={styles.backdrop} onMouseDown={onClose} />
@@ -130,13 +120,13 @@ function ScopeMenu({
           role="menuitemradio"
           aria-checked={vaultOn}
           className={`${styles.menuItem} ${vaultOn ? styles.menuItemOn : ''}`}
-          onClick={() => { setScopeMode('vault'); onClose() }}
+          onClick={() => { setWorkspaceScope(null); onClose() }}
         >
-          Entire vault
+          All notes
         </button>
         {workspaces.length === 0 && <div className={styles.menuEmpty}>No workspaces yet</div>}
         {workspaces.map((w) => {
-          const on = scope.mode === 'workspace' && scope.workspaceId === w.id
+          const on = scope === w.id
           return (
             <button
               key={w.id}
@@ -144,7 +134,7 @@ function ScopeMenu({
               role="menuitemradio"
               aria-checked={on}
               className={`${styles.menuItem} ${on ? styles.menuItemOn : ''}`}
-              onClick={() => { setScopeWorkspace(w.id); setScopeMode('workspace'); onClose() }}
+              onClick={() => { setWorkspaceScope(w.id); onClose() }}
             >
               {w.icon ? <span aria-hidden>{w.icon}</span> : <Folder size={14} aria-hidden />}
               <span className={styles.menuText}>{w.name}</span>

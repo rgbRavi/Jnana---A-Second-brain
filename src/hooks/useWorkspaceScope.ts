@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 // App-wide workspace scope: a workspace id, or null = "All notes". Persisted
-// module store (localStorage + useSyncExternalStore), mirroring useAiScope.
+// module store (localStorage + useSyncExternalStore), mirroring useActiveWorkspace.
 // Deliberately no migration from the legacy 'jnana.ai.scope' key.
 
 import { useSyncExternalStore } from 'react'

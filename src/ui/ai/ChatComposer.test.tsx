@@ -12,7 +12,6 @@ vi.mock('@tauri-apps/api/webview', () => ({
 }))
 vi.mock('./RulesPicker', () => ({ RulesBody: () => null }))
 vi.mock('../../hooks/useWorkspaces', () => ({ useWorkspaces: () => ({ workspaces: [] }) }))
-vi.mock('../../hooks/useActiveWorkspace', () => ({ getActiveWorkspaceId: () => null }))
 
 const preset = (id: string, name: string) => ({
   id, name, provider: 'openai', baseUrl: '', model: 'm', systemPrompt: '', hasApiKey: true,

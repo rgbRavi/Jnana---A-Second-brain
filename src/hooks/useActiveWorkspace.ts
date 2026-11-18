@@ -1,22 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-// Active-workspace preferences: which workspace is "current" (drives quick-note
-// capture + AI scope) and which workspaces are open in the sidebar. Persisted
+// Open-workspace preferences: which workspaces are open in the sidebar (the
+// active scope itself lives in useWorkspaceScope). Persisted
 // module store (localStorage + useSyncExternalStore), same pattern as
 // useSidebarPrefs.
 
 import { useSyncExternalStore } from 'react'
 
 export interface ActiveWorkspaceState {
-  activeWorkspaceId: string | null
   /** Workspaces the user has opened this session/run — shown in the sidebar's
    *  collapsible "Open workspaces" section until explicitly closed (×). */
   openWorkspaceIds: string[]
 }
 
 const STORAGE_KEY = 'jnana.workspace.active'
-const DEFAULTS: ActiveWorkspaceState = { activeWorkspaceId: null, openWorkspaceIds: [] }
+const DEFAULTS: ActiveWorkspaceState = { openWorkspaceIds: [] }
 
 function load(): ActiveWorkspaceState {
   try {
@@ -24,8 +23,10 @@ function load(): ActiveWorkspaceState {
     if (!raw) return DEFAULTS
     // Workspace pinning was removed: fold any formerly pinned workspaces into
     // the open list so they stay in the sidebar (closable like any other).
-    const { pinnedWorkspaceIds = [], ...saved } = JSON.parse(raw) as Partial<ActiveWorkspaceState> & {
+    // Stored objects may still carry the removed `activeWorkspaceId`; it is dropped.
+    const { pinnedWorkspaceIds = [], activeWorkspaceId: _legacy, ...saved } = JSON.parse(raw) as Partial<ActiveWorkspaceState> & {
       pinnedWorkspaceIds?: string[]
+      activeWorkspaceId?: string | null
     }
     const open = saved.openWorkspaceIds ?? []
     return {
@@ -51,11 +52,6 @@ function commit(next: ActiveWorkspaceState) {
   listeners.forEach((l) => l())
 }
 
-export function setActiveWorkspace(id: string | null): void {
-  if (id === state.activeWorkspaceId) return
-  commit({ ...state, activeWorkspaceId: id })
-}
-
 /** Add a workspace to the "open" list (no-op if already there). Called on visit. */
 export function openWorkspace(id: string): void {
   if (!id || state.openWorkspaceIds.includes(id)) return
@@ -66,11 +62,6 @@ export function openWorkspace(id: string): void {
 export function closeWorkspace(id: string): void {
   if (!state.openWorkspaceIds.includes(id)) return
   commit({ ...state, openWorkspaceIds: state.openWorkspaceIds.filter((x) => x !== id) })
-}
-
-/** Non-reactive read — for the composer's auto-add-on-save. */
-export function getActiveWorkspaceId(): string | null {
-  return state.activeWorkspaceId
 }
 
 function subscribe(listener: () => void): () => void {

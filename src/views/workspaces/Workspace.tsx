@@ -8,7 +8,8 @@ import { useNotesContext } from '../../context/NotesContext'
 import { useWorkspaces } from '../../hooks/useWorkspaces'
 import { useWorkspaceNotes } from '../../hooks/useWorkspaceNotes'
 import { useWorkspaceTab, setWorkspaceTab, type WorkspaceTab } from './useWorkspaceTab'
-import { setActiveWorkspace, openWorkspace, closeWorkspace } from '../../hooks/useActiveWorkspace'
+import { openWorkspace, closeWorkspace } from '../../hooks/useActiveWorkspace'
+import { getWorkspaceScope, setWorkspaceScope } from '../../hooks/useWorkspaceScope'
 import { getActiveVaultId, setActiveVaultId } from '../../hooks/useVaults'
 import { deleteWorkspace, workspaceColor } from '../../core/workspaces'
 import { exportNotes, toastExported } from '../../core/export'
@@ -65,15 +66,13 @@ function Workspace() {
   // Opening a workspace switches the app to its vault, so the page's vault-scoped
   // content (its notes, graph, dashboard) matches — same as opening a cross-vault
   // note. Covers the sidebar, command palette, and direct URLs.
+  // Entering a workspace also makes it the app-wide scope (left set on exit;
+  // only Close clears it). Vault switch first, so the scope never outruns it.
   useEffect(() => {
-    if (workspace && workspace.vaultId !== getActiveVaultId()) setActiveVaultId(workspace.vaultId)
-  }, [workspace?.vaultId])
-
-  // Mark this workspace active while open (drives quick-note capture + AI scope).
-  useEffect(() => {
-    setActiveWorkspace(id)
-    return () => setActiveWorkspace(null)
-  }, [id])
+    if (!workspace) return
+    if (workspace.vaultId !== getActiveVaultId()) setActiveVaultId(workspace.vaultId)
+    setWorkspaceScope(id)
+  }, [id, workspace?.vaultId])
 
   // Add to the sidebar's "Open workspaces" list once we know it's a real one.
   useEffect(() => {
@@ -113,6 +112,7 @@ function Workspace() {
   // Close = dismiss from the sidebar's "Open workspaces" list AND return to the
   // all-workspaces view (the "← Workspaces" link only returns; it stays open).
   const handleClose = () => {
+    if (getWorkspaceScope() === id) setWorkspaceScope(null)
     closeWorkspace(id)
     navigate('/workspaces')
   }

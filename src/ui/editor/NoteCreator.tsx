@@ -12,7 +12,8 @@ import { useFavourites } from '../../hooks/useFavourites'
 import { useComposerOptions, getComposerOptions } from '../../hooks/useComposerOptions'
 import { useNotesContext } from '../../context/NotesContext'
 import { eventBus } from '../../lib/eventBus'
-import { getActiveWorkspaceId } from '../../hooks/useActiveWorkspace'
+import { getWorkspaceScope } from '../../hooks/useWorkspaceScope'
+import { toast } from '../../lib/toast'
 import { addWorkspaceNote } from '../../core/workspaces'
 import { TagEditor } from '../TagEditor'
 import { ComposerSuggestions } from '../ai/ComposerSuggestions'
@@ -162,8 +163,12 @@ export function NoteCreator({ onCreate, onUpdate }: Props) {
     await onUpdate(saved.id, saved.title, saved.content, tags)
     if (saveFavourite) await addToFavourites(saved.id)
     // When captured from inside a workspace, file the new note there too.
-    const wsId = getActiveWorkspaceId()
-    if (wsId) await addWorkspaceNote(wsId, saved.id).catch(() => {})
+    const wsId = getWorkspaceScope()
+    if (wsId) {
+      await addWorkspaceNote(wsId, saved.id).catch(() => {
+        toast.error("Saved, but couldn't add it to the workspace.")
+      })
+    }
     setTitle('')
     setContent('')
     setTags([])
