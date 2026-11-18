@@ -25,6 +25,7 @@ import { ThemeStudioOverlay } from "./ui/settings/appearance/ThemeStudioOverlay"
 import { NotesProvider, useNotesContext } from "./context/NotesContext";
 import { TranscriptionProvider } from "./context/TranscriptionContext";
 import { useActiveVaultId } from "./hooks/useVaults";
+import { useWorkspaceScopeGuard } from "./hooks/useWorkspaceScopeGuard";
 import { setVaultScope } from "./core/ai";
 import { DEFAULT_VAULT_ID } from "./types";
 import { useSaveLastOpened } from "./hooks/useSaveLastOpened";
@@ -75,6 +76,7 @@ function AppInner() {
     const navigate = useNavigate()
     const { create, update, notes } = useNotesContext()
     const activeVaultId = useActiveVaultId()
+    useWorkspaceScopeGuard()
     // Keep RAG retrieval constrained to the active vault app-wide (orthogonal to
     // the workspace scope the AI view may set) — so AI never surfaces notes from
     // another vault. Recomputed as notes are created / moved between vaults.

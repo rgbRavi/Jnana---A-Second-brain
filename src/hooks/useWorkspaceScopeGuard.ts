@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Jnana Project
+
+// Drops the app-wide workspace scope when its workspace is deleted or lives in
+// another vault. A just-created workspace becomes the scope before this hook's
+// own list has refetched, so "absent from the snapshot" alone is not enough:
+// we only clear on (a) wrong vault, (b) seen earlier then gone, or (c) absent
+// from the first loaded snapshot (stale id persisted from a previous run).
+
+import { useEffect, useRef } from 'react'
+import { useWorkspaces } from './useWorkspaces'
+import { useActiveVaultId } from './useVaults'
+import { useWorkspaceScope, setWorkspaceScope } from './useWorkspaceScope'
+
+export function useWorkspaceScopeGuard(): void {
+  const { allWorkspaces, loading } = useWorkspaces()
+  const activeVaultId = useActiveVaultId()
+  const scope = useWorkspaceScope()
+  const seen = useRef<Set<string>>(new Set())
+  const firstLoad = useRef(true)
+
+  useEffect(() => {
+    if (loading) return
+    const isFirst = firstLoad.current
+    firstLoad.current = false
+    if (scope) {
+      const ws = allWorkspaces.find((w) => w.id === scope)
+      const gone = !ws && (isFirst || seen.current.has(scope))
+      if (gone || (ws && ws.vaultId !== activeVaultId)) setWorkspaceScope(null)
+    }
+    for (const w of allWorkspaces) seen.current.add(w.id)
+  }, [allWorkspaces, loading, activeVaultId, scope])
+}
