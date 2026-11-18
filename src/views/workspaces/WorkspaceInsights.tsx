@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { BrainCircuit, Link2, Sprout, Tag } from 'lucide-react'
 import { useNotesContext } from '../../context/NotesContext'
 import { useWorkspaceNotes } from '../../hooks/useWorkspaceNotes'
 import { useActiveVaultId } from '../../hooks/useVaults'
@@ -9,13 +10,22 @@ import { getAllLinks } from '../../core/notes'
 import { getIndexStats, getIndexTimes, staleNotes } from '../../core/ai'
 import { isAutoTag } from '../../core/tags'
 import { eventBus } from '../../lib/eventBus'
+import { log } from '../../lib/logger'
 import { NoteModal } from '../../ui/NoteModal'
 import type { Note } from '../../types'
 import styles from './Workspaces.module.css'
+import panel from './WorkspacePanels.module.css'
 
 interface Props {
   workspaceId: string
 }
+
+const Title = ({ icon: Icon, children }: { icon: typeof Tag; children: string }) => (
+  <h3 className={panel.title}>
+    <Icon size={14} aria-hidden className={panel.titleIcon} />
+    {children}
+  </h3>
+)
 
 interface Pair {
   a: Note
@@ -39,19 +49,35 @@ export function WorkspaceInsights({ workspaceId }: Props) {
   const [indexed, setIndexed] = useState(0)
   const [openNote, setOpenNote] = useState<Note | null>(null)
 
+  const [loaded, setLoaded] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
+  const retry = useCallback(() => { setFailed(false); setReloadKey((k) => k + 1) }, [])
+
   const scopeIds = useMemo(() => new Set(notes.map((n) => n.id)), [notes])
 
   useEffect(() => {
     let active = true
     const refresh = () => {
-      getAllLinks().then((l) => { if (active) setLinks(l) }).catch(() => {})
-      Promise.all([getIndexStats(activeVaultId).catch(() => ({ chunkCount: 0, indexedNoteCount: 0 })), getIndexTimes().catch(() => [])])
-        .then(([stats, times]) => {
+      Promise.all([
+        getAllLinks(),
+        getIndexStats(activeVaultId).catch(() => ({ chunkCount: 0, indexedNoteCount: 0 })),
+        getIndexTimes().catch(() => []),
+      ])
+        .then(([l, stats, times]) => {
           if (!active) return
+          setLinks(l)
           setIndexed(stats.indexedNoteCount)
           setStaleIds(new Set(staleNotes(notes, times).map((n) => n.id)))
+          setFailed(false)
+          setLoaded(true)
         })
-        .catch(() => {})
+        .catch((err) => {
+          if (!active) return
+          log.warn('workspaces', 'insights load failed', { error: err })
+          setFailed(true)
+          setLoaded(true)
+        })
     }
     refresh()
     const events = ['note:saved', 'note:deleted', 'link:created', 'link:removed', 'workspace:changed']
@@ -62,7 +88,7 @@ export function WorkspaceInsights({ workspaceId }: Props) {
     }
     // notes identity drives staleNotes; refresh re-reads the latest
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [notes])
+  }, [notes, reloadKey])
 
   const { orphans, untagged, needsIndexing, suggested } = useMemo(() => {
     const inLinks = links.filter(([f, t]) => scopeIds.has(f) && scopeIds.has(t))
@@ -125,11 +151,17 @@ export function WorkspaceInsights({ workspaceId }: Props) {
 
   return (
     <div className={styles.dashScroll}>
+      {!loaded && <p className={panel.status}>Loading…</p>}
+      {failed && (
+        <p className={panel.status}>
+          Couldn’t load link and index data. <button className={panel.retry} onClick={retry}>Retry</button>
+        </p>
+      )}
       <div className={styles.panels}>
         <section className={styles.panel}>
-          <h3 className={styles.panelTitle}>🌱 Orphans · {orphans.length}</h3>
+          <Title icon={Sprout}>{`Orphans · ${orphans.length}`}</Title>
           {orphans.length === 0 ? (
-            <p className={styles.panelEmpty}>Every note links to another here. ✨</p>
+            <p className={styles.panelEmpty}>Every note links to another here.</p>
           ) : (
             <div className={styles.noteList}>
               {orphans.slice(0, 12).map((n) => (
@@ -143,9 +175,9 @@ export function WorkspaceInsights({ workspaceId }: Props) {
         </section>
 
         <section className={styles.panel}>
-          <h3 className={styles.panelTitle}>🏷 Untagged · {untagged.length}</h3>
+          <Title icon={Tag}>{`Untagged · ${untagged.length}`}</Title>
           {untagged.length === 0 ? (
-            <p className={styles.panelEmpty}>All notes are tagged. ✨</p>
+            <p className={styles.panelEmpty}>All notes are tagged.</p>
           ) : (
             <div className={styles.noteList}>
               {untagged.slice(0, 12).map((n) => (
@@ -159,17 +191,17 @@ export function WorkspaceInsights({ workspaceId }: Props) {
         </section>
 
         <section className={styles.panel}>
-          <h3 className={styles.panelTitle}>🧠 Needs indexing · {needsIndexing.length}</h3>
+          <Title icon={BrainCircuit}>{`Not yet searchable by AI · ${needsIndexing.length}`}</Title>
           {indexed === 0 ? (
-            <p className={styles.panelEmpty}>Semantic indexing isn’t set up — enable it in Settings → AI setup.</p>
+            <p className={styles.panelEmpty}>AI search isn’t set up — enable it in Settings → AI setup.</p>
           ) : needsIndexing.length === 0 ? (
-            <p className={styles.panelEmpty}>All notes are up to date in the index. ✨</p>
+            <p className={styles.panelEmpty}>Every note is searchable by AI.</p>
           ) : (
             <div className={styles.noteList}>
               {needsIndexing.slice(0, 12).map((n) => (
                 <button key={n.id} className={styles.noteRow} onClick={() => open(n)}>
                   <span className={styles.noteRowTitle}>{n.title || 'Untitled'}</span>
-                  <span className={styles.noteRowMeta}>Edited since last embedded</span>
+                  <span className={styles.noteRowMeta}>Changed since AI last read it</span>
                 </button>
               ))}
             </div>
@@ -177,7 +209,7 @@ export function WorkspaceInsights({ workspaceId }: Props) {
         </section>
 
         <section className={styles.panel}>
-          <h3 className={styles.panelTitle}>🔗 Suggested links · {suggested.length}</h3>
+          <Title icon={Link2}>{`Suggested links · ${suggested.length}`}</Title>
           {suggested.length === 0 ? (
             <p className={styles.panelEmpty}>No obvious missing links — notes sharing a tag are already linked.</p>
           ) : (

@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useEffect, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 import type { Note } from '../../types'
 import type { useCollections } from '../../hooks/useCollections'
+import { toast } from '../../lib/toast'
 import { showConfirmDialog, showPromptDialog } from '../../lib/dialog'
 import { CollectionNotesPicker } from './CollectionNotesPicker'
 import styles from './Workspaces.module.css'
@@ -48,7 +49,13 @@ export function CollectionsBar({ api, notes, activeId, onSelect }: Props) {
       defaultValue: current,
       confirmLabel: 'Rename',
     })
-    if (name && name.trim() && name.trim() !== current) await rename(col, name)
+    if (name && name.trim() && name.trim() !== current) {
+      try {
+        await rename(col, name)
+      } catch {
+        toast.error(`Couldn't rename "${current}".`)
+      }
+    }
   }
 
   const handleDelete = async (id: string, name: string) => {
@@ -59,8 +66,13 @@ export function CollectionsBar({ api, notes, activeId, onSelect }: Props) {
       danger: true,
     })
     if (!ok) return
+    try {
+      await remove(id)
+    } catch {
+      toast.error(`Couldn't delete "${name}".`)
+      return
+    }
     if (activeId === id) onSelect(null)
-    await remove(id)
   }
 
   const active = collections.find((c) => c.id === activeId) ?? null
@@ -97,11 +109,21 @@ export function CollectionsBar({ api, notes, activeId, onSelect }: Props) {
           <button className={styles.collActionBtn} onClick={() => setManaging(active.id)}>
             Manage notes
           </button>
-          <button className={styles.collActionBtn} onClick={() => handleRename(active.id, active.name)}>
-            Rename
+          <button
+            className={styles.iconBtn}
+            onClick={() => handleRename(active.id, active.name)}
+            title="Rename collection"
+            aria-label="Rename collection"
+          >
+            <Pencil size={14} />
           </button>
-          <button className={styles.collActionBtn} onClick={() => handleDelete(active.id, active.name)}>
-            Delete
+          <button
+            className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
+            onClick={() => handleDelete(active.id, active.name)}
+            title="Delete collection"
+            aria-label="Delete collection"
+          >
+            <Trash2 size={14} />
           </button>
         </div>
       )}

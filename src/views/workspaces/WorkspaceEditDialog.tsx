@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useEscapeKey } from '../../hooks/useEscapeKey'
 import {
   newWorkspace,
@@ -14,7 +14,30 @@ import { toast } from '../../lib/toast'
 import type { Workspace } from '../../types'
 import styles from './Workspaces.module.css'
 
-const PALETTE = ['#7c6af7', '#3fb950', '#e3b341', '#3ba7f7', '#f778ba', '#a371f7', '#56d4bc', '#ff8c42']
+const PALETTE: { hex: string; name: string }[] = [
+  { hex: '#7c6af7', name: 'Violet' },
+  { hex: '#3fb950', name: 'Green' },
+  { hex: '#e3b341', name: 'Amber' },
+  { hex: '#3ba7f7', name: 'Blue' },
+  { hex: '#f778ba', name: 'Pink' },
+  { hex: '#a371f7', name: 'Purple' },
+  { hex: '#56d4bc', name: 'Teal' },
+  { hex: '#ff8c42', name: 'Orange' },
+]
+
+const QUICK_ICONS = ['📁', '📚', '🎓', '🔬', '📝', '💡', '🧪', '🗂️']
+
+/** Keep only the first user-perceived character, so the icon is one emoji even
+ *  when several are typed or pasted (a ZWJ family emoji is one grapheme). */
+function firstGrapheme(text: string): string {
+  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
+    const first = new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)[Symbol.iterator]().next()
+    return first.done ? '' : first.value.segment
+  }
+  return Array.from(text)[0] ?? ''
+}
+
+const FOCUSABLE = 'button:not([disabled]), input, textarea, [tabindex]:not([tabindex="-1"])'
 
 interface Template {
   key: string
@@ -50,6 +73,35 @@ export function WorkspaceEditDialog({ existing, onClose, onSaved }: Props) {
   const [description, setDescription] = useState(existing?.description ?? '')
   const [template, setTemplate] = useState<Template>(TEMPLATES[0])
   const [saving, setSaving] = useState(false)
+
+  // Return focus to whatever opened the dialog (header Edit, list row, New button).
+  // Captured during render — the name input's autoFocus runs before effects. The
+  // body check skips StrictMode's simulated unmount (focus is still in the dialog).
+  const [opener] = useState(() => document.activeElement as HTMLElement | null)
+  useEffect(
+    () => () => {
+      setTimeout(() => {
+        if (!document.activeElement || document.activeElement === document.body) opener?.focus?.()
+      })
+    },
+    [opener],
+  )
+
+  // Focus trap: Tab / Shift+Tab cycle inside the dialog.
+  const trapTab = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Tab') return
+    const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE))
+    if (items.length === 0) return
+    const first = items[0]
+    const last = items[items.length - 1]
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault()
+      last.focus()
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault()
+      first.focus()
+    }
+  }
 
   const applyTemplate = (t: Template) => {
     setTemplate(t)
@@ -87,8 +139,15 @@ export function WorkspaceEditDialog({ existing, onClose, onSaved }: Props) {
 
   return (
     <div className={styles.overlay} onClick={onClose}>
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-        <h2 className={styles.modalTitle}>{editing ? 'Edit workspace' : 'New workspace'}</h2>
+      <div
+        className={styles.modal}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ws-edit-title"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={trapTab}
+      >
+        <h2 className={styles.modalTitle} id="ws-edit-title">{editing ? 'Edit workspace' : 'New workspace'}</h2>
 
         {!editing && (
           <div className={styles.field}>
@@ -99,6 +158,7 @@ export function WorkspaceEditDialog({ existing, onClose, onSaved }: Props) {
                   key={t.key}
                   className={styles.templateBtn}
                   style={t.key === template.key ? { borderColor: 'var(--accent)' } : undefined}
+                  aria-pressed={t.key === template.key}
                   onClick={() => applyTemplate(t)}
                 >
                   {t.icon} {t.label}
@@ -114,9 +174,8 @@ export function WorkspaceEditDialog({ existing, onClose, onSaved }: Props) {
             <input
               className={`${styles.input} ${styles.iconInput}`}
               value={icon}
-              onChange={(e) => setIcon(e.target.value)}
-              maxLength={4}
-              aria-label="Icon"
+              onChange={(e) => setIcon(firstGrapheme(e.target.value))}
+              aria-label="Icon (one emoji)"
             />
           </div>
           <div className={styles.field} style={{ flex: 1 }}>
@@ -126,12 +185,28 @@ export function WorkspaceEditDialog({ existing, onClose, onSaved }: Props) {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. AI Research"
+              aria-label="Name"
               autoFocus
               onKeyDown={(e) => {
                 if (e.key === 'Enter') void handleSave()
               }}
             />
           </div>
+        </div>
+
+        <div className={styles.quickIcons} role="group" aria-label="Quick icons">
+          {QUICK_ICONS.map((q) => (
+            <button
+              key={q}
+              type="button"
+              className={`${styles.quickIcon} ${icon === q ? styles.quickIconOn : ''}`}
+              onClick={() => setIcon(q)}
+              aria-pressed={icon === q}
+              aria-label={`Use ${q} as icon`}
+            >
+              {q}
+            </button>
+          ))}
         </div>
 
         <div className={styles.field}>
@@ -143,14 +218,17 @@ export function WorkspaceEditDialog({ existing, onClose, onSaved }: Props) {
               onClick={() => setColor(undefined)}
               title="Auto"
               aria-label="Auto color"
+              aria-pressed={!color}
             />
             {PALETTE.map((c) => (
               <button
-                key={c}
-                className={`${styles.swatch} ${color === c ? styles.swatchOn : ''}`}
-                style={{ background: c }}
-                onClick={() => setColor(c)}
-                aria-label={`Color ${c}`}
+                key={c.hex}
+                className={`${styles.swatch} ${color === c.hex ? styles.swatchOn : ''}`}
+                style={{ background: c.hex }}
+                onClick={() => setColor(c.hex)}
+                title={c.name}
+                aria-label={c.name}
+                aria-pressed={color === c.hex}
               />
             ))}
           </div>
@@ -163,6 +241,7 @@ export function WorkspaceEditDialog({ existing, onClose, onSaved }: Props) {
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="What's this workspace for?"
+            aria-label="Description"
           />
         </div>
 

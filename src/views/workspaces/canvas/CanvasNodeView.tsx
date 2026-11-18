@@ -97,6 +97,7 @@ function CanvasNodeViewInner({ node, selected, scale, note, onOpenNote, onChange
         <button
           className={styles.openCorner}
           title="Open note"
+          aria-label="Open note"
           // Stop the press from starting a board gesture / node selection.
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => { e.stopPropagation(); onOpenNote(note) }}

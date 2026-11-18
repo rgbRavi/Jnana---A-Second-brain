@@ -60,11 +60,18 @@ export function CollectionNotesPicker({ collectionId, collectionName, notes, ini
 
   return (
     <div className={styles.overlay} onClick={onClose}>
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-        <h2 className={styles.modalTitle}>Notes in “{collectionName}”</h2>
+      <div
+        className={styles.modal}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="coll-notes-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 id="coll-notes-title" className={styles.modalTitle}>Notes in “{collectionName}”</h2>
         <input
           className={styles.input}
           type="search"
+          aria-label="Search notes"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search workspace notes…"

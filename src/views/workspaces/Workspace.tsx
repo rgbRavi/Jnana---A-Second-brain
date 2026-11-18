@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Download, Pencil, Trash2, X } from 'lucide-react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useNotesContext } from '../../context/NotesContext'
@@ -16,6 +16,7 @@ import { openComposer } from '../../ui/editor/NoteCreator'
 import { GraphView } from '../../ui/graph/GraphView'
 import { showConfirmDialog } from '../../lib/dialog'
 import { toast } from '../../lib/toast'
+import { log } from '../../lib/logger'
 import { WorkspaceNotes } from './WorkspaceNotes'
 import { WorkspaceDashboard } from './WorkspaceDashboard'
 import { WorkspaceInsights } from './WorkspaceInsights'
@@ -23,17 +24,41 @@ import { WorkspaceEditDialog } from './WorkspaceEditDialog'
 import { WorkspaceCanvasList } from './canvas/WorkspaceCanvasList'
 import styles from './Workspaces.module.css'
 
+const TABS: { id: WorkspaceTab; label: string }[] = [
+  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'notes', label: 'Notes' },
+  { id: 'graph', label: 'Graph' },
+  { id: 'canvas', label: 'Canvas' },
+  { id: 'insights', label: 'Insights' },
+]
+
 function Workspace() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
   // Resolve against ALL vaults so a workspace opened from another vault (an open
   // sidebar shortcut, a direct URL) still loads.
-  const { allWorkspaces } = useWorkspaces()
+  const { allWorkspaces, loading } = useWorkspaces()
   const { create, update, remove } = useNotesContext()
   const { notes: wsNotes } = useWorkspaceNotes(id)
   const tab = useWorkspaceTab(id)
   const setTab = (t: WorkspaceTab) => setWorkspaceTab(id, t)
   const [editing, setEditing] = useState(false)
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
+
+  // WAI-ARIA tabs: arrows / Home / End move focus and select (automatic activation).
+  const onTabKey = (e: React.KeyboardEvent, i: number) => {
+    const last = TABS.length - 1
+    const next =
+      e.key === 'ArrowRight' ? (i === last ? 0 : i + 1)
+      : e.key === 'ArrowLeft' ? (i === 0 ? last : i - 1)
+      : e.key === 'Home' ? 0
+      : e.key === 'End' ? last
+      : -1
+    if (next < 0) return
+    e.preventDefault()
+    setTab(TABS[next].id)
+    tabRefs.current[next]?.focus()
+  }
 
   const workspace = allWorkspaces.find((w) => w.id === id)
 
@@ -77,7 +102,7 @@ function Workspace() {
     try {
       await deleteWorkspace(id)
     } catch (e) {
-      console.error(e)
+      log.error('workspaces', 'delete workspace failed', { error: e })
       toast.error(`Couldn't delete “${workspace.name}”.`)
       return
     }
@@ -98,7 +123,11 @@ function Workspace() {
         <button className={styles.backLink} onClick={() => navigate('/workspaces')}>
           <ArrowLeft size={15} /> Workspaces
         </button>
-        <p className={styles.empty}>Workspace not found.</p>
+        <p className={styles.empty}>
+          {loading
+            ? 'Loading workspace…'
+            : 'This workspace no longer exists — it may have been deleted. Your notes are still in All Notes.'}
+        </p>
       </div>
     )
   }
@@ -120,51 +149,58 @@ function Workspace() {
         <span className={styles.headerIcon}>{workspace.icon || '📁'}</span>
         <div className={styles.headerMain}>
           <h1 className={styles.headerTitle}>
-            <span style={{ width: 8, height: 8, borderRadius: '50%', background: accent, display: 'inline-block' }} />
+            <span className={styles.colorDot} style={{ '--ws-color': accent } as React.CSSProperties} />
             {workspace.name}
           </h1>
           {workspace.description && <p className={styles.headerDesc}>{workspace.description}</p>}
         </div>
         <div className={styles.headerActions}>
-          <button
-            className={`${styles.iconBtn} ${styles.iconBtnClose}`}
-            onClick={handleClose}
-            title="Close workspace (remove from sidebar) and return"
-            aria-label="Close workspace"
-          >
-            <X size={16} />
-          </button>
           <button className={styles.iconBtn} onClick={handleExport} title="Export workspace notes" aria-label="Export workspace notes">
             <Download size={16} />
           </button>
           <button className={styles.iconBtn} onClick={() => setEditing(true)} title="Edit workspace" aria-label="Edit workspace">
             <Pencil size={16} />
           </button>
-          <button className={styles.iconBtn} onClick={handleDelete} title="Delete workspace" aria-label="Delete workspace">
+          <button
+            className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
+            onClick={handleDelete}
+            title="Delete workspace"
+            aria-label="Delete workspace"
+          >
             <Trash2 size={16} />
+          </button>
+          <span className={styles.actionDivider} aria-hidden />
+          <button
+            className={styles.iconBtn}
+            onClick={handleClose}
+            title="Close workspace (remove from sidebar) and return"
+            aria-label="Close workspace"
+          >
+            <X size={16} />
           </button>
         </div>
       </div>
 
-      <div className={styles.tabs}>
-        <button className={`${styles.tab} ${tab === 'dashboard' ? styles.tabActive : ''}`} onClick={() => setTab('dashboard')}>
-          Dashboard
-        </button>
-        <button className={`${styles.tab} ${tab === 'notes' ? styles.tabActive : ''}`} onClick={() => setTab('notes')}>
-          Notes
-        </button>
-        <button className={`${styles.tab} ${tab === 'graph' ? styles.tabActive : ''}`} onClick={() => setTab('graph')}>
-          Graph
-        </button>
-        <button className={`${styles.tab} ${tab === 'canvas' ? styles.tabActive : ''}`} onClick={() => setTab('canvas')}>
-          Canvas
-        </button>
-        <button className={`${styles.tab} ${tab === 'insights' ? styles.tabActive : ''}`} onClick={() => setTab('insights')}>
-          Insights
-        </button>
+      <div className={styles.tabs} role="tablist" aria-label="Workspace sections">
+        {TABS.map((t, i) => (
+          <button
+            key={t.id}
+            ref={(el) => { tabRefs.current[i] = el }}
+            id={`ws-tab-${t.id}`}
+            role="tab"
+            aria-selected={tab === t.id}
+            aria-controls="ws-tabpanel"
+            tabIndex={tab === t.id ? 0 : -1}
+            className={`${styles.tab} ${tab === t.id ? styles.tabActive : ''}`}
+            onClick={() => setTab(t.id)}
+            onKeyDown={(e) => onTabKey(e, i)}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
-      <div className={styles.tabBody}>
+      <div className={styles.tabBody} id="ws-tabpanel" role="tabpanel" aria-labelledby={`ws-tab-${tab}`}>
         {tab === 'dashboard' && <WorkspaceDashboard workspaceId={id} onGotoNotes={() => setTab('notes')} />}
         {tab === 'notes' && <WorkspaceNotes workspaceId={id} onNewNote={openComposer} />}
         {tab === 'graph' && (

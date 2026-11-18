@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { BookOpen, Clock, FileText, Image, Inbox, Music, Pin, Video } from 'lucide-react'
 import { useNotesContext } from '../../context/NotesContext'
 import { useWorkspaceNotes } from '../../hooks/useWorkspaceNotes'
 import { useActiveVaultId } from '../../hooks/useVaults'
@@ -9,11 +10,12 @@ import { getLastOpened } from '../../hooks/useSaveLastOpened'
 import { getAllLinks } from '../../core/notes'
 import { recentMedia } from '../../core/media'
 import { eventBus } from '../../lib/eventBus'
+import { log } from '../../lib/logger'
 import { NoteModal } from '../../ui/NoteModal'
-import { StatCard } from '../home/dashboard/components/StatCard'
 import { relativeTime, preview } from '../home/dashboard/format'
 import type { Note, RecentMedia } from '../../types'
 import styles from './Workspaces.module.css'
+import panel from './WorkspacePanels.module.css'
 
 interface Props {
   workspaceId: string
@@ -21,13 +23,20 @@ interface Props {
   onGotoNotes: () => void
 }
 
-const TYPE_ICON: Record<string, string> = {
-  image: '🖼️',
-  video: '🎬',
-  audio: '🎵',
-  pdf: '📕',
-  document: '📄',
+const TYPE_ICON: Record<string, typeof Image> = {
+  image: Image,
+  video: Video,
+  audio: Music,
+  pdf: FileText,
+  document: FileText,
 }
+
+const Title = ({ icon: Icon, children }: { icon: typeof Pin; children: string }) => (
+  <h3 className={panel.title}>
+    <Icon size={14} aria-hidden className={panel.titleIcon} />
+    {children}
+  </h3>
+)
 
 /**
  * A per-workspace home — the same widgets as the global dashboard, but every
@@ -44,11 +53,28 @@ export function WorkspaceDashboard({ workspaceId, onGotoNotes }: Props) {
   const [imports, setImports] = useState<RecentMedia[]>([])
   const [openNote, setOpenNote] = useState<Note | null>(null)
 
+  const [loaded, setLoaded] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
+  const retry = useCallback(() => { setFailed(false); setReloadKey((k) => k + 1) }, [])
+
   useEffect(() => {
     let active = true
     const refresh = () => {
-      getAllLinks().then((l) => { if (active) setLinks(l) }).catch(() => {})
-      recentMedia(40, activeVaultId).then((m) => { if (active) setImports(m) }).catch(() => {})
+      Promise.all([getAllLinks(), recentMedia(40, activeVaultId)])
+        .then(([l, m]) => {
+          if (!active) return
+          setLinks(l)
+          setImports(m)
+          setFailed(false)
+          setLoaded(true)
+        })
+        .catch((err) => {
+          if (!active) return
+          log.warn('workspaces', 'dashboard load failed', { error: err })
+          setFailed(true)
+          setLoaded(true)
+        })
     }
     refresh()
     const events = ['note:saved', 'note:deleted', 'link:created', 'link:removed']
@@ -57,7 +83,7 @@ export function WorkspaceDashboard({ workspaceId, onGotoNotes }: Props) {
       active = false
       events.forEach((e) => eventBus.off(e, refresh))
     }
-  }, [activeVaultId])
+  }, [activeVaultId, reloadKey])
 
   const scopeIds = useMemo(() => new Set(notes.map((n) => n.id)), [notes])
 
@@ -72,6 +98,14 @@ export function WorkspaceDashboard({ workspaceId, onGotoNotes }: Props) {
       images: has('has:image'),
     }
   }, [notes, links, scopeIds])
+
+  const metaLine = [
+    `${stats.notes} note${stats.notes === 1 ? '' : 's'}`,
+    `${stats.links} link${stats.links === 1 ? '' : 's'}`,
+    stats.pdfs > 0 && `${stats.pdfs} PDF${stats.pdfs === 1 ? '' : 's'}`,
+    stats.audio > 0 && `${stats.audio} audio`,
+    stats.images > 0 && `${stats.images} image${stats.images === 1 ? '' : 's'}`,
+  ].filter(Boolean).join(' · ')
 
   const pinned = useMemo(() => notes.filter((n) => pinnedIds.has(n.id)), [notes, pinnedIds])
 
@@ -99,10 +133,10 @@ export function WorkspaceDashboard({ workspaceId, onGotoNotes }: Props) {
   if (notes.length === 0) {
     return (
       <div className={styles.dashScroll}>
-        <p className={styles.empty}>
-          This workspace is empty. <button className={styles.linkBtn} onClick={onGotoNotes}>Add or create notes</button> to
-          see its dashboard come to life.
-        </p>
+        <div className={panel.emptyState}>
+          <p>Notes you add to this workspace show up here with their links, recent activity and imports.</p>
+          <button className={styles.primaryBtn} onClick={onGotoNotes}>Add notes</button>
+        </div>
       </div>
     )
   }
@@ -117,19 +151,19 @@ export function WorkspaceDashboard({ workspaceId, onGotoNotes }: Props) {
 
   return (
     <div className={styles.dashScroll}>
-      <div className={styles.statGrid}>
-        <StatCard icon="📝" label="Notes" value={stats.notes} accent="var(--accent)" />
-        <StatCard icon="🔗" label="Links within" value={stats.links} accent="#3ba7f7" />
-        <StatCard icon="📕" label="PDFs" value={stats.pdfs} accent="#e5484d" />
-        <StatCard icon="🎵" label="Audio" value={stats.audio} accent="#3fb950" />
-        <StatCard icon="🖼️" label="Images" value={stats.images} accent="#e3b341" />
-      </div>
+      <p className={panel.meta}>{metaLine}</p>
+      {!loaded && <p className={panel.status}>Loading…</p>}
+      {failed && (
+        <p className={panel.status}>
+          Couldn’t load links and imports. <button className={panel.retry} onClick={retry}>Retry</button>
+        </p>
+      )}
 
       <div className={styles.panels}>
         <section className={styles.panel}>
-          <h3 className={styles.panelTitle}>📌 Pinned</h3>
+          <Title icon={Pin}>Pinned</Title>
           {pinned.length === 0 ? (
-            <p className={styles.panelEmpty}>Pin a note (📍 on a card) to keep it here.</p>
+            <p className={styles.panelEmpty}>Pin a note to keep it here.</p>
           ) : (
             <div className={styles.noteList}>
               {pinned.map((n) => (
@@ -143,7 +177,7 @@ export function WorkspaceDashboard({ workspaceId, onGotoNotes }: Props) {
         </section>
 
         <section className={styles.panel}>
-          <h3 className={styles.panelTitle}>🕑 Recent activity</h3>
+          <Title icon={Clock}>Recent activity</Title>
           <div className={styles.noteList}>
             {recent.map((n) => (
               <button key={n.id} className={styles.noteRow} onClick={() => openById(n.id)}>
@@ -155,7 +189,7 @@ export function WorkspaceDashboard({ workspaceId, onGotoNotes }: Props) {
         </section>
 
         <section className={styles.panel}>
-          <h3 className={styles.panelTitle}>📖 Continue learning</h3>
+          <Title icon={BookOpen}>Continue learning</Title>
           {continueLearning.length === 0 ? (
             <p className={styles.panelEmpty}>Open a note to start a session — it shows up here.</p>
           ) : (
@@ -171,7 +205,7 @@ export function WorkspaceDashboard({ workspaceId, onGotoNotes }: Props) {
         </section>
 
         <section className={styles.panel}>
-          <h3 className={styles.panelTitle}>📥 Recent imports</h3>
+          <Title icon={Inbox}>Recent imports</Title>
           {recentImports.length === 0 ? (
             <p className={styles.panelEmpty}>No imported files in this workspace yet.</p>
           ) : (
@@ -179,7 +213,11 @@ export function WorkspaceDashboard({ workspaceId, onGotoNotes }: Props) {
               {recentImports.map((m) => (
                 <button key={m.filename} className={styles.noteRow} onClick={() => openById(m.noteId)}>
                   <span className={styles.noteRowTitle}>
-                    {TYPE_ICON[m.mediaType] ?? '📎'} {m.noteTitle || 'Untitled'}
+                    {(() => {
+                      const Icon = TYPE_ICON[m.mediaType] ?? FileText
+                      return <Icon size={14} aria-hidden className={panel.mediaIcon} />
+                    })()}
+                    {m.noteTitle || 'Untitled'}
                   </span>
                   <span className={styles.noteRowMeta}>
                     {m.mediaType} · {relativeTime(m.createdAt)}

@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { Pencil, Plus } from 'lucide-react'
 import { useNotesContext } from '../../context/NotesContext'
 import type { Note } from '../../types'
 import { NoteItem } from '../../ui/editor/NoteItem'
 import { NoteModal } from '../../ui/NoteModal'
 import { eventBus } from '../../lib/eventBus'
+import { log } from '../../lib/logger'
+import { toast } from '../../lib/toast'
 import { getAllLinks } from '../../core/notes'
 import { isAutoTag } from '../../core/tags'
 import { useViewState } from '../../hooks/useViewState'
@@ -54,7 +56,7 @@ export function WorkspaceNotes({ workspaceId, onNewNote }: Props) {
     const refresh = () =>
       fetchFavourites()
         .then((ids) => { if (active) setFavSet(new Set(ids)) })
-        .catch(() => {})
+        .catch((err) => log.warn('workspaces', 'favourites load failed', { error: err }))
     refresh()
     eventBus.on('note:saved', refresh)
     return () => {
@@ -69,7 +71,7 @@ export function WorkspaceNotes({ workspaceId, onNewNote }: Props) {
     const refresh = () =>
       getAllLinks()
         .then((edges) => { if (active) setLinkCounts(buildLinkCounts(edges)) })
-        .catch(() => {})
+        .catch((err) => log.warn('workspaces', 'link counts load failed', { error: err }))
     refresh()
     eventBus.on('link:created', refresh)
     eventBus.on('link:removed', refresh)
@@ -82,17 +84,22 @@ export function WorkspaceNotes({ workspaceId, onNewNote }: Props) {
     }
   }, [])
 
+  const favSetRef = useRef(favSet)
+  favSetRef.current = favSet
   const toggleFavourite = useCallback(
-    (id: string) => {
+    async (id: string) => {
+      const has = favSetRef.current.has(id)
+      try {
+        if (has) await removeFromFavourites(id)
+        else await addToFavourites(id)
+      } catch (err) {
+        toast.error('Could not update favourite: ' + String(err))
+        return
+      }
       setFavSet((prev) => {
         const next = new Set(prev)
-        if (next.has(id)) {
-          next.delete(id)
-          removeFromFavourites(id).catch(() => {})
-        } else {
-          next.add(id)
-          addToFavourites(id).catch(() => {})
-        }
+        if (has) next.delete(id)
+        else next.add(id)
         return next
       })
     },
