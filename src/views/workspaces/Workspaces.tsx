@@ -16,7 +16,7 @@ import styles from './Workspaces.module.css'
 
 function Workspaces() {
   const navigate = useNavigate()
-  const { workspaces, loading } = useWorkspaces()
+  const { workspaces, loading, error, refresh } = useWorkspaces()
   const [counts, setCounts] = useState<Map<string, number>>(new Map())
   const [loadError, setLoadError] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -87,9 +87,18 @@ function Workspaces() {
         </p>
       )}
 
+      {error && (
+        <p className={styles.errorLine} role="alert">
+          Couldn't load workspaces.{' '}
+          <button className={styles.linkBtn} onClick={() => void refresh()}>
+            Retry
+          </button>
+        </p>
+      )}
+
       {loading && <p className={styles.loadingLine}>Loading workspaces…</p>}
 
-      {!loading && workspaces.length === 0 && (
+      {!loading && !error && workspaces.length === 0 && (
         <p className={styles.empty}>
           No workspaces yet. Create one to group related notes — start from a template like University
           Course or Research Project. Your notes stay in All Notes.
@@ -149,9 +158,11 @@ function Workspaces() {
       {creating && (
         <WorkspaceEditDialog
           onClose={() => setCreating(false)}
-          onSaved={(ws) => {
+          onSaved={async (ws) => {
             // A brand-new workspace is empty, so land on Notes (where you add them), not an empty Dashboard.
             setWorkspaceTab(ws.id, 'notes')
+            // Wait for the shared list to contain it, or the page flashes "may have been deleted".
+            await refresh()
             navigate(`/workspaces/${ws.id}`)
           }}
         />

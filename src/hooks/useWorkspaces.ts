@@ -19,6 +19,7 @@ const INITIAL: State = { all: [], loading: true, error: false }
 
 let state: State = INITIAL
 let seq = 0 // latest fetch wins; a reset bumps it so an in-flight load is dropped
+let pending = false // a load is in flight (de-dupes the retry-on-subscribe)
 const listeners = new Set<() => void>()
 
 function set(next: State) {
@@ -28,6 +29,7 @@ function set(next: State) {
 
 async function load(): Promise<void> {
   const mine = ++seq
+  pending = true
   try {
     const all = await listWorkspaces()
     if (mine === seq) set({ all, loading: false, error: false })
@@ -36,22 +38,24 @@ async function load(): Promise<void> {
     scopedLog('workspaces').error('Failed to load workspaces', e)
     // `all` keeps its last good value so a transient failure doesn't empty the UI.
     set({ ...state, loading: false, error: true })
+  } finally {
+    if (mine === seq) pending = false
   }
 }
 
 const onChanged = () => void load()
 
 function subscribe(cb: () => void) {
-  if (listeners.size === 0) {
-    eventBus.on('workspace:changed', onChanged)
-    void load()
-  }
+  // First subscriber loads; a new subscriber after a failed load retries (once, even if many mount).
+  if (listeners.size === 0) eventBus.on('workspace:changed', onChanged)
+  if ((listeners.size === 0 || state.error) && !pending) void load()
   listeners.add(cb)
   return () => {
     listeners.delete(cb)
     if (listeners.size === 0) {
       eventBus.off('workspace:changed', onChanged)
       seq++
+      pending = false
       state = INITIAL // a later remount refetches from scratch
     }
   }

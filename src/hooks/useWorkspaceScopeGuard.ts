@@ -20,9 +20,15 @@ export function useWorkspaceScopeGuard(): void {
   const firstLoad = useRef(true)
 
   useLayoutEffect(() => {
+    if (loading) return
     // A failed load says nothing about which workspaces exist: keep the scope and
-    // leave `firstLoad` for the first *successful* snapshot.
-    if (loading || error) return
+    // leave `firstLoad` for the first *successful* snapshot. The one safe rule on the
+    // last good list is wrong-vault (`vault_id` never changes after create).
+    if (error) {
+      const known = scope ? allWorkspaces.find((w) => w.id === scope) : undefined
+      if (known && known.vaultId !== activeVaultId) setWorkspaceScope(null)
+      return
+    }
     const isFirst = firstLoad.current
     firstLoad.current = false
     if (scope) {

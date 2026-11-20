@@ -67,4 +67,11 @@ describe('useWorkspaceScopeGuard', () => {
     renderHook(() => useWorkspaceScopeGuard())
     expect(getWorkspaceScope()).toBe('ws1')
   })
+
+  it('under error, a known cross-vault scope still clears', () => {
+    snapshot = { allWorkspaces: [{ id: 'ws1', vaultId: 'v2' }], loading: false, error: true }
+    setWorkspaceScope('ws1')
+    renderHook(() => useWorkspaceScopeGuard())
+    expect(getWorkspaceScope()).toBeNull()
+  })
 })

@@ -40,7 +40,7 @@ function Workspace() {
   const navigate = useNavigate()
   // Resolve against ALL vaults so a workspace opened from another vault (an open
   // sidebar shortcut, a direct URL) still loads.
-  const { allWorkspaces, loading } = useWorkspaces()
+  const { allWorkspaces, loading, error, refresh } = useWorkspaces()
   const { create, update, remove } = useNotesContext()
   const { notes: wsNotes } = useWorkspaceNotes(id)
   const tab = useWorkspaceTab(id)
@@ -125,11 +125,20 @@ function Workspace() {
         <button className={styles.backLink} onClick={() => navigate('/workspaces')}>
           <ArrowLeft size={15} /> Workspaces
         </button>
-        <p className={styles.empty}>
-          {loading
-            ? 'Loading workspace…'
-            : 'This workspace no longer exists — it may have been deleted. Your notes are still in All Notes.'}
-        </p>
+        {!loading && error ? (
+          <p className={styles.errorLine} role="alert">
+            Couldn't load workspaces.{' '}
+            <button className={styles.linkBtn} onClick={() => void refresh()}>
+              Retry
+            </button>
+          </p>
+        ) : (
+          <p className={styles.empty}>
+            {loading
+              ? 'Loading workspace…'
+              : 'This workspace no longer exists — it may have been deleted. Your notes are still in All Notes.'}
+          </p>
+        )}
       </div>
     )
   }
