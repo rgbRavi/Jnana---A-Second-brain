@@ -58,15 +58,16 @@ function yamlString(s: string): string {
  * YAML frontmatter carrying the note metadata that isn't recoverable from the
  * markdown body (tags, timestamps, id). Obsidian/VS Code read this block, so an
  * exported note keeps its tags instead of dropping them. Presentation-only state
- * that lives outside the note text — PDF highlights, canvas, workspace membership,
- * media layout — is still not exported (see the scope note in the UI/README).
+ * that lives outside the note text — PDF highlights, canvas, media layout — is
+ * still not exported (see the scope note in the UI/README).
  */
-function buildFrontmatter(n: Note): string {
+function buildFrontmatter(n: Note, workspaces: string[]): string {
   const lines = ['---']
   lines.push(`title: ${yamlString(n.title?.trim() || 'Untitled')}`)
   if (Number.isFinite(n.createdAt)) lines.push(`created: ${new Date(n.createdAt).toISOString()}`)
   if (Number.isFinite(n.updatedAt)) lines.push(`updated: ${new Date(n.updatedAt).toISOString()}`)
   if (n.tags && n.tags.length) lines.push(`tags: [${n.tags.map(yamlString).join(', ')}]`)
+  if (workspaces.length) lines.push(`workspaces: [${[...workspaces].sort((a, b) => a.localeCompare(b)).map(yamlString).join(', ')}]`)
   lines.push(`id: ${yamlString(n.id)}`)
   lines.push('---')
   return lines.join('\n')
@@ -84,6 +85,7 @@ export function exportNoteContent(
   n: Note,
   assetDir = 'assets',
   titleOf?: (id: string) => string | undefined,
+  workspacesOf?: (id: string) => string[] | undefined,
 ): { content: string; assets: string[] } {
   // A typed note exports via its note-type's markdown projection (e.g. a deck as a
   // Q/A list); the result still runs through the asset rewriter below. Plain notes
@@ -97,7 +99,7 @@ export function exportNoteContent(
     })
   }
   const { markdown, assets } = toExportMarkdown(source, assetDir)
-  const content = `${buildFrontmatter(n)}\n\n# ${n.title?.trim() || 'Untitled'}\n\n${markdown}\n`
+  const content = `${buildFrontmatter(n, workspacesOf?.(n.id) ?? [])}\n\n# ${n.title?.trim() || 'Untitled'}\n\n${markdown}\n`
   return { content, assets }
 }
 

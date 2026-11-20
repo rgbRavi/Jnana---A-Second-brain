@@ -7,7 +7,8 @@
 
 import { invoke } from './ipc'
 import { eventBus } from '../lib/eventBus'
-import type { Collection, Workspace, WorkspaceNote } from '../types'
+import { DEFAULT_VAULT_ID } from '../types'
+import type { Collection, Note, Workspace, WorkspaceNote } from '../types'
 
 const newId = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`
@@ -48,6 +49,30 @@ export function newWorkspace(vaultId: string): Workspace {
 
 export function listWorkspaceNotes(workspaceId: string): Promise<WorkspaceNote[]> {
   return invoke<WorkspaceNote[]>('list_workspace_notes', { workspaceId })
+}
+
+/** Every note's workspaces (name + vault), keyed by note id — one read per workspace. */
+export async function noteWorkspaceNames(): Promise<Map<string, { name: string; vaultId: string }[]>> {
+  const all = await listWorkspaces()
+  const members = await Promise.all(all.map((ws) => listWorkspaceNotes(ws.id)))
+  const map = new Map<string, { name: string; vaultId: string }[]>()
+  all.forEach((ws, i) => {
+    for (const { noteId } of members[i]) {
+      const list = map.get(noteId) ?? []
+      list.push({ name: ws.name, vaultId: ws.vaultId })
+      map.set(noteId, list)
+    }
+  })
+  return map
+}
+
+/** Names of the workspaces a note belongs to within its own vault, sorted. */
+export function workspaceNamesFor(map: Map<string, { name: string; vaultId: string }[]>, note: Note): string[] {
+  const vault = note.vaultId ?? DEFAULT_VAULT_ID
+  return (map.get(note.id) ?? [])
+    .filter((w) => w.vaultId === vault)
+    .map((w) => w.name)
+    .sort((a, b) => a.localeCompare(b))
 }
 
 export async function addWorkspaceNote(workspaceId: string, noteId: string): Promise<void> {

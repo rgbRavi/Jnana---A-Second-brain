@@ -76,6 +76,23 @@ describe('exportNoteContent', () => {
     expect(content.indexOf('---')).toBeLessThan(content.indexOf('# My Note'))
   })
 
+  it('frontmatter lists workspaces after tags', () => {
+    const { content } = exportNoteContent(note({ tags: ['study'] }), 'assets', undefined, () => ['Physics 201', 'Exam prep'])
+    expect(content).toContain('tags: ["study"]\nworkspaces: ["Exam prep", "Physics 201"]\nid:')
+  })
+
+  it('no workspaces, no line', () => {
+    const base = exportNoteContent(note()).content
+    expect(base).not.toContain('workspaces:')
+    expect(exportNoteContent(note(), 'assets', undefined, () => []).content).toBe(base)
+    expect(exportNoteContent(note(), 'assets', undefined, () => undefined).content).toBe(base)
+  })
+
+  it('workspace names are YAML-safe', () => {
+    const { content } = exportNoteContent(note(), 'assets', undefined, () => ['a: b', 'say "hi"', ' lead'])
+    expect(content).toContain('workspaces: [" lead", "a: b", "say \\"hi\\""]')
+  })
+
   it('omits the tags line when there are none', () => {
     const { content } = exportNoteContent(note({ tags: [] }))
     expect(content).not.toContain('tags:')
