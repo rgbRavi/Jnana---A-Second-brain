@@ -1,35 +1,69 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import { listWorkspaces } from '../core/workspaces'
 import { useActiveVaultId } from './useVaults'
 import { eventBus } from '../lib/eventBus'
-import { log } from '../lib/logger'
+import { scopedLog } from '../lib/logger'
 import { DEFAULT_VAULT_ID, type Workspace } from '../types'
+
+// One shared workspace list for the whole app: every consumer reads the same
+// module store, so N mounted components cost one `listWorkspaces()` per refresh.
+interface State {
+  all: Workspace[]
+  loading: boolean
+  error: boolean
+}
+const INITIAL: State = { all: [], loading: true, error: false }
+
+let state: State = INITIAL
+let seq = 0 // latest fetch wins; a reset bumps it so an in-flight load is dropped
+const listeners = new Set<() => void>()
+
+function set(next: State) {
+  state = next
+  listeners.forEach((l) => l())
+}
+
+async function load(): Promise<void> {
+  const mine = ++seq
+  try {
+    const all = await listWorkspaces()
+    if (mine === seq) set({ all, loading: false, error: false })
+  } catch (e) {
+    if (mine !== seq) return
+    scopedLog('workspaces').error('Failed to load workspaces', e)
+    // `all` keeps its last good value so a transient failure doesn't empty the UI.
+    set({ ...state, loading: false, error: true })
+  }
+}
+
+const onChanged = () => void load()
+
+function subscribe(cb: () => void) {
+  if (listeners.size === 0) {
+    eventBus.on('workspace:changed', onChanged)
+    void load()
+  }
+  listeners.add(cb)
+  return () => {
+    listeners.delete(cb)
+    if (listeners.size === 0) {
+      eventBus.off('workspace:changed', onChanged)
+      seq++
+      state = INITIAL // a later remount refetches from scratch
+    }
+  }
+}
+
+const getSnapshot = () => state
 
 /** Loads the workspace list, scoped to the active vault (Obsidian-style — each
  *  vault has its own workspaces), refreshing on any `workspace:changed` event. */
 export function useWorkspaces() {
-  const [all, setAll] = useState<Workspace[]>([])
-  const [loading, setLoading] = useState(true)
+  const { all, loading, error } = useSyncExternalStore(subscribe, getSnapshot)
   const activeVaultId = useActiveVaultId()
-
-  const refresh = useCallback(async () => {
-    try {
-      setAll(await listWorkspaces())
-    } catch (e) {
-      log.error('Failed to load workspaces', e)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    void refresh()
-    eventBus.on('workspace:changed', refresh)
-    return () => eventBus.off('workspace:changed', refresh)
-  }, [refresh])
 
   const workspaces = useMemo(
     () => all.filter((w) => (w.vaultId ?? DEFAULT_VAULT_ID) === activeVaultId),
@@ -39,5 +73,5 @@ export function useWorkspaces() {
   // `allWorkspaces` (every vault) is for resolving cross-vault references —
   // the sidebar's pinned/open shortcuts and looking a workspace up by id when
   // opening it from another vault. `workspaces` (scoped) is for lists.
-  return { workspaces, allWorkspaces: all, loading, refresh }
+  return { workspaces, allWorkspaces: all, loading, error, refresh: load }
 }

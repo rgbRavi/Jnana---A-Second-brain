@@ -13,14 +13,16 @@ import { useActiveVaultId } from './useVaults'
 import { useWorkspaceScope, setWorkspaceScope } from './useWorkspaceScope'
 
 export function useWorkspaceScopeGuard(): void {
-  const { allWorkspaces, loading } = useWorkspaces()
+  const { allWorkspaces, loading, error } = useWorkspaces()
   const activeVaultId = useActiveVaultId()
   const scope = useWorkspaceScope()
   const seen = useRef<Set<string>>(new Set())
   const firstLoad = useRef(true)
 
   useEffect(() => {
-    if (loading) return
+    // A failed load says nothing about which workspaces exist: keep the scope and
+    // leave `firstLoad` for the first *successful* snapshot.
+    if (loading || error) return
     const isFirst = firstLoad.current
     firstLoad.current = false
     if (scope) {
@@ -29,5 +31,5 @@ export function useWorkspaceScopeGuard(): void {
       if (gone || (ws && ws.vaultId !== activeVaultId)) setWorkspaceScope(null)
     }
     for (const w of allWorkspaces) seen.current.add(w.id)
-  }, [allWorkspaces, loading, activeVaultId, scope])
+  }, [allWorkspaces, loading, error, activeVaultId, scope])
 }

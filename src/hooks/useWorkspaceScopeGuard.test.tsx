@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook } from '@testing-library/react'
 
-let snapshot: { allWorkspaces: { id: string; vaultId: string }[]; loading: boolean } = {
+let snapshot: { allWorkspaces: { id: string; vaultId: string }[]; loading: boolean; error?: boolean } = {
   allWorkspaces: [],
   loading: false,
 }
@@ -59,5 +59,12 @@ describe('useWorkspaceScopeGuard', () => {
     snapshot = { allWorkspaces: [{ id: 'a', vaultId: 'v1' }], loading: false }
     rerender()
     expect(getWorkspaceScope()).toBe('new')
+  })
+
+  it('guard keeps a saved scope when the first load fails', () => {
+    snapshot = { allWorkspaces: [], loading: false, error: true }
+    setWorkspaceScope('ws1')
+    renderHook(() => useWorkspaceScopeGuard())
+    expect(getWorkspaceScope()).toBe('ws1')
   })
 })
