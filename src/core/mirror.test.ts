@@ -27,12 +27,25 @@ let folders: Folder[] = []
 vi.mock('./vaults', () => ({ listVaults: vi.fn(async () => vaults) }))
 vi.mock('./folders', () => ({ listFolders: vi.fn(async () => folders) }))
 
+// Workspace membership the mirror reads; tests set `members` (or make the read fail).
+type Members = Map<string, { name: string; vaultId: string }[]>
+let members: Members = new Map()
+let membersFail = false
+vi.mock('./workspaces', async (orig) => ({
+  ...(await orig<typeof import('./workspaces')>()),
+  noteWorkspaceNames: vi.fn(async () => {
+    if (membersFail) throw new Error('db locked')
+    return members
+  }),
+}))
+const ws = (...names: string[]) => names.map((name) => ({ name, vaultId: DEFAULT_VAULT_ID }))
+
 import { invoke } from '@tauri-apps/api/core'
 import { toast } from '../lib/toast'
 import { toExportMarkdown } from './export'
 import {
   buildTree, isMirrorable, planSave, planDelete, loadIndex, saveIndex,
-  mirrorNote, unmirrorNote, mirrorAll, remirror, MIRROR_README,
+  mirrorNote, unmirrorNote, mirrorAll, remirror, mirrorMembership, resetMembershipCache, MIRROR_README,
 } from './mirror'
 
 const note = (id: string, title: string, kind: string | null = null, extra: Partial<Note> = {}) =>
@@ -65,6 +78,9 @@ beforeEach(() => {
   allNotes = []
   failNames = []
   removeFail = []
+  members = new Map()
+  membersFail = false
+  resetMembershipCache()
   vi.mocked(invoke).mockReset().mockImplementation(fakeRust as never)
   vi.mocked(toast.error).mockClear()
 })
@@ -409,5 +425,49 @@ describe('outage', () => {
     await expect(mirrorNote('D:/gone', note('a', 'A'))).resolves.toBeUndefined()
     expect(toast.error).toHaveBeenCalledTimes(1)
     expect(loadIndex('D:/gone')).toEqual({})
+  })
+})
+
+describe('workspace membership', () => {
+  const written = () => exports().flat()
+  const setup = async () => {
+    const [n1, n2] = [note('n1', 'One'), note('n2', 'Two')]
+    allNotes = [n1, n2]
+    members = new Map([['n1', ws('A')], ['n2', ws('C')]])
+    await mirrorAll('D:/m', async () => allNotes)
+    await mirrorMembership('D:/m') // primed by mirrorAll: writes nothing
+    vi.mocked(invoke).mockClear()
+  }
+
+  it('mirrorMembership rewrites only notes whose workspaces changed', async () => {
+    await setup()
+    members = new Map([['n1', ws('A', 'B')], ['n2', ws('C')]])
+    await mirrorMembership('D:/m')
+    expect(written().map((f) => f.name)).toEqual(['V/One.md'])
+    expect(written()[0].content).toContain('workspaces: ["A", "B"]')
+  })
+
+  it('the first mirrorMembership call only primes the cache', async () => {
+    allNotes = [note('n1', 'One')]
+    saveIndex('D:/m', { n1: 'V/One.md' })
+    members = new Map([['n1', ws('A')]])
+    await mirrorMembership('D:/m')
+    expect(exports()).toHaveLength(0)
+  })
+
+  it('a workspace rename rewrites its members', async () => {
+    await setup()
+    members = new Map([['n1', ws('A2')], ['n2', ws('C')]])
+    await mirrorMembership('D:/m')
+    expect(written().map((f) => f.name)).toEqual(['V/One.md'])
+    expect(written()[0].content).toContain('workspaces: ["A2"]')
+  })
+
+  it('mirror writes without the field when membership cannot be read', async () => {
+    membersFail = true
+    await mirrorNote('D:/m', note('n1', 'One'))
+    expect(exports()).toHaveLength(1)
+    expect(exports()[0][0].content).not.toContain('workspaces:')
+    expect(toast.error).not.toHaveBeenCalled()
   })
 })

@@ -13,7 +13,13 @@ vi.mock('../lib/noteTypes', () => ({
   getNoteType: (n: { kind?: string | null }) => (n.kind === 'canvas' ? { toExportMarkdown: (x: Note) => x.content } : undefined),
 }))
 
+vi.mock('./workspaces', async (orig) => ({
+  ...(await orig<typeof import('./workspaces')>()),
+  noteWorkspaceNames: vi.fn(async () => new Map()),
+}))
+
 import { invoke } from '@tauri-apps/api/core'
+import { noteWorkspaceNames } from './workspaces'
 import { toast } from '../lib/toast'
 import { exportNoteContent, exportNotes, safeName, toExportMarkdown } from './export'
 
@@ -149,6 +155,16 @@ describe('exportNoteContent', () => {
 })
 
 describe('exportNotes', () => {
+  it('still writes when membership cannot be read', async () => {
+    vi.mocked(noteWorkspaceNames).mockRejectedValueOnce(new Error('db locked'))
+    vi.mocked(invoke).mockResolvedValue({ written: 1, failed: [] })
+    const res = await exportNotes([mk('a', 'A')])
+    expect(res?.count).toBe(1)
+    const files = (vi.mocked(invoke).mock.calls[vi.mocked(invoke).mock.calls.length - 1][1] as { files: { content: string }[] }).files
+    expect(files).toHaveLength(1)
+    expect(files[0].content).not.toContain('workspaces:')
+  })
+
   it('counts written files and names the ones that failed', async () => {
     vi.mocked(invoke).mockResolvedValue({ written: 1, failed: ['B.md'] })
     const res = await exportNotes([mk('a', 'A'), mk('b', 'B')])

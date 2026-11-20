@@ -210,10 +210,10 @@ through Rust to only the host you configured.
 
 ### Export
 - Export a single note or **all notes** to Markdown; each file carries YAML frontmatter (title, tags,
-  created/updated), media references are rewritten to a relative `assets/` folder (copied alongside),
+  workspaces, created/updated), media references are rewritten to a relative `assets/` folder (copied alongside),
   and tables/embeds export portably (Obsidian/VS Code friendly).
 - Markdown export is intentionally scoped to the note text + media. Presentation/metadata that lives
-  outside the note — PDF highlights, canvas, workspace membership, media layout — is **not** in the
+  outside the note — PDF highlights, canvas, media layout — is **not** in the
   Markdown; use **Settings → Import / Export → "Export full vault (.zip)"** for a complete, restorable
   copy of everything.
 - **Live Markdown mirror** (Settings → Import / Export → "Mirror to folder…") — every save also updates
