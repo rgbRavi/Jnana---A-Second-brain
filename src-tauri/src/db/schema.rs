@@ -680,6 +680,10 @@ fn migrate_v23(conn: &Connection) -> Result<()> {
     )
 }
 
+/// Must match `AUTO_TAG_PREFIXES` in src/core/tags.ts. A tag with one of these
+/// prefixes is treated as system-owned and dropped by `inferTags` on the next save.
+const AUTO_TAG_PREFIXES: &[&str] = &["has:", "long-form"];
+
 /// Mirrors `TagEditor.addTag`: trim, lowercase, each whitespace run becomes `-`.
 fn normalize_tag(name: &str) -> String {
     name.split_whitespace().collect::<Vec<_>>().join("-").to_lowercase()
@@ -687,7 +691,8 @@ fn normalize_tag(name: &str) -> String {
 
 /// V24: workspace collections become tags. Each member note gets its collections'
 /// normalised names appended to `tags` (existing order kept, no duplicates, empty
-/// names skipped), then both collection tables are dropped (their indexes go with
+/// names skipped, a name that would look automatic gets a `collection-` prefix),
+/// then both collection tables are dropped (their indexes go with
 /// them). `updated_at` is left alone — a structural change, not a user edit. A note
 /// whose `tags` isn't a JSON string array is left untouched and logged.
 fn migrate_v24(conn: &Connection) -> Result<()> {
@@ -721,7 +726,10 @@ fn migrate_v24(conn: &Connection) -> Result<()> {
             }
         };
         let before = tags.len();
-        for tag in names.iter().map(|n| normalize_tag(n)) {
+        for mut tag in names.iter().map(|n| normalize_tag(n)) {
+            if AUTO_TAG_PREFIXES.iter().any(|p| tag.starts_with(p)) {
+                tag = format!("collection-{}", tag); // else it would look automatic and be dropped
+            }
             if !tag.is_empty() && !tags.contains(&tag) {
                 tags.push(tag);
             }
@@ -1012,5 +1020,20 @@ mod tests {
         assert_eq!(tags_of(&conn, "n1"), r#"["lectures"]"#);
         let notes: i64 = conn.query_row("SELECT count(*) FROM notes", [], |r| r.get(0)).unwrap();
         assert_eq!(notes, 1);
+    }
+
+    #[test]
+    fn v24_renames_tags_that_would_look_automatic() {
+        assert_eq!(normalize_tag("Has: labs"), "has:-labs");
+        let mut conn = v23_with_notes(&[("n1", "[]")]);
+        add_collection(&conn, "c1", "Long-form essays", 1, &["n1"]);
+        add_collection(&conn, "c2", "Has: labs", 2, &["n1"]);
+        add_collection(&conn, "c3", "long-form  ESSAYS", 3, &["n1"]); // dedupes on the final tag
+        add_collection(&conn, "c4", "Lectures", 4, &["n1"]);
+        run_migrations(&mut conn).unwrap();
+        assert_eq!(
+            tags_of(&conn, "n1"),
+            r#"["collection-long-form-essays","collection-has:-labs","lectures"]"#
+        );
     }
 }
