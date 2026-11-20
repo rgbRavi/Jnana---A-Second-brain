@@ -311,8 +311,8 @@ async function removeFiles(dir: string, names: string[]): Promise<void> {
   if (refused.length) reportRefused(refused, 'delete')
 }
 
-/** The write path for one note; runs inside the queue. */
-async function writeNote(dir: string, note: Note, prevTitle?: string): Promise<void> {
+/** The write path for one note; runs inside the queue. Resolves false when the OS refused the write. */
+async function writeNote(dir: string, note: Note, prevTitle?: string): Promise<boolean> {
   const plan = planSave(loadIndex(dir), note, await loadTree(false))
   if (plan.remove && plan.removeFirst) await removeFiles(dir, [plan.remove])
   if (plan.write) {
@@ -320,7 +320,7 @@ async function writeNote(dir: string, note: Note, prevTitle?: string): Promise<v
     const refused = await exportFiles(dir, [{ name: plan.write, content }], assets)
     // Keep the index entry (and the old copy, unless a case-only rename
     // already removed it); the next save tries again.
-    if (refused.length) return
+    if (refused.length) return false
   }
   if (plan.remove && !plan.removeFirst) await removeFiles(dir, [plan.remove])
   saveIndex(dir, plan.index)
@@ -330,6 +330,7 @@ async function writeNote(dir: string, note: Note, prevTitle?: string): Promise<v
   if ((plan.remove || renamed) && typed) {
     for (const t of typed.values()) if (t.id !== note.id && (t.content ?? '').includes(note.id)) void mirrorNote(dir, t)
   }
+  return true
 }
 
 /** Write (or rename/move) one note's file. Never rejects: failures are reported and caught up later. */
@@ -337,7 +338,7 @@ export function mirrorNote(dir: string, note: Note): Promise<void> {
   const prevTitle = titles?.get(note.id)
   titles?.set(note.id, note.title)
   if (note.kind) typed?.set(note.id, note)
-  return enqueue(() => writeNote(dir, note, prevTitle)).then(
+  return enqueue(async () => void (await writeNote(dir, note, prevTitle))).then(
     () => succeeded(dir),
     (err) => failed(dir, err, note.id),
   )
@@ -473,7 +474,13 @@ export function mirrorMembership(dir: string): Promise<void> {
     const notes = maybe.size ? (await readNotes()).filter((n) => maybe.has(n.id)) : []
     membership = next
     for (const n of notes) {
-      if (workspaceNamesFor(prev, n).join('\n') !== workspaceNamesFor(next, n).join('\n')) await writeNote(dir, n)
+      if (workspaceNamesFor(prev, n).join('\n') === workspaceNamesFor(next, n).join('\n')) continue
+      // One bad file must not drop the rest; the cache already equals `next`, so mark it for catch-up.
+      try {
+        if (!(await writeNote(dir, n))) pending.add(n.id)
+      } catch (err) {
+        failed(dir, err, n.id)
+      }
     }
   }).then(
     () => succeeded(dir),

@@ -463,6 +463,37 @@ describe('workspace membership', () => {
     expect(written()[0].content).toContain('workspaces: ["A2"]')
   })
 
+  const both = () => new Map([['n1', ws('A', 'B')], ['n2', ws('C', 'D')]])
+  const count = (name: string) => written().filter((f) => f.name === name).length
+
+  it('mirrorMembership keeps going after one failed write and marks it pending', async () => {
+    await setup()
+    let thrown = false
+    vi.mocked(invoke).mockImplementation((async (cmd: string, args?: { files?: { name: string }[] }) => {
+      if (cmd === 'export_notes' && !thrown && args?.files?.some((f) => f.name === 'V/One.md')) {
+        thrown = true
+        throw new Error('disk gone')
+      }
+      return fakeRust(cmd, args)
+    }) as never)
+    members = both()
+    await mirrorMembership('D:/m')
+    expect(count('V/Two.md')).toBe(1)
+    await remirror('D:/m') // queued after the automatic catch-up
+    expect(count('V/One.md')).toBe(2) // the failed attempt, then the catch-up
+    expect(written().filter((f) => f.name === 'V/One.md').pop()!.content).toContain('workspaces: ["A", "B"]')
+  })
+
+  it('a refused write is marked pending', async () => {
+    await setup()
+    failNames = ['V/One.md']
+    members = both()
+    await mirrorMembership('D:/m')
+    await remirror('D:/m')
+    expect(count('V/One.md')).toBeGreaterThanOrEqual(2)
+    expect(count('V/Two.md')).toBe(1)
+  })
+
   it('mirror writes without the field when membership cannot be read', async () => {
     membersFail = true
     await mirrorNote('D:/m', note('n1', 'One'))
