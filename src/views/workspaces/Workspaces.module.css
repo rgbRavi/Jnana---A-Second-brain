@@ -738,3 +738,39 @@
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
+
+.wsRowArchived .rowMain {
+  opacity: 0.6;
+}
+
+.archivedSection {
+  margin-top: var(--space-lg);
+}
+
+.archivedToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  background: transparent;
+  border: none;
+  padding: var(--space-2xs) var(--space-sm);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.archivedToggle:hover {
+  color: var(--text-1);
+}
+
+.chevronOpen {
+  transform: rotate(90deg);
+}
+
+.archivedLine {
+  font-size: 0.78rem;
+  color: var(--text-3);
+  margin-top: var(--space-3xs);
+}

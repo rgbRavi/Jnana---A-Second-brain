@@ -2,26 +2,29 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useWorkspaces } from '../../hooks/useWorkspaces'
 import { deleteWorkspace, listWorkspaceCounts, workspaceColor } from '../../core/workspaces'
+import { useViewState } from '../../hooks/useViewState'
 import { eventBus } from '../../lib/eventBus'
 import { showConfirmDialog } from '../../lib/dialog'
 import { toast } from '../../lib/toast'
 import type { Workspace } from '../../types'
 import { WorkspaceEditDialog } from './WorkspaceEditDialog'
 import { setWorkspaceTab } from './useWorkspaceTab'
+import { archiveWithUndo, restoreWorkspace } from './archiveFlow'
 import styles from './Workspaces.module.css'
 
 function Workspaces() {
   const navigate = useNavigate()
-  const { workspaces, loading, error, refresh } = useWorkspaces()
+  const { workspaces, archivedWorkspaces, loading, error, refresh } = useWorkspaces()
   const [counts, setCounts] = useState<Map<string, number>>(new Map())
   const [loadError, setLoadError] = useState(false)
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<Workspace | null>(null)
   const [query, setQuery] = useState('')
+  const [archivedOpen, setArchivedOpen] = useViewState('workspaces.archivedOpen', false)
 
   const load = useCallback(
     () =>
@@ -68,6 +71,48 @@ function Workspaces() {
         : workspaces,
     [workspaces, q],
   )
+
+  const renderRow = (ws: Workspace, archived: boolean) => {
+    const n = counts.get(ws.id) ?? 0
+    return (
+      <li key={ws.id} className={`${styles.wsRow} ${archived ? styles.wsRowArchived : ''}`}>
+        <button className={styles.rowMain} onClick={() => navigate(`/workspaces/${ws.id}`)}>
+          <span className={styles.colorDot} style={{ '--ws-color': workspaceColor(ws) } as React.CSSProperties} />
+          <span className={styles.cardIcon}>{ws.icon || '📁'}</span>
+          <span className={styles.rowName} title={ws.name}>
+            {ws.name}
+          </span>
+          <span className={styles.rowDesc}>{ws.description}</span>
+          <span className={styles.cardCount}>
+            {n} note{n !== 1 ? 's' : ''}
+          </span>
+          <span className={styles.rowDate}>{new Date(ws.updatedAt).toLocaleDateString()}</span>
+        </button>
+        <div className={styles.rowActions}>
+          <button className={styles.iconBtn} onClick={() => setEditing(ws)} title="Edit workspace" aria-label={`Edit ${ws.name}`}>
+            <Pencil size={15} />
+          </button>
+          {archived ? (
+            <button className={styles.iconBtn} onClick={() => restoreWorkspace(ws)} title="Restore workspace" aria-label={`Restore ${ws.name}`}>
+              <ArchiveRestore size={15} />
+            </button>
+          ) : (
+            <button className={styles.iconBtn} onClick={() => void archiveWithUndo(ws)} title="Archive workspace" aria-label={`Archive ${ws.name}`}>
+              <Archive size={15} />
+            </button>
+          )}
+          <button
+            className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
+            onClick={() => handleDelete(ws)}
+            title="Delete workspace"
+            aria-label={`Delete ${ws.name}`}
+          >
+            <Trash2 size={15} />
+          </button>
+        </div>
+      </li>
+    )
+  }
 
   return (
     <div className={styles.manager}>
@@ -121,39 +166,23 @@ function Workspaces() {
       )}
 
       <ul className={styles.list}>
-        {shown.map((ws) => {
-          const n = counts.get(ws.id) ?? 0
-          return (
-            <li key={ws.id} className={styles.wsRow}>
-              <button className={styles.rowMain} onClick={() => navigate(`/workspaces/${ws.id}`)}>
-                <span className={styles.colorDot} style={{ '--ws-color': workspaceColor(ws) } as React.CSSProperties} />
-                <span className={styles.cardIcon}>{ws.icon || '📁'}</span>
-                <span className={styles.rowName} title={ws.name}>
-                  {ws.name}
-                </span>
-                <span className={styles.rowDesc}>{ws.description}</span>
-                <span className={styles.cardCount}>
-                  {n} note{n !== 1 ? 's' : ''}
-                </span>
-                <span className={styles.rowDate}>{new Date(ws.updatedAt).toLocaleDateString()}</span>
-              </button>
-              <div className={styles.rowActions}>
-                <button className={styles.iconBtn} onClick={() => setEditing(ws)} title="Edit workspace" aria-label={`Edit ${ws.name}`}>
-                  <Pencil size={15} />
-                </button>
-                <button
-                  className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
-                  onClick={() => handleDelete(ws)}
-                  title="Delete workspace"
-                  aria-label={`Delete ${ws.name}`}
-                >
-                  <Trash2 size={15} />
-                </button>
-              </div>
-            </li>
-          )
-        })}
+        {shown.map((ws) => renderRow(ws, false))}
       </ul>
+
+      {archivedWorkspaces.length > 0 && (
+        <section className={styles.archivedSection}>
+          <button
+            className={styles.archivedToggle}
+            onClick={() => setArchivedOpen(!archivedOpen)}
+            aria-expanded={archivedOpen}
+          >
+            <ChevronRight size={14} className={archivedOpen ? styles.chevronOpen : undefined} />
+            Archived ({archivedWorkspaces.length})
+          </button>
+          {archivedOpen && <ul className={styles.list}>{archivedWorkspaces.map((ws) => renderRow(ws, true))}</ul>}
+        </section>
+      )}
+
 
       {creating && (
         <WorkspaceEditDialog

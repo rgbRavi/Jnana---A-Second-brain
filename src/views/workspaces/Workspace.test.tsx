@@ -6,7 +6,11 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
 const refresh = vi.fn()
-let hook = { allWorkspaces: [] as never[], loading: false, error: true }
+let hook = { allWorkspaces: [] as unknown[], loading: false, error: true }
+const openWs = vi.fn()
+const setScope = vi.fn()
+vi.mock('../../hooks/useActiveWorkspace', () => ({ openWorkspace: (id: string) => openWs(id), closeWorkspace: vi.fn() }))
+vi.mock('../../hooks/useWorkspaceScope', () => ({ getWorkspaceScope: () => null, setWorkspaceScope: (v: unknown) => setScope(v) }))
 vi.mock('../../hooks/useWorkspaces', () => ({ useWorkspaces: () => ({ ...hook, refresh }) }))
 vi.mock('../../context/NotesContext', () => ({ useNotesContext: () => ({}) }))
 vi.mock('../../hooks/useWorkspaceNotes', () => ({ useWorkspaceNotes: () => ({ notes: [] }) }))
@@ -42,5 +46,30 @@ describe('Workspace page not-found', () => {
     hook = { allWorkspaces: [], loading: false, error: false }
     mount()
     expect(screen.getByText(/may have been deleted/)).toBeTruthy()
+  })
+})
+
+describe('Workspace page archived', () => {
+  const ws = (archivedAt: number | null) => ({
+    id: 'x', name: 'X', description: '', icon: '', vaultId: 'default', updatedAt: 1, archivedAt,
+  })
+
+  it('an archived workspace is not opened or scoped, and offers Restore', () => {
+    openWs.mockClear()
+    setScope.mockClear()
+    hook = { allWorkspaces: [ws(5)], loading: false, error: false }
+    mount()
+    expect(openWs).not.toHaveBeenCalled()
+    expect(setScope).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Restore workspace' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Archive workspace' })).toBeNull()
+  })
+
+  it('an active workspace is opened and shows Archive', () => {
+    openWs.mockClear()
+    hook = { allWorkspaces: [ws(null)], loading: false, error: false }
+    mount()
+    expect(openWs).toHaveBeenCalledWith('x')
+    expect(screen.getByRole('button', { name: 'Archive workspace' })).toBeTruthy()
   })
 })

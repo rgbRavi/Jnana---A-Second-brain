@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Download, Pencil, Trash2, X } from 'lucide-react'
+import { Archive, ArrowLeft, Download, Pencil, Trash2, X } from 'lucide-react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useNotesContext } from '../../context/NotesContext'
 import { useWorkspaces } from '../../hooks/useWorkspaces'
@@ -24,6 +24,7 @@ import { WorkspaceNotes } from './WorkspaceNotes'
 import { WorkspaceDashboard } from './WorkspaceDashboard'
 import { WorkspaceInsights } from './WorkspaceInsights'
 import { WorkspaceEditDialog } from './WorkspaceEditDialog'
+import { archiveWithUndo, restoreWorkspace } from './archiveFlow'
 import { WorkspaceCanvasList } from './canvas/WorkspaceCanvasList'
 import styles from './Workspaces.module.css'
 
@@ -78,7 +79,7 @@ function Workspace() {
 
   // Add to the sidebar's "Open workspaces" list once we know it's a real one.
   useEffect(() => {
-    if (workspace) openWorkspace(id)
+    if (workspace && !isArchived(workspace)) openWorkspace(id)
   }, [workspace, id])
 
   const scopeIds = useMemo(() => new Set(wsNotes.map((n) => n.id)), [wsNotes])
@@ -109,6 +110,10 @@ function Workspace() {
     }
     closeWorkspace(id)
     navigate('/workspaces')
+  }
+
+  const handleArchive = async () => {
+    if (workspace && (await archiveWithUndo(workspace))) navigate('/workspaces')
   }
 
   // Close = dismiss from the sidebar's "Open workspaces" list AND return to the
@@ -164,6 +169,14 @@ function Workspace() {
             {workspace.name}
           </h1>
           {workspace.description && <p className={styles.headerDesc}>{workspace.description}</p>}
+          {isArchived(workspace) && (
+            <p className={styles.archivedLine}>
+              Archived ·{' '}
+              <button className={styles.linkBtn} onClick={() => restoreWorkspace(workspace)} title="Restore workspace" aria-label="Restore workspace">
+                Restore
+              </button>
+            </p>
+          )}
         </div>
         <div className={styles.headerActions}>
           <button className={styles.iconBtn} onClick={handleExport} title="Export workspace notes" aria-label="Export workspace notes">
@@ -172,6 +185,11 @@ function Workspace() {
           <button className={styles.iconBtn} onClick={() => setEditing(true)} title="Edit workspace" aria-label="Edit workspace">
             <Pencil size={16} />
           </button>
+          {!isArchived(workspace) && (
+            <button className={styles.iconBtn} onClick={handleArchive} title="Archive workspace" aria-label="Archive workspace">
+              <Archive size={16} />
+            </button>
+          )}
           <button
             className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
             onClick={handleDelete}
