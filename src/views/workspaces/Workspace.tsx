@@ -22,18 +22,16 @@ import { scopedLog } from '../../lib/logger'
 const wsLog = scopedLog('workspaces')
 import { WorkspaceNotes } from './WorkspaceNotes'
 import { WorkspaceDashboard } from './WorkspaceDashboard'
-import { WorkspaceInsights } from './WorkspaceInsights'
 import { WorkspaceEditDialog } from './WorkspaceEditDialog'
 import { archiveWithUndo, restoreWorkspace } from './archiveFlow'
 import { WorkspaceCanvasList } from './canvas/WorkspaceCanvasList'
 import styles from './Workspaces.module.css'
 
 const TABS: { id: WorkspaceTab; label: string }[] = [
-  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'overview', label: 'Overview' },
   { id: 'notes', label: 'Notes' },
   { id: 'graph', label: 'Graph' },
   { id: 'canvas', label: 'Canvas' },
-  { id: 'insights', label: 'Insights' },
 ]
 
 function Workspace() {
@@ -229,14 +227,13 @@ function Workspace() {
         ))}
       </div>
 
-      <div className={styles.tabBody} id="ws-tabpanel" role="tabpanel" aria-labelledby={`ws-tab-${tab}`}>
-        {tab === 'dashboard' && <WorkspaceDashboard workspaceId={id} onGotoNotes={() => setTab('notes')} />}
+      <div className={styles.tabBody} key={id} id="ws-tabpanel" role="tabpanel" aria-labelledby={`ws-tab-${tab}`}>
+        {tab === 'overview' && <WorkspaceDashboard workspaceId={id} onGotoNotes={() => setTab('notes')} />}
         {tab === 'notes' && <WorkspaceNotes workspaceId={id} onNewNote={() => { setWorkspaceScope(id); openComposer() }} />}
         {tab === 'graph' && (
           <GraphView onCreate={create} onUpdate={update} onRemove={remove} scopeIds={scopeIds} instanceKey={`ws:${id}`} />
         )}
         {tab === 'canvas' && <WorkspaceCanvasList workspaceId={id} />}
-        {tab === 'insights' && <WorkspaceInsights workspaceId={id} />}
       </div>
 
       {editing && <WorkspaceEditDialog existing={workspace} onClose={() => setEditing(false)} />}

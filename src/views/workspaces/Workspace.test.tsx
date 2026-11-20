@@ -3,7 +3,7 @@
 
 import { describe, it, expect, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
 
 const refresh = vi.fn()
 let hook = { allWorkspaces: [] as unknown[], loading: false, error: true }
@@ -16,13 +16,18 @@ vi.mock('../../context/NotesContext', () => ({ useNotesContext: () => ({}) }))
 vi.mock('../../hooks/useWorkspaceNotes', () => ({ useWorkspaceNotes: () => ({ notes: [] }) }))
 vi.mock('../../ui/editor/NoteCreator', () => ({ openComposer: vi.fn() }))
 vi.mock('../../ui/graph/GraphView', () => ({ GraphView: () => null }))
-vi.mock('./WorkspaceNotes', () => ({ WorkspaceNotes: () => null }))
+const notesMounts = vi.fn()
+vi.mock('./WorkspaceNotes', async () => {
+  const { useEffect } = await import('react')
+  return { WorkspaceNotes: ({ workspaceId }: { workspaceId: string }) => { useEffect(() => { notesMounts(workspaceId) }, []); return null } }
+})
 vi.mock('./WorkspaceDashboard', () => ({ WorkspaceDashboard: () => null }))
 vi.mock('./WorkspaceInsights', () => ({ WorkspaceInsights: () => null }))
 vi.mock('./WorkspaceEditDialog', () => ({ WorkspaceEditDialog: () => null }))
 vi.mock('./canvas/WorkspaceCanvasList', () => ({ WorkspaceCanvasList: () => null }))
 
 import Workspace from './Workspace'
+import { setWorkspaceTab } from './useWorkspaceTab'
 
 const mount = () =>
   render(
@@ -71,5 +76,30 @@ describe('Workspace page archived', () => {
     mount()
     expect(openWs).toHaveBeenCalledWith('x')
     expect(screen.getByRole('button', { name: 'Archive workspace' })).toBeTruthy()
+  })
+})
+
+describe('Workspace page switching workspaces', () => {
+  it('remounts the Notes tab body when the route param changes', () => {
+    const w = (id: string) => ({ id, name: id, description: '', icon: '', vaultId: 'default', updatedAt: 1, archivedAt: null })
+    hook = { allWorkspaces: [w('a'), w('b')], loading: false, error: false }
+    setWorkspaceTab('a', 'notes')
+    setWorkspaceTab('b', 'notes')
+    notesMounts.mockClear()
+    const Go = () => {
+      const nav = useNavigate()
+      return <button onClick={() => nav('/workspaces/b')}>go-b</button>
+    }
+    render(
+      <MemoryRouter initialEntries={['/workspaces/a']}>
+        <Go />
+        <Routes>
+          <Route path="/workspaces/:id" element={<Workspace />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByText('go-b'))
+    expect(notesMounts).toHaveBeenCalledTimes(2)
+    expect(notesMounts).toHaveBeenLastCalledWith('b')
   })
 })

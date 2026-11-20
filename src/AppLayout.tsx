@@ -35,7 +35,8 @@ import { useInstalledFonts } from "./hooks/useInstalledFonts";
 import { usePdfTextIndex } from "./hooks/usePdfTextIndex";
 import { usePdfAnnotationIndex } from "./hooks/usePdfAnnotationIndex";
 import { useMarkdownMirror } from "./hooks/useMarkdownMirror";
-import { useViewState, setViewState } from "./hooks/useViewState";
+import { setViewState } from "./hooks/useViewState";
+import { useWorkspaceTab, workspaceIdFromPath } from "./views/workspaces/useWorkspaceTab";
 import { decideGate } from "./core/onboarding/gate";
 import { getOnboardingState, markLaunch, openOnboarding } from "./hooks/useOnboarding";
 import { OnboardingOverlay } from "./ui/onboarding/OnboardingOverlay";
@@ -218,9 +219,9 @@ function AppInner() {
         eventBus.on('wikilink:create', handler)
         return () => eventBus.off('wikilink:create', handler)
     }, [create])
-    // The active workspace tab (shared store written by Workspace.tsx) — the
+    // The current workspace's remembered tab (useWorkspaceTab store) — the
     // composer is suppressed on the freeform Canvas, which owns its own surface.
-    const [wsTab] = useViewState<string>('workspace.tab', 'dashboard')
+    const wsTab = useWorkspaceTab(workspaceIdFromPath(pathname))
     // The floating composer lives on the capture surfaces (Home, Notes gallery,
     // and a workspace page — where new notes auto-add to the active workspace).
     const notesSubView = useNotesSubView()
