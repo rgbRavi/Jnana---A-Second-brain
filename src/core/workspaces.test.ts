@@ -7,7 +7,7 @@ import type { Note } from '../types'
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 
 import { invoke } from '@tauri-apps/api/core'
-import { noteWorkspaceNames, workspaceNamesFor } from './workspaces'
+import { noteWorkspaceNames, workspaceNamesFor, archiveWorkspace, unarchiveWorkspace, isArchived } from './workspaces'
 
 describe('noteWorkspaceNames', () => {
   it('maps notes to their workspaces', async () => {
@@ -49,5 +49,30 @@ describe('workspaceNamesFor', () => {
     expect(workspaceNamesFor(map, { id: 'a', vaultId: 'v1' } as Note)).toEqual(['Alpha', 'Zed'])
     expect(workspaceNamesFor(map, { id: 'd' } as Note)).toEqual(['Def'])
     expect(workspaceNamesFor(map, { id: 'none' } as Note)).toEqual([])
+  })
+})
+
+describe('archive helpers', () => {
+  const ws = { id: 'w1', name: 'W', icon: 'x', description: '', vaultId: 'v', createdAt: 1, updatedAt: 1 }
+  const lastCall = () => { const c = vi.mocked(invoke).mock.calls; return c[c.length - 1] }
+  const saved = () => (lastCall()[1] as { workspace: { archivedAt: number | null } }).workspace
+
+  it('archiveWorkspace sets archivedAt and saves', async () => {
+    vi.mocked(invoke).mockResolvedValue(undefined)
+    await archiveWorkspace(ws)
+    expect(lastCall()[0]).toBe('save_workspace')
+    expect(typeof saved().archivedAt).toBe('number')
+  })
+
+  it('unarchiveWorkspace clears it', async () => {
+    vi.mocked(invoke).mockResolvedValue(undefined)
+    await unarchiveWorkspace({ ...ws, archivedAt: 5 })
+    expect(saved().archivedAt).toBeNull()
+  })
+
+  it('isArchived', () => {
+    expect(isArchived({ archivedAt: 5 })).toBe(true)
+    expect(isArchived({ archivedAt: null })).toBe(false)
+    expect(isArchived({})).toBe(false)
   })
 })

@@ -29,6 +29,7 @@ const MIGRATIONS: &[(i32, fn(&Connection) -> Result<()>)] = &[
     (20, migrate_v20),
     (21, migrate_v21),
     (22, migrate_v22),
+    (23, migrate_v23),
 ];
 
 /// Stable id of the auto-seeded default vault (migrate_v14). Existing notes and
@@ -40,7 +41,7 @@ pub const DEFAULT_VAULT_ID: &str = "vault-default";
 /// `MIGRATIONS` via a `debug_assert` in `run_migrations`, and used by `init_db` to
 /// decide whether an existing DB is about to be upgraded (and so should be
 /// snapshotted first). Bump this when you add a `migrate_vN`.
-pub const LATEST_VERSION: i32 = 22;
+pub const LATEST_VERSION: i32 = 23;
 
 /// Run all pending migrations in order.
 /// This is safe to call on every app launch — it only applies new migrations.
@@ -670,6 +671,14 @@ fn migrate_v22(conn: &Connection) -> Result<()> {
     )
 }
 
+/// V23: workspaces can be archived (`workspaces.archived_at`, ms epoch; NULL = active).
+fn migrate_v23(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "ALTER TABLE workspaces ADD COLUMN archived_at INTEGER;
+        INSERT INTO schema_version VALUES (23);",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -687,7 +696,7 @@ mod tests {
             .query_row("SELECT MAX(version) FROM schema_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(version, LATEST_VERSION);
-        assert_eq!(LATEST_VERSION, 22);
+        assert_eq!(LATEST_VERSION, 23);
 
         // ai_rules + ai_project_rules exist
         let n: i64 = conn
@@ -730,6 +739,12 @@ mod tests {
             .prepare("SELECT deleted_at FROM notes LIMIT 0")
             .is_ok();
         assert!(has_deleted_at, "notes.deleted_at column should exist");
+
+        // v23 added workspaces.archived_at
+        assert!(
+            conn.prepare("SELECT archived_at FROM workspaces LIMIT 0").is_ok(),
+            "workspaces.archived_at column should exist"
+        );
 
         // Running again should be safe (idempotent)
         let result2 = run_migrations(&mut conn);

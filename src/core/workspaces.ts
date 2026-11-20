@@ -26,6 +26,17 @@ export async function saveWorkspace(workspace: Workspace): Promise<void> {
   changed()
 }
 
+export const isArchived = (ws: Pick<Workspace, 'archivedAt'>): boolean => ws.archivedAt != null
+
+export function archiveWorkspace(ws: Workspace): Promise<void> {
+  const now = Date.now()
+  return saveWorkspace({ ...ws, archivedAt: now, updatedAt: now })
+}
+
+export function unarchiveWorkspace(ws: Workspace): Promise<void> {
+  return saveWorkspace({ ...ws, archivedAt: null, updatedAt: Date.now() })
+}
+
 export async function deleteWorkspace(id: string): Promise<void> {
   await invoke('delete_workspace', { id })
   changed()

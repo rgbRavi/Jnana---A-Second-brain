@@ -31,6 +31,9 @@ pub struct WorkspaceRow {
     pub vault_id: String,
     pub created_at: i64,
     pub updated_at: i64,
+    /// When the workspace was archived (v23); `None` = active.
+    #[serde(default)]
+    pub archived_at: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]

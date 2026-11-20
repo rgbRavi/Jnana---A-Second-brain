@@ -544,7 +544,7 @@ pub fn delete_project_knowledge(conn: &Connection, id: &str) -> Result<()> {
 
 pub fn list_workspaces(conn: &Connection) -> Result<Vec<WorkspaceRow>> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, icon, color, description, vault_id, created_at, updated_at
+        "SELECT id, name, icon, color, description, vault_id, created_at, updated_at, archived_at
          FROM workspaces ORDER BY updated_at DESC",
     )?;
     let rows = stmt.query_map([], |row| {
@@ -557,6 +557,7 @@ pub fn list_workspaces(conn: &Connection) -> Result<Vec<WorkspaceRow>> {
             vault_id: row.get(5)?,
             created_at: row.get(6)?,
             updated_at: row.get(7)?,
+            archived_at: row.get(8)?,
         })
     })?;
     rows.collect()
@@ -564,15 +565,16 @@ pub fn list_workspaces(conn: &Connection) -> Result<Vec<WorkspaceRow>> {
 
 pub fn upsert_workspace(conn: &Connection, w: &WorkspaceRow) -> Result<()> {
     conn.execute(
-        "INSERT INTO workspaces (id, name, icon, color, description, vault_id, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        "INSERT INTO workspaces (id, name, icon, color, description, vault_id, created_at, updated_at, archived_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT(id) DO UPDATE SET
            name        = excluded.name,
            icon        = excluded.icon,
            color       = excluded.color,
            description = excluded.description,
-           updated_at  = excluded.updated_at",
-        params![w.id, w.name, w.icon, w.color, w.description, w.vault_id, w.created_at, w.updated_at],
+           updated_at  = excluded.updated_at,
+           archived_at = excluded.archived_at",
+        params![w.id, w.name, w.icon, w.color, w.description, w.vault_id, w.created_at, w.updated_at, w.archived_at],
     )?;
     Ok(())
 }
@@ -1841,5 +1843,26 @@ mod tests {
         let (added, removed) = sync_links_for_note(&mut conn, "1", &vec!["does not exist".to_string()]).unwrap();
         assert!(added.is_empty());
         assert!(removed.is_empty());
+    }
+
+    #[test]
+    fn workspace_archived_at_round_trips() {
+        let conn = setup_db();
+        let mut w = WorkspaceRow {
+            id: "w1".into(),
+            name: "W".into(),
+            icon: "x".into(),
+            color: None,
+            description: "".into(),
+            vault_id: "vault-default".into(),
+            created_at: 1,
+            updated_at: 1,
+            archived_at: Some(5),
+        };
+        upsert_workspace(&conn, &w).unwrap();
+        assert_eq!(list_workspaces(&conn).unwrap()[0].archived_at, Some(5));
+        w.archived_at = None;
+        upsert_workspace(&conn, &w).unwrap();
+        assert_eq!(list_workspaces(&conn).unwrap()[0].archived_at, None);
     }
 }

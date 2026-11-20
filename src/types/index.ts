@@ -65,6 +65,8 @@ export interface Workspace {
   vaultId: string
   createdAt: number
   updatedAt: number
+  /** When it was archived (ms epoch); null/absent = active. */
+  archivedAt?: number | null
 }
 
 /** A note's membership in a workspace, with the per-workspace pin flag. */
