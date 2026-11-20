@@ -692,3 +692,39 @@
   color: var(--text-3);
   margin-top: var(--space-3xs);
 }
+
+.tagChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-2xl) 0;
+}
+
+.tagChip {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  color: var(--text-2);
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  padding: var(--space-3xs) var(--space-sm);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--motion-ease), color var(--dur-fast) var(--motion-ease);
+}
+
+.tagChip:hover {
+  background: var(--surface-hover);
+  color: var(--text-1);
+}
+
+.tagChipActive,
+.tagChipActive:hover {
+  background: var(--surface-selected);
+  border-color: var(--accent);
+  color: var(--text-1);
+}
+
+.tagChipCount {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}

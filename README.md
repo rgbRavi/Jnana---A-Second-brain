@@ -89,7 +89,7 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
   **Notes** (the full filter/sort/view-mode toolbar), a **scoped Graph** (just this workspace's
   notes + the links between them), **Canvas**, and **Insights** (orphans, untagged, needs-indexing,
   suggested links)
-- **Collections** — lightweight sub-groups inside a workspace that chip-filter its notes
+- **Tag chips** filter a workspace's notes by the tags they carry. Template workspaces start empty; tags are how you sub-group
 - Templates (Research / Course / Writing / …), per-workspace icon & colour, note-count badges,
   pinned + open workspaces in the sidebar (each workspace reopens on the tab you left it on), and
   quick-note capture straight into the active workspace

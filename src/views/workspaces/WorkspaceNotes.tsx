@@ -22,6 +22,7 @@ import { applyFilters, sortNotes, buildLinkCounts } from '../notes/filterNotes'
 import { NotesToolbar } from '../notes/NotesToolbar'
 import { NotesFilterBar } from '../notes/NotesFilterBar'
 import { AddNotesPicker } from './AddNotesPicker'
+import { WorkspaceTagChips } from './WorkspaceTagChips'
 
 import NoteStyles from '../notes/Notes.module.css'
 
@@ -40,6 +41,7 @@ export function WorkspaceNotes({ workspaceId, onNewNote }: Props) {
 
   const prefs = useNotesViewPrefs(PREFS_KEY)
   const [search, setSearch] = useViewState('workspace.search', '')
+  const [activeTag, setActiveTag] = useViewState<string | null>('workspace.tag:' + workspaceId, null)
   const [filtersOpen, setFiltersOpen] = useViewState('workspace.filtersOpen', false)
   const [expandedNoteId, setExpandedNoteId] = useState<string | null>(null)
   const [picking, setPicking] = useState(false)
@@ -124,10 +126,11 @@ export function WorkspaceNotes({ workspaceId, onNewNote }: Props) {
 
   const visible = useMemo(() => {
     // Pinned notes float to the top, then the chosen sort applies within each group.
-    const filtered = applyFilters(notes, prefs.filters, search, favSet, linkCounts)
+    const tagged = activeTag ? notes.filter((n) => n.tags.includes(activeTag)) : notes
+    const filtered = applyFilters(tagged, prefs.filters, search, favSet, linkCounts)
     const sorted = sortNotes(filtered, prefs.sortBy, prefs.sortOrder, linkCounts)
     return [...sorted].sort((a, b) => Number(pinnedIds.has(b.id)) - Number(pinnedIds.has(a.id)))
-  }, [notes, prefs.filters, prefs.sortBy, prefs.sortOrder, search, favSet, linkCounts, pinnedIds])
+  }, [notes, activeTag, prefs.filters, prefs.sortBy, prefs.sortOrder, search, favSet, linkCounts, pinnedIds])
 
   const existingIds = useMemo(() => new Set(notes.map((n) => n.id)), [notes])
 
@@ -147,6 +150,7 @@ export function WorkspaceNotes({ workspaceId, onNewNote }: Props) {
           </button>
         }
       />
+      <WorkspaceTagChips notes={notes} active={activeTag} onSelect={setActiveTag} />
       {filtersOpen && <NotesFilterBar allTags={allTags} prefsKey={PREFS_KEY} />}
 
       <div className={NoteStyles.notesScroll}>

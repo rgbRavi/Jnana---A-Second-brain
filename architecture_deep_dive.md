@@ -341,7 +341,7 @@ graph LR
 | `note:opened` | `Note` | views | useSaveLastOpened |
 | `composer:open` | `null` | `openComposer()` | NoteCreator |
 | `composer:record` / `composer:import` | `null` | dashboard quick-actions | AddContentMenu |
-| `workspace:changed` | `null` | `core/workspaces.ts` (every mutation) | useWorkspaces, useWorkspaceNotes, useCollections |
+| `workspace:changed` | `null` | `core/workspaces.ts` (every mutation) | useWorkspaces, useWorkspaceNotes |
 | `plugin:registered` | `{ id }` | `PluginRegistry` | — |
 
 > [!NOTE]

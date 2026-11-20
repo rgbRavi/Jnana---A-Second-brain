@@ -454,8 +454,9 @@ export async function remirror(dir: string): Promise<void> {
 /**
  * Bump whenever exported frontmatter/content format changes: every mirror gets
  * one full rewrite at the next startup (see startupMirror).
+ * 3: v24 collections → tags (notes gained tags, so frontmatter changed).
  */
-export const MIRROR_FORMAT = 2
+export const MIRROR_FORMAT = 3
 const FORMAT_KEY = 'jnana.mirror.format'
 
 /**
