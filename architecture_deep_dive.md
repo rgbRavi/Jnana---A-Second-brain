@@ -168,19 +168,6 @@ erDiagram
         INTEGER added_at
     }
 
-    collections {
-        TEXT id PK
-        TEXT workspace_id "FK → workspaces.id"
-        TEXT name
-        INTEGER created_at
-    }
-
-    collection_notes {
-        TEXT collection_id PK "FK → collections.id"
-        TEXT note_id PK "FK → notes.id"
-        INTEGER added_at
-    }
-
     canvases {
         TEXT id PK
         TEXT workspace_id "FK → workspaces.id"
@@ -207,14 +194,11 @@ erDiagram
     media_refs ||--o{ annotations : "media_id"
     workspaces ||--o{ workspace_notes : "workspace_id"
     notes ||--o{ workspace_notes : "note_id"
-    workspaces ||--o{ collections : "workspace_id"
-    collections ||--o{ collection_notes : "collection_id"
-    notes ||--o{ collection_notes : "note_id"
     workspaces ||--o{ canvases : "workspace_id"
 ```
 
 > [!NOTE]
-> All foreign keys use `ON DELETE CASCADE`. Deleting a note removes its links, media_refs, and annotations — and its junction rows in `workspace_notes` / `collection_notes` (so the note leaves any workspace/collection without deleting peers). Deleting a workspace cascades to its `workspace_notes`, `collections`, and `canvases`, but the notes themselves stay global. Tags are stored as a JSON array string in `notes.tags`; a canvas is one JSON-Canvas document in `canvases.data`.
+> All foreign keys use `ON DELETE CASCADE`. Deleting a note removes its links, media_refs, and annotations — and its junction rows in `workspace_notes` (so the note leaves any workspace without deleting peers). Deleting a workspace cascades to its `workspace_notes` and `canvases`, but the notes themselves stay global. Tags are stored as a JSON array string in `notes.tags`; a canvas is one JSON-Canvas document in `canvases.data`. Migration v24 folded workspace collections into tags (one normalised tag per collection) and dropped `collections`/`collection_notes`.
 
 ---
 

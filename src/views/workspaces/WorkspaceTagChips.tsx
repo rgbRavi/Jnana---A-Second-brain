@@ -10,17 +10,19 @@ const VISIBLE = 12
 
 interface Props {
   notes: Note[]
+  /** Notes still loading: don't treat the stored tag as stale yet. */
+  loading?: boolean
   active: string | null
   onSelect: (tag: string | null) => void
 }
 
 /** Row of user-tag chips that narrows a workspace's Notes tab. Absent when nothing is tagged. */
-export function WorkspaceTagChips({ notes, active, onSelect }: Props) {
+export function WorkspaceTagChips({ notes, loading = false, active, onSelect }: Props) {
   const counts = useMemo(() => workspaceTagCounts(notes), [notes])
   const [expanded, setExpanded] = useState(false)
 
   // The selected tag's last note left: fall back to All instead of a stuck empty list.
-  const stale = active !== null && !counts.some((c) => c.tag === active)
+  const stale = !loading && active !== null && !counts.some((c) => c.tag === active)
   useEffect(() => {
     if (stale) onSelect(null)
   }, [stale, onSelect])
@@ -51,7 +53,7 @@ export function WorkspaceTagChips({ notes, active, onSelect }: Props) {
         </button>
       ))}
       {hidden > 0 && (
-        <button type="button" className={styles.tagChip} onClick={() => setExpanded(true)}>
+        <button type="button" aria-expanded={false} className={styles.tagChip} onClick={() => setExpanded(true)}>
           +{hidden} more
         </button>
       )}

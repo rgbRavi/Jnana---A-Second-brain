@@ -42,6 +42,15 @@ describe('WorkspaceTagChips', () => {
     expect(onSelect).toHaveBeenCalledWith(null)
   })
 
+  it('a stored tag survives remount while notes load', () => {
+    const onSelect = vi.fn()
+    const { rerender } = render(<WorkspaceTagChips notes={[]} loading active="math" onSelect={onSelect} />)
+    expect(onSelect).not.toHaveBeenCalled()
+    rerender(<WorkspaceTagChips notes={[note('1', ['math'])]} loading={false} active="math" onSelect={onSelect} />)
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: /#math/ }).getAttribute('aria-pressed')).toBe('true')
+  })
+
   it('overflow shows +N more', () => {
     const tags = Array.from({ length: 15 }, (_, i) => `t${String(i).padStart(2, '0')}`)
     render(<Harness notes={[note('1', tags)]} />)

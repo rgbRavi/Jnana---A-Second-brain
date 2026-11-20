@@ -1036,4 +1036,13 @@ mod tests {
             r#"["collection-long-form-essays","collection-has:-labs","lectures"]"#
         );
     }
+
+    #[test]
+    fn v24_tags_trashed_notes_too() {
+        let mut conn = v23_with_notes(&[("n1", "[]")]);
+        conn.execute("UPDATE notes SET deleted_at = 5 WHERE id='n1'", []).unwrap();
+        add_collection(&conn, "c1", "Lectures", 1, &["n1"]);
+        run_migrations(&mut conn).unwrap();
+        assert_eq!(tags_of(&conn, "n1"), r#"["lectures"]"#);
+    }
 }

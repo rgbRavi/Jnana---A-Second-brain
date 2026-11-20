@@ -37,7 +37,7 @@ interface Props {
 
 export function WorkspaceNotes({ workspaceId, onNewNote }: Props) {
   const { update, updateTags } = useNotesContext()
-  const { notes, pinnedIds, removeNote, togglePin } = useWorkspaceNotes(workspaceId)
+  const { notes, loading, pinnedIds, removeNote, togglePin } = useWorkspaceNotes(workspaceId)
 
   const prefs = useNotesViewPrefs(PREFS_KEY)
   const [search, setSearch] = useViewState('workspace.search', '')
@@ -150,7 +150,7 @@ export function WorkspaceNotes({ workspaceId, onNewNote }: Props) {
           </button>
         }
       />
-      <WorkspaceTagChips notes={notes} active={activeTag} onSelect={setActiveTag} />
+      <WorkspaceTagChips key={workspaceId} notes={notes} loading={loading} active={activeTag} onSelect={setActiveTag} />
       {filtersOpen && <NotesFilterBar allTags={allTags} prefsKey={PREFS_KEY} />}
 
       <div className={NoteStyles.notesScroll}>
