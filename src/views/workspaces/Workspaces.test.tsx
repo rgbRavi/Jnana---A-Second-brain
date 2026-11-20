@@ -148,5 +148,32 @@ describe('Workspaces page', () => {
     hook = { ...hook, archivedWorkspaces: [mk('b', 'Beta', 5)] }
     mount()
     expect(screen.getByText('Archived (1)')).toBeTruthy()
+    expect(screen.getByText('No active workspaces. Restore one from Archived below, or create a new one.')).toBeTruthy()
+    expect(screen.queryByText(/No workspaces yet/)).toBeNull()
+  })
+
+  it('archiving below the filter threshold clears the filter', () => {
+    const seven = Array.from({ length: 7 }, (_, i) => mk(`w${i}`, `Space${i}`))
+    hook = { ...hook, workspaces: seven }
+    const { rerender } = mount()
+    fireEvent.change(screen.getByLabelText('Filter workspaces'), { target: { value: 'Space3' } })
+    expect(screen.queryByText('Space0')).toBeNull()
+    hook = { ...hook, workspaces: seven.slice(0, 6), archivedWorkspaces: [mk('w6', 'Space6', 5)] }
+    rerender(<MemoryRouter><Workspaces /></MemoryRouter>)
+    expect(screen.queryByLabelText('Filter workspaces')).toBeNull()
+    for (let i = 0; i < 6; i++) expect(screen.getByText(`Space${i}`)).toBeTruthy()
+    expect(screen.queryByText(/No workspaces match/)).toBeNull()
+  })
+
+  it('a query also hides non-matching archived rows', () => {
+    const seven = Array.from({ length: 7 }, (_, i) => mk(`w${i}`, `Space${i}`))
+    hook = { ...hook, workspaces: seven, archivedWorkspaces: [mk('x', 'Old Thing', 5), mk('y', 'Space9', 5)] }
+    mount()
+    const toggle = screen.getByText('Archived (2)')
+    // The open state is a module store shared across tests.
+    if (toggle.closest('button')?.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle)
+    fireEvent.change(screen.getByLabelText('Filter workspaces'), { target: { value: 'Space9' } })
+    expect(screen.getByText('Space9')).toBeTruthy()
+    expect(screen.queryByText('Old Thing')).toBeNull()
   })
 })

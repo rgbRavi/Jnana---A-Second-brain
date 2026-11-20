@@ -6,9 +6,11 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { Sidebar } from './Sidebar'
 import { setSidebarPrefs } from '../hooks/useSidebarPrefs'
+import { openWorkspace, closeWorkspace } from '../hooks/useActiveWorkspace'
 
 vi.mock('../context/TranscriptionContext', () => ({ useTranscription: () => ({ jobs: [] }) }))
-vi.mock('../hooks/useWorkspaces', () => ({ useWorkspaces: () => ({ allWorkspaces: [], workspaces: [] }) }))
+const wsMock = vi.hoisted(() => ({ all: [] as { id: string; name: string; archivedAt?: number | null }[] }))
+vi.mock('../hooks/useWorkspaces', () => ({ useWorkspaces: () => ({ allWorkspaces: wsMock.all, workspaces: wsMock.all }) }))
 vi.mock('../hooks/usePluginActions', () => ({ usePluginActions: () => [] }))
 vi.mock('./editor/NoteCreator', () => ({ openComposer: vi.fn() }))
 
@@ -26,5 +28,26 @@ describe('Sidebar auto-hide', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Auto-hide sidebar' }))
     expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toBeTruthy()
     act(() => setSidebarPrefs({ collapsed: false, autoHide: false }))
+  })
+})
+
+describe('Sidebar open workspaces', () => {
+  it('lists an open workspace but never an archived one', () => {
+    wsMock.all = [
+      { id: 'live', name: 'Live One' },
+      { id: 'gone', name: 'Gone One', archivedAt: 5 },
+    ]
+    act(() => {
+      openWorkspace('live')
+      openWorkspace('gone')
+    })
+    render(<MemoryRouter><Sidebar /></MemoryRouter>)
+    expect(screen.queryByText('Live One')).toBeTruthy()
+    expect(screen.queryByText('Gone One')).toBeNull()
+    act(() => {
+      closeWorkspace('live')
+      closeWorkspace('gone')
+    })
+    wsMock.all = []
   })
 })

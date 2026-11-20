@@ -838,5 +838,11 @@ mod tests {
             )
             .unwrap();
         assert_eq!(junction, 1);
+
+        // Pre-existing workspaces load as not archived after the later v23 column.
+        let archived: Option<i64> = conn
+            .query_row("SELECT archived_at FROM workspaces WHERE id='ws1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(archived, None);
     }
 }

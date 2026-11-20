@@ -63,14 +63,14 @@ function Workspaces() {
     }
   }
 
-  const q = query.trim().toLowerCase()
-  const shown = useMemo(
-    () =>
-      q
-        ? workspaces.filter((w) => w.name.toLowerCase().includes(q) || w.description.toLowerCase().includes(q))
-        : workspaces,
-    [workspaces, q],
+  // The filter only applies while its input is visible, so a hidden query can't strand the list.
+  const q = workspaces.length > 6 ? query.trim().toLowerCase() : ''
+  const matches = useCallback(
+    (w: Workspace) => !q || w.name.toLowerCase().includes(q) || w.description.toLowerCase().includes(q),
+    [q],
   )
+  const shown = useMemo(() => workspaces.filter(matches), [workspaces, matches])
+  const shownArchived = useMemo(() => archivedWorkspaces.filter(matches), [archivedWorkspaces, matches])
 
   const renderRow = (ws: Workspace, archived: boolean) => {
     const n = counts.get(ws.id) ?? 0
@@ -145,8 +145,9 @@ function Workspaces() {
 
       {!loading && !error && workspaces.length === 0 && (
         <p className={styles.empty}>
-          No workspaces yet. Create one to group related notes — start from a template like University
-          Course or Research Project. Your notes stay in All Notes.
+          {archivedWorkspaces.length > 0
+            ? 'No active workspaces. Restore one from Archived below, or create a new one.'
+            : 'No workspaces yet. Create one to group related notes — start from a template like University Course or Research Project. Your notes stay in All Notes.'}
         </p>
       )}
 
@@ -179,10 +180,9 @@ function Workspaces() {
             <ChevronRight size={14} className={archivedOpen ? styles.chevronOpen : undefined} />
             Archived ({archivedWorkspaces.length})
           </button>
-          {archivedOpen && <ul className={styles.list}>{archivedWorkspaces.map((ws) => renderRow(ws, true))}</ul>}
+          {archivedOpen && <ul className={styles.list}>{shownArchived.map((ws) => renderRow(ws, true))}</ul>}
         </section>
       )}
-
 
       {creating && (
         <WorkspaceEditDialog

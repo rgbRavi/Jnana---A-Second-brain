@@ -6,6 +6,7 @@ import { NavLink, useNavigate, useLocation } from "react-router-dom"
 import { useTranscription } from "../context/TranscriptionContext"
 import { useSidebarPrefs, toggleSidebarCollapsed, setSidebarPrefs } from "../hooks/useSidebarPrefs"
 import { useHoverReveal } from "../hooks/useHoverReveal"
+import { isArchived } from "../core/workspaces"
 import { useWorkspaces } from "../hooks/useWorkspaces"
 import { usePluginActions } from "../hooks/usePluginActions"
 import { runPluginAction } from "../lib/pluginActions"
@@ -58,7 +59,7 @@ export function Sidebar() {
   // Auto-hide rests as the icon-only rail and expands on hover; it overrides the collapse pref.
   const collapsed = autoHide ? !reveal.show : prefs.collapsed
   const runningCount = jobs.filter((j) => j.status === "running").length
-  const openWorkspaces = allWorkspaces.filter((w) => openWorkspaceIds.includes(w.id))
+  const openWorkspaces = allWorkspaces.filter((w) => openWorkspaceIds.includes(w.id) && !isArchived(w))
   const hasSubWorkspaces = openWorkspaces.length > 0
 
   // One-click capture: land on Notes and open the (app-level) composer expanded.
