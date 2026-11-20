@@ -4,7 +4,7 @@
 import { useEffect, useRef } from 'react'
 import type { Note } from '../types'
 import { eventBus } from '../lib/eventBus'
-import { mirrorNote, unmirrorNote, remirror, mirrorMembership } from '../core/mirror'
+import { mirrorNote, unmirrorNote, remirror, startupMirror, mirrorMembership } from '../core/mirror'
 import { useGeneralSettings } from './useGeneralSettings'
 
 /** Changes that move notes between the mirror's vault/folder directories. */
@@ -26,7 +26,7 @@ export function useMarkdownMirror(): void {
   useEffect(() => {
     if (started.current) return
     started.current = true
-    if (mirrorDir) void remirror(mirrorDir)
+    if (mirrorDir) void startupMirror(mirrorDir)
   }, [mirrorDir])
 
   useEffect(() => {

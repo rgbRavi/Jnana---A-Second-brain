@@ -45,7 +45,7 @@ import { toast } from '../lib/toast'
 import { toExportMarkdown } from './export'
 import {
   buildTree, isMirrorable, planSave, planDelete, loadIndex, saveIndex,
-  mirrorNote, unmirrorNote, mirrorAll, remirror, mirrorMembership, resetMembershipCache, MIRROR_README,
+  mirrorNote, unmirrorNote, mirrorAll, remirror, mirrorMembership, resetMembershipCache, startupMirror, MIRROR_FORMAT, MIRROR_README,
 } from './mirror'
 
 const note = (id: string, title: string, kind: string | null = null, extra: Partial<Note> = {}) =>
@@ -479,9 +479,63 @@ describe('workspace membership', () => {
     members = both()
     await mirrorMembership('D:/m')
     expect(count('V/Two.md')).toBe(1)
-    await remirror('D:/m') // queued after the automatic catch-up
+    await remirror('D:/m') // the explicit catch-up
     expect(count('V/One.md')).toBe(2) // the failed attempt, then the catch-up
     expect(written().filter((f) => f.name === 'V/One.md').pop()!.content).toContain('workspaces: ["A", "B"]')
+  })
+
+  it('an unreachable folder toasts once during a membership rewrite', async () => {
+    await setup()
+    vi.mocked(invoke).mockImplementation((async (cmd: string, args?: unknown) => {
+      if (cmd === 'export_notes') throw new Error('Not a directory: D:/m')
+      return fakeRust(cmd, args)
+    }) as never)
+    members = both()
+    await mirrorMembership('D:/m')
+    await new Promise((r) => setTimeout(r, 0)) // let any (unwanted) catch-up run
+    expect(toast.error).toHaveBeenCalledTimes(1)
+  })
+
+  it('a full rewrite re-reads membership', async () => {
+    allNotes = [note('n1', 'One')]
+    members = new Map([['n1', ws('A')]])
+    await mirrorAll('D:/m', async () => allNotes)
+    members = new Map([['n1', ws('B')]]) // changed with no workspace:changed event
+    vi.mocked(invoke).mockClear()
+    await mirrorAll('D:/m', async () => allNotes, { rewrite: true })
+    expect(written().find((f) => f.name === 'V/One.md')!.content).toContain('workspaces: ["B"]')
+  })
+
+  it('an icon/colour edit that only reorders workspaces reads no notes', async () => {
+    await setup()
+    members = new Map([['n1', ws('A', 'B')], ['n2', ws('C')]])
+    await mirrorMembership('D:/m')
+    vi.mocked(invoke).mockClear()
+    members = new Map([['n1', ws('B', 'A')], ['n2', ws('C')]])
+    await mirrorMembership('D:/m')
+    expect(calls().filter(([c]) => c === 'get_all_notes')).toHaveLength(0)
+  })
+
+  it('startup does a one-time full rewrite when the mirror format is old', async () => {
+    allNotes = [note('n1', 'One')]
+    saveIndex('D:/m', { n1: 'V/One.md' }) // unchanged path: only a rewrite touches it
+    await startupMirror('D:/m')
+    expect(exports().flat().map((f) => f.name)).toContain('V/One.md')
+    expect(localStorage.getItem('jnana.mirror.format')).toBe(String(MIRROR_FORMAT))
+  })
+
+  it('startup does not rewrite again once the format key is current', async () => {
+    allNotes = [note('n1', 'One')]
+    saveIndex('D:/m', { n1: 'V/One.md' })
+    localStorage.setItem('jnana.mirror.format', String(MIRROR_FORMAT))
+    await startupMirror('D:/m')
+    expect(exports().flat().map((f) => f.name)).not.toContain('V/One.md')
+  })
+
+  it('a failed startup rewrite leaves the format key unset, to retry next launch', async () => {
+    vi.mocked(invoke).mockRejectedValue('Not a directory: D:/gone')
+    await startupMirror('D:/gone')
+    expect(localStorage.getItem('jnana.mirror.format')).toBeNull()
   })
 
   it('a refused write is marked pending', async () => {

@@ -53,7 +53,11 @@ export function toExportMarkdown(content: string, assetDir = 'assets'): { markdo
 
 /** Quote + escape a string as a double-quoted YAML scalar (safe for any value). */
 function yamlString(s: string): string {
-  return `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+  const esc = s
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/[\x00-\x1f\x7f]/g, (c) => ({ '\n': '\\n', '\r': '\\r', '\t': '\\t' })[c] ?? `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`)
+  return `"${esc}"`
 }
 
 /**
@@ -69,7 +73,7 @@ function buildFrontmatter(n: Note, workspaces: string[]): string {
   if (Number.isFinite(n.createdAt)) lines.push(`created: ${new Date(n.createdAt).toISOString()}`)
   if (Number.isFinite(n.updatedAt)) lines.push(`updated: ${new Date(n.updatedAt).toISOString()}`)
   if (n.tags && n.tags.length) lines.push(`tags: [${n.tags.map(yamlString).join(', ')}]`)
-  if (workspaces.length) lines.push(`workspaces: [${[...workspaces].sort((a, b) => a.localeCompare(b)).map(yamlString).join(', ')}]`)
+  if (workspaces.length) lines.push(`workspaces: [${[...workspaces].sort((a, b) => a.localeCompare(b, 'en')).map(yamlString).join(', ')}]`)
   lines.push(`id: ${yamlString(n.id)}`)
   lines.push('---')
   return lines.join('\n')

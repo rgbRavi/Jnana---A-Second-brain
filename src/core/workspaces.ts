@@ -72,7 +72,7 @@ export function workspaceNamesFor(map: Map<string, { name: string; vaultId: stri
   return (map.get(note.id) ?? [])
     .filter((w) => w.vaultId === vault)
     .map((w) => w.name)
-    .sort((a, b) => a.localeCompare(b))
+    .sort((a, b) => a.localeCompare(b, 'en'))
 }
 
 export async function addWorkspaceNote(workspaceId: string, noteId: string): Promise<void> {

@@ -94,6 +94,11 @@ describe('exportNoteContent', () => {
     expect(exportNoteContent(note(), 'assets', undefined, () => undefined).content).toBe(base)
   })
 
+  it('control characters stay on one frontmatter line', () => {
+    const { content } = exportNoteContent(note({ title: 'a\nb\tc\u0001' }))
+    expect(content).toContain('title: "a\\nb\\tc\\x01"')
+  })
+
   it('workspace names are YAML-safe', () => {
     const { content } = exportNoteContent(note(), 'assets', undefined, () => ['a: b', 'say "hi"', ' lead'])
     expect(content).toContain('workspaces: [" lead", "a: b", "say \\"hi\\""]')

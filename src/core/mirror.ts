@@ -379,6 +379,8 @@ export function mirrorAll(
     titles = new Map(notes.map((n) => [n.id, n.title]))
     typed = new Map(notes.filter((n) => n.kind).map((n) => [n.id, n]))
     const titleOf = (id: string) => titles?.get(id)
+    // A full rewrite re-reads membership: the cache is only kept fresh while mirroring is on.
+    if (rewrite) membership = null
     const wsOf = workspacesFor(await currentMembership(), notes)
     const before = loadIndex(dir)
     let index = before
@@ -450,6 +452,34 @@ export async function remirror(dir: string): Promise<void> {
 }
 
 /**
+ * Bump whenever exported frontmatter/content format changes: every mirror gets
+ * one full rewrite at the next startup (see startupMirror).
+ */
+export const MIRROR_FORMAT = 2
+const FORMAT_KEY = 'jnana.mirror.format'
+
+/**
+ * Startup catch-up: a full rewrite once per MIRROR_FORMAT (so existing files gain
+ * new fields), otherwise a plain remirror. The format is recorded only after the
+ * rewrite succeeds, so a failure retries next launch. Never rejects.
+ */
+export async function startupMirror(dir: string): Promise<void> {
+  let stored = 0
+  try {
+    stored = Number(localStorage.getItem(FORMAT_KEY)) || 0
+  } catch { /* storage unavailable: rewrite */ }
+  if (stored >= MIRROR_FORMAT) return remirror(dir)
+  try {
+    await mirrorAll(dir, readNotes)
+    try {
+      localStorage.setItem(FORMAT_KEY, String(MIRROR_FORMAT))
+    } catch { /* retried next launch */ }
+  } catch (err) {
+    failed(dir, err)
+  }
+}
+
+/**
  * After a workspace change: rewrite only the mirrored notes whose workspace
  * names changed (a rename changes every member's). The first call just primes
  * the cache and writes nothing. Never rejects.
@@ -460,7 +490,10 @@ export function mirrorMembership(dir: string): Promise<void> {
     try {
       next = await noteWorkspaceNames()
     } catch (err) {
-      scopedLog('mirror').warn('workspace membership unreadable; keeping the last known', err)
+      if (!membershipWarned) {
+        membershipWarned = true
+        scopedLog('mirror').warn('workspace membership unreadable; keeping the last known', err)
+      }
       return
     }
     const prev = membership
@@ -468,20 +501,25 @@ export function mirrorMembership(dir: string): Promise<void> {
       membership = next
       return
     }
-    const raw = (m: Membership, id: string) => JSON.stringify(m.get(id) ?? [])
+    // Sorted: list_workspaces orders by updated_at, so an icon/colour edit reorders the lists.
+    const raw = (m: Membership, id: string) => JSON.stringify((m.get(id) ?? []).map((w) => `${w.vaultId}\u0000${w.name}`).sort())
     const index = loadIndex(dir)
     const maybe = new Set([...prev.keys(), ...next.keys()].filter((id) => id in index && raw(prev, id) !== raw(next, id)))
     const notes = maybe.size ? (await readNotes()).filter((n) => maybe.has(n.id)) : []
     membership = next
+    let lost: unknown
     for (const n of notes) {
       if (workspaceNamesFor(prev, n).join('\n') === workspaceNamesFor(next, n).join('\n')) continue
       // One bad file must not drop the rest; the cache already equals `next`, so mark it for catch-up.
       try {
         if (!(await writeNote(dir, n))) pending.add(n.id)
       } catch (err) {
-        failed(dir, err, n.id)
+        pending.add(n.id)
+        lost ??= err
       }
     }
+    // Rethrown once so the outage is reported once, and no catch-up runs while it's still down.
+    if (lost !== undefined) throw lost
   }).then(
     () => succeeded(dir),
     (err) => failed(dir, err),
