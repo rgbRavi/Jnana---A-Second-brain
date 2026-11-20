@@ -9,8 +9,10 @@ import { setSidebarPrefs } from '../hooks/useSidebarPrefs'
 import { openWorkspace, closeWorkspace } from '../hooks/useActiveWorkspace'
 
 vi.mock('../context/TranscriptionContext', () => ({ useTranscription: () => ({ jobs: [] }) }))
-const wsMock = vi.hoisted(() => ({ all: [] as { id: string; name: string; archivedAt?: number | null }[] }))
-vi.mock('../hooks/useWorkspaces', () => ({ useWorkspaces: () => ({ allWorkspaces: wsMock.all, workspaces: wsMock.all }) }))
+type WsRow = { id: string; name: string; archivedAt?: number | null }
+// `all` = every vault; `scoped` = what useWorkspaces().workspaces returns (active vault, not archived).
+const wsMock = vi.hoisted(() => ({ all: [] as WsRow[], scoped: [] as WsRow[] }))
+vi.mock('../hooks/useWorkspaces', () => ({ useWorkspaces: () => ({ allWorkspaces: wsMock.all, workspaces: wsMock.scoped }) }))
 vi.mock('../hooks/usePluginActions', () => ({ usePluginActions: () => [] }))
 vi.mock('./editor/NoteCreator', () => ({ openComposer: vi.fn() }))
 
@@ -37,6 +39,7 @@ describe('Sidebar open workspaces', () => {
       { id: 'live', name: 'Live One' },
       { id: 'gone', name: 'Gone One', archivedAt: 5 },
     ]
+    wsMock.scoped = [{ id: 'live', name: 'Live One' }]
     act(() => {
       openWorkspace('live')
       openWorkspace('gone')
@@ -49,5 +52,27 @@ describe('Sidebar open workspaces', () => {
       closeWorkspace('gone')
     })
     wsMock.all = []
+    wsMock.scoped = []
+  })
+
+  it('hides an open workspace that belongs to another vault', () => {
+    wsMock.all = [
+      { id: 'here', name: 'This Vault WS' },
+      { id: 'there', name: 'Other Vault WS' },
+    ]
+    wsMock.scoped = [{ id: 'here', name: 'This Vault WS' }]
+    act(() => {
+      openWorkspace('here')
+      openWorkspace('there')
+    })
+    render(<MemoryRouter><Sidebar /></MemoryRouter>)
+    expect(screen.queryByText('This Vault WS')).toBeTruthy()
+    expect(screen.queryByText('Other Vault WS')).toBeNull()
+    act(() => {
+      closeWorkspace('here')
+      closeWorkspace('there')
+    })
+    wsMock.all = []
+    wsMock.scoped = []
   })
 })

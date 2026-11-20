@@ -6,7 +6,6 @@ import { NavLink, useNavigate, useLocation } from "react-router-dom"
 import { useTranscription } from "../context/TranscriptionContext"
 import { useSidebarPrefs, toggleSidebarCollapsed, setSidebarPrefs } from "../hooks/useSidebarPrefs"
 import { useHoverReveal } from "../hooks/useHoverReveal"
-import { isArchived } from "../core/workspaces"
 import { useWorkspaces } from "../hooks/useWorkspaces"
 import { usePluginActions } from "../hooks/usePluginActions"
 import { runPluginAction } from "../lib/pluginActions"
@@ -41,10 +40,11 @@ export function Sidebar() {
   const prefs = useSidebarPrefs()
   const autoHide = prefs.autoHide
   const sidebarActions = usePluginActions("sidebar")
-  // Open workspaces are cross-vault shortcuts — resolve them against ALL
-  // workspaces (not just the active vault's) so they never vanish when you
-  // switch vaults; clicking one switches the active vault to match.
-  const { allWorkspaces } = useWorkspaces()
+  // Open workspaces are scoped to the active vault, like every other workspace
+  // list: switching vaults hides the other vault's open workspaces (their ids
+  // stay in the open list, so they come back when you switch back).
+  // `workspaces` already excludes archived ones.
+  const { workspaces } = useWorkspaces()
   const { openWorkspaceIds } = useActiveWorkspace()
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -59,7 +59,7 @@ export function Sidebar() {
   // Auto-hide rests as the icon-only rail and expands on hover; it overrides the collapse pref.
   const collapsed = autoHide ? !reveal.show : prefs.collapsed
   const runningCount = jobs.filter((j) => j.status === "running").length
-  const openWorkspaces = allWorkspaces.filter((w) => openWorkspaceIds.includes(w.id) && !isArchived(w))
+  const openWorkspaces = workspaces.filter((w) => openWorkspaceIds.includes(w.id))
   const hasSubWorkspaces = openWorkspaces.length > 0
 
   // One-click capture: land on Notes and open the (app-level) composer expanded.
