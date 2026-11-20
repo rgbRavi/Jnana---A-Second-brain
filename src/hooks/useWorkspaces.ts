@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useMemo, useSyncExternalStore } from 'react'
-import { listWorkspaces } from '../core/workspaces'
+import { listWorkspaces, isArchived } from '../core/workspaces'
 import { useActiveVaultId } from './useVaults'
 import { eventBus } from '../lib/eventBus'
 import { scopedLog } from '../lib/logger'
@@ -69,13 +69,18 @@ export function useWorkspaces() {
   const { all, loading, error } = useSyncExternalStore(subscribe, getSnapshot)
   const activeVaultId = useActiveVaultId()
 
-  const workspaces = useMemo(
+  const inVault = useMemo(
     () => all.filter((w) => (w.vaultId ?? DEFAULT_VAULT_ID) === activeVaultId),
     [all, activeVaultId],
+  )
+  const workspaces = useMemo(() => inVault.filter((w) => !isArchived(w)), [inVault])
+  const archivedWorkspaces = useMemo(
+    () => inVault.filter(isArchived).sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0)),
+    [inVault],
   )
 
   // `allWorkspaces` (every vault) is for resolving cross-vault references —
   // the sidebar's pinned/open shortcuts and looking a workspace up by id when
-  // opening it from another vault. `workspaces` (scoped) is for lists.
-  return { workspaces, allWorkspaces: all, loading, error, refresh: load }
+  // opening it from another vault. `workspaces` (scoped, not archived) is for pick lists.
+  return { workspaces, archivedWorkspaces, allWorkspaces: all, loading, error, refresh: load }
 }

@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook } from '@testing-library/react'
 
-let snapshot: { allWorkspaces: { id: string; vaultId: string }[]; loading: boolean; error?: boolean } = {
+let snapshot: { allWorkspaces: { id: string; vaultId: string; archivedAt?: number | null }[]; loading: boolean; error?: boolean } = {
   allWorkspaces: [],
   loading: false,
 }
@@ -70,6 +70,30 @@ describe('useWorkspaceScopeGuard', () => {
 
   it('under error, a known cross-vault scope still clears', () => {
     snapshot = { allWorkspaces: [{ id: 'ws1', vaultId: 'v2' }], loading: false, error: true }
+    setWorkspaceScope('ws1')
+    renderHook(() => useWorkspaceScopeGuard())
+    expect(getWorkspaceScope()).toBeNull()
+  })
+
+  it('guard clears a scope whose workspace was archived', () => {
+    snapshot = { allWorkspaces: [{ id: 'ws1', vaultId: 'v1' }], loading: false }
+    setWorkspaceScope('ws1')
+    const { rerender } = renderHook(() => useWorkspaceScopeGuard())
+    expect(getWorkspaceScope()).toBe('ws1')
+    snapshot = { allWorkspaces: [{ id: 'ws1', vaultId: 'v1', archivedAt: 5 }], loading: false }
+    rerender()
+    expect(getWorkspaceScope()).toBeNull()
+  })
+
+  it('guard keeps a scope on an unarchived workspace', () => {
+    snapshot = { allWorkspaces: [{ id: 'ws1', vaultId: 'v1', archivedAt: null }], loading: false }
+    setWorkspaceScope('ws1')
+    renderHook(() => useWorkspaceScopeGuard())
+    expect(getWorkspaceScope()).toBe('ws1')
+  })
+
+  it('under error, an archived scoped workspace still clears', () => {
+    snapshot = { allWorkspaces: [{ id: 'ws1', vaultId: 'v1', archivedAt: 5 }], loading: false, error: true }
     setWorkspaceScope('ws1')
     renderHook(() => useWorkspaceScopeGuard())
     expect(getWorkspaceScope()).toBeNull()

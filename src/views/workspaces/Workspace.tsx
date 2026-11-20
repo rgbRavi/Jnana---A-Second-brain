@@ -11,7 +11,7 @@ import { useWorkspaceTab, setWorkspaceTab, type WorkspaceTab } from './useWorksp
 import { openWorkspace, closeWorkspace } from '../../hooks/useActiveWorkspace'
 import { getWorkspaceScope, setWorkspaceScope } from '../../hooks/useWorkspaceScope'
 import { getActiveVaultId, setActiveVaultId } from '../../hooks/useVaults'
-import { deleteWorkspace, workspaceColor } from '../../core/workspaces'
+import { deleteWorkspace, isArchived, workspaceColor } from '../../core/workspaces'
 import { exportNotes, toastExported } from '../../core/export'
 import { openComposer } from '../../ui/editor/NoteCreator'
 import { GraphView } from '../../ui/graph/GraphView'
@@ -73,8 +73,8 @@ function Workspace() {
   useEffect(() => {
     if (!workspace) return
     if (workspace.vaultId !== getActiveVaultId()) setActiveVaultId(workspace.vaultId)
-    setWorkspaceScope(id)
-  }, [id, workspace?.vaultId])
+    if (!isArchived(workspace)) setWorkspaceScope(id) // an archived page never becomes the scope
+  }, [id, workspace?.vaultId, workspace?.archivedAt])
 
   // Add to the sidebar's "Open workspaces" list once we know it's a real one.
   useEffect(() => {

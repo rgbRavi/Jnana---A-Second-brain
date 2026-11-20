@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act, waitFor, cleanup } from '@testing-library/react'
 
-vi.mock('../core/workspaces', () => ({ listWorkspaces: vi.fn() }))
+vi.mock('../core/workspaces', async (orig) => ({ ...(await orig<typeof import('../core/workspaces')>()), listWorkspaces: vi.fn() }))
 vi.mock('./useVaults', () => ({ useActiveVaultId: () => 'v1' }))
 
 import { listWorkspaces } from '../core/workspaces'
@@ -66,6 +66,18 @@ describe('useWorkspaces (shared store)', () => {
     await waitFor(() => expect(a.result.current.loading).toBe(false))
     expect(a.result.current.workspaces).toEqual([ws1])
     expect(a.result.current.allWorkspaces).toHaveLength(2)
+  })
+
+  it('workspaces excludes archived; archivedWorkspaces lists them', async () => {
+    const old = { id: 'o', name: 'O', vaultId: 'v1', archivedAt: 5 } as never
+    const recent = { id: 'r', name: 'R', vaultId: 'v1', archivedAt: 9 } as never
+    const other = { id: 'x', name: 'X', vaultId: 'v2', archivedAt: 7 } as never
+    list.mockResolvedValue([ws1, old, recent, other])
+    const a = renderHook(() => useWorkspaces())
+    await waitFor(() => expect(a.result.current.loading).toBe(false))
+    expect(a.result.current.workspaces).toEqual([ws1])
+    expect(a.result.current.archivedWorkspaces).toEqual([recent, old])
+    expect(a.result.current.allWorkspaces).toHaveLength(4)
   })
 
   it('retries on a new subscriber after a failed load', async () => {
