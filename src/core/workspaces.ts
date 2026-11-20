@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-// Workspaces & collections — invoke wrappers over the Rust workspace commands.
+// Workspaces — invoke wrappers over the Rust workspace commands.
 // Mirrors core/aiWorkspace.ts. Mutations emit `workspace:changed` so any open
 // view (sidebar, manager, workspace page) refreshes.
 
 import { invoke } from './ipc'
 import { eventBus } from '../lib/eventBus'
 import { DEFAULT_VAULT_ID } from '../types'
-import type { Collection, Note, Workspace, WorkspaceNote } from '../types'
+import type { Note, Workspace, WorkspaceNote } from '../types'
 
 const newId = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`
@@ -108,40 +108,6 @@ export async function setWorkspaceNotePinned(workspaceId: string, noteId: string
 
 export function listNoteWorkspaceIds(noteId: string): Promise<string[]> {
   return invoke<string[]>('list_note_workspace_ids', { noteId })
-}
-
-// ─── Collections ────────────────────────────────────────
-
-export function listCollections(workspaceId: string): Promise<Collection[]> {
-  return invoke<Collection[]>('list_collections', { workspaceId })
-}
-
-export async function saveCollection(collection: Collection): Promise<void> {
-  await invoke('save_collection', { collection })
-  changed()
-}
-
-export async function deleteCollection(id: string): Promise<void> {
-  await invoke('delete_collection', { id })
-  changed()
-}
-
-export function newCollection(workspaceId: string, name: string): Collection {
-  return { id: newId(), workspaceId, name, createdAt: Date.now() }
-}
-
-export function listCollectionNoteIds(collectionId: string): Promise<string[]> {
-  return invoke<string[]>('list_collection_note_ids', { collectionId })
-}
-
-export async function addCollectionNote(collectionId: string, noteId: string): Promise<void> {
-  await invoke('add_collection_note', { collectionId, noteId })
-  changed()
-}
-
-export async function removeCollectionNote(collectionId: string, noteId: string): Promise<void> {
-  await invoke('remove_collection_note', { collectionId, noteId })
-  changed()
 }
 
 /** Stable accent color for a workspace — its own color or one derived from the id. */

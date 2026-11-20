@@ -563,88 +563,6 @@
   text-overflow: ellipsis;
 }
 
-/* ── Collections bar ── */
-.collectionsWrap {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  padding: 0.6rem var(--space-2xl) 0.2rem;
-}
-
-.collectionsBar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.collChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--text-2);
-  font-size: 0.8rem;
-  font-family: var(--font-body);
-  padding: var(--space-2xs) 0.65rem;
-  cursor: pointer;
-  transition: color var(--dur-fast) var(--motion-ease), border-color var(--dur-fast) var(--motion-ease), background var(--dur-fast) var(--motion-ease);
-}
-
-.collChip:hover {
-  color: var(--text-1);
-  border-color: var(--border-hover);
-}
-
-.collChipOn {
-  color: var(--text-1);
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-}
-
-.collCount {
-  font-size: 0.68rem;
-  font-family: var(--font-mono);
-  color: var(--text-3);
-}
-
-.collChipNew {
-  background: transparent;
-  border: 1px dashed var(--border-strong);
-  border-radius: 999px;
-  color: var(--text-2);
-  font-size: 0.875rem;
-  line-height: 1;
-  padding: var(--space-2xs) 0.6rem;
-  cursor: pointer;
-}
-
-.collChipNew:hover {
-  color: var(--text-1);
-  border-color: var(--accent);
-}
-
-.collActions {
-  display: flex;
-  gap: var(--space-sm);
-}
-
-.collActionBtn {
-  background: transparent;
-  border: none;
-  color: var(--text-2);
-  font-size: 0.75rem;
-  cursor: pointer;
-  padding: 0;
-}
-
-.collActionBtn:hover {
-  color: var(--text-1);
-  text-decoration: underline;
-}
-
 /* ── Dashboard tab ── */
 .dashScroll {
   flex: 1;
@@ -731,12 +649,6 @@
 .page[data-drop-active] {
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
   background: color-mix(in srgb, var(--accent) 5%, transparent);
-}
-
-.collChip[data-drop-active] {
-  color: var(--text-1);
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
 /* Archived cue: dim only the decorative parts; every text node keeps >= --text-2. */

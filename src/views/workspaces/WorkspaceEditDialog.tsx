@@ -6,8 +6,6 @@ import { useEscapeKey } from '../../hooks/useEscapeKey'
 import {
   newWorkspace,
   saveWorkspace,
-  newCollection,
-  saveCollection,
 } from '../../core/workspaces'
 import { getActiveVaultId } from '../../hooks/useVaults'
 import { toast } from '../../lib/toast'
@@ -44,16 +42,15 @@ interface Template {
   label: string
   icon: string
   description: string
-  collections: string[]
 }
 
 const TEMPLATES: Template[] = [
-  { key: 'blank', label: 'Blank', icon: '📁', description: '', collections: [] },
-  { key: 'research', label: 'Research Project', icon: '🔬', description: 'Papers, notes and findings.', collections: ['Sources', 'Ideas', 'Drafts'] },
-  { key: 'course', label: 'University Course', icon: '🎓', description: 'Lectures, readings and assignments.', collections: ['Lectures', 'Readings', 'Assignments'] },
-  { key: 'writing', label: 'Writing Project', icon: '✍️', description: 'Outlines, scenes and revisions.', collections: ['Outline', 'Scenes', 'Revisions'] },
-  { key: 'kb', label: 'Knowledge Base', icon: '📚', description: 'Reference notes and concepts.', collections: ['Concepts', 'References'] },
-  { key: 'personal', label: 'Personal', icon: '🏠', description: 'Personal notes and journal.', collections: [] },
+  { key: 'blank', label: 'Blank', icon: '📁', description: '' },
+  { key: 'research', label: 'Research Project', icon: '🔬', description: 'Papers, notes and findings.' },
+  { key: 'course', label: 'University Course', icon: '🎓', description: 'Lectures, readings and assignments.' },
+  { key: 'writing', label: 'Writing Project', icon: '✍️', description: 'Outlines, scenes and revisions.' },
+  { key: 'kb', label: 'Knowledge Base', icon: '📚', description: 'Reference notes and concepts.' },
+  { key: 'personal', label: 'Personal', icon: '🏠', description: 'Personal notes and journal.' },
 ]
 
 interface Props {
@@ -62,8 +59,7 @@ interface Props {
   onSaved?: (ws: Workspace) => void
 }
 
-/** Create/edit a workspace. Templates (create-only) prefill icon/description and
- *  seed starter collections. */
+/** Create/edit a workspace. Templates (create-only) prefill icon/description. */
 export function WorkspaceEditDialog({ existing, onClose, onSaved }: Props) {
   useEscapeKey(onClose)
   const editing = !!existing
@@ -123,11 +119,6 @@ export function WorkspaceEditDialog({ existing, onClose, onSaved }: Props) {
         updatedAt: Date.now(),
       }
       await saveWorkspace(ws)
-      if (!editing && template.collections.length) {
-        for (const c of template.collections) {
-          await saveCollection(newCollection(ws.id, c))
-        }
-      }
       onSaved?.(ws)
       onClose()
     } catch (err) {

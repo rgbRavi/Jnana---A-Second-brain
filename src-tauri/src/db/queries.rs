@@ -7,7 +7,7 @@ use crate::commands::canvas::CanvasRow;
 use crate::commands::folders::FolderRow;
 use crate::commands::vaults::VaultRow;
 use crate::commands::web::LinkPreview;
-use crate::commands::workspaces::{CollectionRow, WorkspaceNoteRow, WorkspaceRow};
+use crate::commands::workspaces::{WorkspaceNoteRow, WorkspaceRow};
 use crate::commands::chat::{ConversationMeta, ConversationRow};
 use crate::commands::media::RecentMediaRow;
 use crate::commands::notes::{NoteProgressRow, NoteRow};
@@ -580,7 +580,7 @@ pub fn upsert_workspace(conn: &Connection, w: &WorkspaceRow) -> Result<()> {
 }
 
 pub fn delete_workspace(conn: &Connection, id: &str) -> Result<()> {
-    // Junctions (workspace_notes) and collections cascade; notes are untouched.
+    // Junctions (workspace_notes) cascade; notes are untouched.
     conn.execute("DELETE FROM workspaces WHERE id = ?1", params![id])?;
     Ok(())
 }
@@ -640,63 +640,6 @@ pub fn workspace_note_counts(conn: &Connection) -> Result<Vec<(String, i64)>> {
         conn.prepare("SELECT workspace_id, COUNT(*) FROM workspace_notes GROUP BY workspace_id")?;
     let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
     rows.collect()
-}
-
-// ─── Collections ────────────────────────────────────────
-
-pub fn list_collections(conn: &Connection, workspace_id: &str) -> Result<Vec<CollectionRow>> {
-    let mut stmt = conn.prepare(
-        "SELECT id, workspace_id, name, created_at
-         FROM collections WHERE workspace_id = ?1 ORDER BY created_at",
-    )?;
-    let rows = stmt.query_map(params![workspace_id], |row| {
-        Ok(CollectionRow {
-            id: row.get(0)?,
-            workspace_id: row.get(1)?,
-            name: row.get(2)?,
-            created_at: row.get(3)?,
-        })
-    })?;
-    rows.collect()
-}
-
-pub fn upsert_collection(conn: &Connection, c: &CollectionRow) -> Result<()> {
-    conn.execute(
-        "INSERT INTO collections (id, workspace_id, name, created_at)
-         VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT(id) DO UPDATE SET name = excluded.name",
-        params![c.id, c.workspace_id, c.name, c.created_at],
-    )?;
-    Ok(())
-}
-
-pub fn delete_collection(conn: &Connection, id: &str) -> Result<()> {
-    conn.execute("DELETE FROM collections WHERE id = ?1", params![id])?;
-    Ok(())
-}
-
-pub fn list_collection_note_ids(conn: &Connection, collection_id: &str) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare(
-        "SELECT note_id FROM collection_notes WHERE collection_id = ?1 ORDER BY added_at DESC",
-    )?;
-    let rows = stmt.query_map(params![collection_id], |row| row.get(0))?;
-    rows.collect()
-}
-
-pub fn add_collection_note(conn: &Connection, collection_id: &str, note_id: &str, now: i64) -> Result<()> {
-    conn.execute(
-        "INSERT OR IGNORE INTO collection_notes (collection_id, note_id, added_at) VALUES (?1, ?2, ?3)",
-        params![collection_id, note_id, now],
-    )?;
-    Ok(())
-}
-
-pub fn remove_collection_note(conn: &Connection, collection_id: &str, note_id: &str) -> Result<()> {
-    conn.execute(
-        "DELETE FROM collection_notes WHERE collection_id = ?1 AND note_id = ?2",
-        params![collection_id, note_id],
-    )?;
-    Ok(())
 }
 
 // ─── Folders (virtual tree / vault) ─────────────────────

@@ -35,7 +35,7 @@ import { Folder as FolderIcon, FolderOpen, FileText, ChevronRight, Plus } from '
 import { hitTestDrop, getTabDrag, setTabDrag, type TabDropTarget } from '../../views/notes/working/tabDrag'
 import { openNoteInWorking, openNoteInWorkingAt, splitWorkingBeside } from '../../views/notes/working/useWorkingLayout'
 import { useLinkRename } from '../../hooks/useLinkRename'
-import { addWorkspaceNote, addCollectionNote, listNoteWorkspaceIds } from '../../core/workspaces'
+import { addWorkspaceNote, listNoteWorkspaceIds } from '../../core/workspaces'
 import styles from './FolderTree.module.css'
 
 interface DragState {
@@ -50,25 +50,22 @@ interface DragState {
   pane?: TabDropTarget | null
   /** … or over the empty Working Notes desk. */
   desk?: boolean
-  /** … or over a workspace page / collection chip. */
+  /** … or over a workspace page. */
   ws?: WorkspaceDrop | null
 }
 
 // ─── Workspace drop targets ─────────────────────────────
-// A workspace page marks itself `data-workspace-drop={id}` and each collection
-// chip `data-collection-drop={id}` + `data-workspace-id`; both carry a
+// A workspace page marks itself `data-workspace-drop={id}` and carries a
 // `data-drop-label` for the confirmation toast. The hovered target gets a
 // `data-drop-active` attribute (styled by the workspace CSS) during a drag.
 
 interface WorkspaceDrop {
   workspaceId: string
-  collectionId?: string
   label: string
 }
 
 function workspaceDropOf(el: HTMLElement): WorkspaceDrop | null {
-  const { collectionDrop, workspaceId, workspaceDrop, dropLabel = '' } = el.dataset
-  if (collectionDrop && workspaceId) return { workspaceId, collectionId: collectionDrop, label: dropLabel }
+  const { workspaceDrop, dropLabel = '' } = el.dataset
   return workspaceDrop ? { workspaceId: workspaceDrop, label: dropLabel } : null
 }
 
@@ -80,18 +77,12 @@ function markWorkspaceDrop(el: HTMLElement | null): void {
   markedDrop = el
 }
 
-/** Add a note to a workspace (and a collection, which implies workspace
- *  membership). Both inserts are idempotent Rust-side; the toast says which. */
+/** Add a note to a workspace. The insert is idempotent Rust-side; the toast says which. */
 async function dropIntoWorkspace(noteId: string, drop: WorkspaceDrop): Promise<void> {
   try {
     const already = (await listNoteWorkspaceIds(noteId)).includes(drop.workspaceId)
     if (!already) await addWorkspaceNote(drop.workspaceId, noteId)
-    if (drop.collectionId) {
-      await addCollectionNote(drop.collectionId, noteId)
-      toast.success(`Added to “${drop.label}”.`)
-    } else {
-      toast.success(already ? `Already in “${drop.label}”.` : `Added to “${drop.label}”.`)
-    }
+    toast.success(already ? `Already in “${drop.label}”.` : `Added to “${drop.label}”.`)
   } catch (e) {
     log.error('Failed to add note to workspace', e)
     toast.error('Could not add the note to the workspace.')
@@ -379,10 +370,10 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
         if (pane || getTabDrag()) {
           setTabDrag(pane ? { noteId: id, fromGroup: '', title: label, x: ev.clientX, y: ev.clientY, target: pane, external: true } : null)
         }
-        // … or onto a workspace page / one of its collection chips (adds membership).
+        // … or onto a workspace page (adds membership).
         const wsEl =
           kind === 'note' && !dropEl && !pane && !desk
-            ? (el?.closest('[data-collection-drop], [data-workspace-drop]') as HTMLElement | null)
+            ? (el?.closest('[data-workspace-drop]') as HTMLElement | null)
             : null
         markWorkspaceDrop(wsEl)
         const ws = wsEl ? workspaceDropOf(wsEl) : null

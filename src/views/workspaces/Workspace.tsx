@@ -96,7 +96,7 @@ function Workspace() {
     if (!workspace) return
     const ok = await showConfirmDialog({
       title: `Delete "${workspace.name}"?`,
-      message: 'This removes the workspace and its collections. Your notes stay in All Notes.',
+      message: 'This removes the workspace. Your notes stay in All Notes.',
       confirmLabel: 'Delete workspace',
       danger: true,
     })

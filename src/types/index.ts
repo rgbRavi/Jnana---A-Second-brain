@@ -75,14 +75,6 @@ export interface WorkspaceNote {
   pinned: boolean
 }
 
-/** A lightweight sub-group inside a workspace. */
-export interface Collection {
-  id: string
-  workspaceId: string
-  name: string
-  createdAt: number
-}
-
 /** A persisted AI-chat conversation (history). `messages`/`scope` are JSON strings. */
 export interface StoredConversation {
   id: string

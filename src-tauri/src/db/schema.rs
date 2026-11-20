@@ -721,7 +721,7 @@ fn migrate_v24(conn: &Connection) -> Result<()> {
         let mut tags: Vec<String> = match serde_json::from_str(&raw) {
             Ok(t) => t,
             Err(e) => {
-                log::warn!("migrate_v24: note {} tags not a JSON string array, left as is: {}", note_id, e);
+                log::warn!("migrate_v24: note {} tags not a JSON string array, left as is ({:?})", note_id, e.classify());
                 continue;
             }
         };
