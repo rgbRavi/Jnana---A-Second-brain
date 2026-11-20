@@ -739,8 +739,14 @@
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
-.wsRowArchived .rowMain {
-  opacity: 0.6;
+/* Archived cue: dim only the decorative parts; every text node keeps >= --text-2. */
+.wsRowArchived .cardIcon,
+.wsRowArchived .colorDot {
+  opacity: 0.5;
+}
+
+.wsRowArchived .rowName {
+  color: var(--text-2);
 }
 
 .archivedSection {
