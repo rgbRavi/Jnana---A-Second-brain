@@ -13,8 +13,7 @@ video, audio (record + transcribe), YouTube, images, web-page embeds, and docume
 connect through wikilinks and a graph view, with **keyword search (MiniSearch) and an AI/semantic
 search mode** over the local vector store — both of which also search **text extracted from PDF
 attachments** — plus auto/user tags and favourites. **Workspaces** organize notes into named groups (notes stay global, many-to-many) — each
-with a scoped Dashboard, Notes, Graph, **Canvas** (a freeform spatial board), Insights, and
-Collections. A global **Ctrl/⌘-` command palette** ties navigation together. The AI layer is a local
+with an Overview, Notes, Graph and **Canvas** (a freeform spatial board). A global **Ctrl/⌘-` command palette** ties navigation together. The AI layer is a local
 vector store in SQLite (embeddings per note chunk) with pluggable providers (OpenAI-compatible or
 local Ollama), a Thread/Day analyzer, tag/link suggestions, graded quizzes, an agent loop, and an
 optional per-workspace retrieval scope. **Theme Studio** (Settings → Appearance) gives token-level

@@ -10,17 +10,21 @@ const mk = (id: string, tags: string[] = ['t']) =>
 
 let wsNotes: Note[] = []
 let pinned = new Set<string>()
+let wsLoading = false
+let aiEnabled = false
 vi.mock('../../context/NotesContext', () => ({ useNotesContext: () => ({ update: vi.fn(), updateTags: vi.fn() }) }))
-vi.mock('../../hooks/useWorkspaceNotes', () => ({ useWorkspaceNotes: () => ({ notes: wsNotes, pinnedIds: pinned }) }))
+vi.mock('../../hooks/useWorkspaceNotes', () => ({ useWorkspaceNotes: () => ({ notes: wsNotes, pinnedIds: pinned, loading: wsLoading }) }))
 vi.mock('../../hooks/useVaults', () => ({ useActiveVaultId: () => 'default' }))
 vi.mock('../../hooks/useSaveLastOpened', () => ({ getLastOpened: () => [] }))
 vi.mock('../../ui/NoteModal', () => ({ NoteModal: () => null }))
+let indexedCount = 1
 const getAllLinks = vi.fn()
 const recentMedia = vi.fn()
 vi.mock('../../core/media', () => ({ recentMedia: () => recentMedia() }))
 vi.mock('../../core/notes', () => ({ getAllLinks: () => getAllLinks() }))
 vi.mock('../../core/ai', () => ({
-  getIndexStats: () => Promise.resolve({ chunkCount: 1, indexedNoteCount: 1 }),
+  getIndexStats: () => Promise.resolve({ chunkCount: indexedCount, indexedNoteCount: indexedCount }),
+  loadAiConfig: () => Promise.resolve({ enabled: aiEnabled }),
   getIndexTimes: () => Promise.resolve([]),
   staleNotes: () => [],
 }))
@@ -29,7 +33,7 @@ import { WorkspaceOverview } from './WorkspaceOverview'
 
 const mount = () => render(<WorkspaceOverview workspaceId="w" onGotoNotes={vi.fn()} />)
 
-beforeEach(() => { pinned = new Set(); getAllLinks.mockReset(); recentMedia.mockReset(); recentMedia.mockResolvedValue([]) })
+beforeEach(() => { pinned = new Set(); wsLoading = false; aiEnabled = false; indexedCount = 1; getAllLinks.mockReset(); recentMedia.mockReset(); recentMedia.mockResolvedValue([]) })
 
 describe('WorkspaceOverview', () => {
   it('healthy workspace: hides zero lines, shows the all-clear', async () => {
@@ -99,5 +103,41 @@ describe('WorkspaceOverview', () => {
     recentMedia.mockRejectedValue(new Error('x'))
     mount()
     expect(await screen.findByText(/Couldn’t load recent imports/)).toBeTruthy()
+  })
+
+  it('AI setup line is hidden when AI is off', async () => {
+    wsNotes = [mk('a'), mk('b')]
+    getAllLinks.mockResolvedValue([['a', 'b']])
+    indexedCount = 0
+    mount()
+    await screen.findByText(/Nothing to tidy/)
+    expect(screen.queryByText(/AI search isn’t set up/)).toBeNull()
+  })
+
+  it('AI setup line shows when AI is on and nothing is indexed', async () => {
+    wsNotes = [mk('a'), mk('b')]
+    getAllLinks.mockResolvedValue([['a', 'b']])
+    indexedCount = 0
+    aiEnabled = true
+    mount()
+    expect(await screen.findByText(/AI search isn’t set up/)).toBeTruthy()
+  })
+
+  it('shows loading, not the empty state, while workspace notes load', () => {
+    wsNotes = []
+    wsLoading = true
+    getAllLinks.mockResolvedValue([])
+    mount()
+    expect(screen.getByText('Loading…')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Add notes' })).toBeNull()
+  })
+
+  it('links failure keeps recent imports', async () => {
+    wsNotes = [mk('a'), mk('b')]
+    getAllLinks.mockRejectedValue(new Error('x'))
+    recentMedia.mockResolvedValue([{ filename: 'f', noteId: 'a', noteTitle: 'Imp', mediaType: 'pdf', createdAt: 1 }])
+    mount()
+    expect(await screen.findByText('Imp')).toBeTruthy()
+    expect(await screen.findByText('Couldn’t load links.')).toBeTruthy()
   })
 })

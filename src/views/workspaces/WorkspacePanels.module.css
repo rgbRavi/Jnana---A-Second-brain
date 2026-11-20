@@ -58,6 +58,8 @@
   justify-content: space-between;
   gap: var(--space-md);
   text-align: left;
+  font: inherit;
+  color: inherit;
   background: transparent;
   border: none;
   border-radius: var(--radius-sm);

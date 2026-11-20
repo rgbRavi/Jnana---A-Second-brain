@@ -9,7 +9,7 @@ import { useActiveVaultId } from '../../hooks/useVaults'
 import { getLastOpened } from '../../hooks/useSaveLastOpened'
 import { getAllLinks } from '../../core/notes'
 import { recentMedia } from '../../core/media'
-import { getIndexStats, getIndexTimes, staleNotes } from '../../core/ai'
+import { getIndexStats, getIndexTimes, loadAiConfig, staleNotes } from '../../core/ai'
 import { eventBus } from '../../lib/eventBus'
 import { scopedLog } from '../../lib/logger'
 import { NoteModal } from '../../ui/NoteModal'
@@ -45,13 +45,14 @@ const TYPE_ICON: Record<string, typeof Image> = {
  */
 export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
   const { update, updateTags } = useNotesContext()
-  const { notes, pinnedIds } = useWorkspaceNotes(workspaceId)
+  const { notes, pinnedIds, loading: notesLoading } = useWorkspaceNotes(workspaceId)
   const activeVaultId = useActiveVaultId()
 
   // null = not loaded yet (or failed); link-dependent lines wait for it.
   const [links, setLinks] = useState<[string, string][] | null>(null)
   const [staleIds, setStaleIds] = useState<Set<string>>(new Set())
   const [indexed, setIndexed] = useState(0)
+  const [aiEnabled, setAiEnabled] = useState(false)
   const [imports, setImports] = useState<RecentMedia[]>([])
   const [importsFailed, setImportsFailed] = useState(false)
   const [openNote, setOpenNote] = useState<Note | null>(null)
@@ -69,17 +70,11 @@ export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
         getAllLinks(),
         getIndexStats(activeVaultId).catch(() => ({ chunkCount: 0, indexedNoteCount: 0 })),
         getIndexTimes().catch(() => []),
-        recentMedia(40, activeVaultId)
-          .then((m) => { setImportsFailed(false); return m })
-          .catch((err) => {
-            wsLog.warn('overview imports load failed', err)
-            setImportsFailed(true)
-            return null
-          }),
+        loadAiConfig().then((c) => c.enabled).catch(() => false),
       ])
-        .then(([l, stats, times, media]) => {
+        .then(([l, stats, times, ai]) => {
           if (!active) return
-          if (media) setImports(media)
+          setAiEnabled(ai)
           setLinks(l)
           setIndexed(stats.indexedNoteCount)
           setStaleIds(new Set(staleNotes(notes, times).map((n) => n.id)))
@@ -93,12 +88,25 @@ export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
           setLoaded(true)
         })
     }
+    // Imports load on their own so a failed links load doesn't hide them.
+    const loadImports = () => {
+      recentMedia(40, activeVaultId)
+        .then((m) => { if (active) { setImports(m); setImportsFailed(false) } })
+        .catch((err) => {
+          if (!active) return
+          wsLog.warn('overview imports load failed', err)
+          setImportsFailed(true)
+        })
+    }
     refresh()
+    loadImports()
     const events = ['note:saved', 'note:deleted', 'link:created', 'link:removed', 'workspace:changed']
     events.forEach((e) => eventBus.on(e, refresh))
+    events.forEach((e) => eventBus.on(e, loadImports))
     return () => {
       active = false
       events.forEach((e) => eventBus.off(e, refresh))
+      events.forEach((e) => eventBus.off(e, loadImports))
     }
     // notes identity drives staleNotes; refresh re-reads the latest
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -127,6 +135,14 @@ export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
     const ids = new Set(notes.map((n) => n.id))
     return links.filter(([f, t]) => ids.has(f) && ids.has(t)).length
   }, [notes, links])
+
+  if (notesLoading && notes.length === 0) {
+    return (
+      <div className={styles.dashScroll}>
+        <p className={panel.status}>Loading…</p>
+      </div>
+    )
+  }
 
   if (notes.length === 0) {
     return (
@@ -196,7 +212,7 @@ export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
       {!loaded && <p className={panel.status}>Loading…</p>}
 
       <section aria-labelledby="ov-pick">
-        <h3 id="ov-pick" className={panel.heading}>Pick up</h3>
+        <h2 id="ov-pick" className={panel.heading}>Pick up</h2>
         <div className={panel.rows}>
           {picks.map(({ note, reason }) => (
             <button key={note.id} className={panel.row} onClick={() => open(note)}>
@@ -212,7 +228,7 @@ export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
 
       {(recentImports.length > 0 || importsFailed) && (
         <section aria-labelledby="ov-imports">
-          <h3 id="ov-imports" className={panel.heading}>Recent imports</h3>
+          <h2 id="ov-imports" className={panel.heading}>Recent imports</h2>
           {importsFailed && (
             <p className={panel.status}>
               Couldn’t load recent imports. <button className={panel.retry} onClick={retry}>Retry</button>
@@ -223,7 +239,7 @@ export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
               const Icon = TYPE_ICON[m.mediaType] ?? FileText
               const note = notes.find((n) => n.id === m.noteId)
               return (
-                <button key={m.filename} className={panel.row} onClick={() => note && open(note)}>
+                <button key={`${m.noteId}:${m.filename}`} className={panel.row} onClick={() => note && open(note)}>
                   <span className={panel.rowTitle}>
                     <Icon size={14} aria-hidden className={panel.mediaIcon} />
                     {m.noteTitle || 'Untitled'}
@@ -237,10 +253,10 @@ export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
       )}
 
       <section aria-labelledby="ov-tidy">
-        <h3 id="ov-tidy" className={panel.heading}>Tidy up</h3>
+        <h2 id="ov-tidy" className={panel.heading}>Tidy up</h2>
         {failed && (
           <p className={panel.status}>
-            Couldn’t load links and AI index data. <button className={panel.retry} onClick={retry}>Retry</button>
+            Couldn’t load links. <button className={panel.retry} onClick={retry}>Retry</button>
           </p>
         )}
         {loaded && !failed && visible.length === 0 && (
@@ -277,7 +293,7 @@ export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
             </div>
           )
         })}
-        {loaded && !failed && indexed === 0 && (
+        {loaded && !failed && aiEnabled && indexed === 0 && (
           <p className={panel.quiet}>AI search isn’t set up — enable it in Settings → AI setup.</p>
         )}
       </section>
