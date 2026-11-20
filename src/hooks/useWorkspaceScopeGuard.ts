@@ -7,7 +7,7 @@
 // we only clear on (a) wrong vault, (b) seen earlier then gone, or (c) absent
 // from the first loaded snapshot (stale id persisted from a previous run).
 
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { useWorkspaces } from './useWorkspaces'
 import { useActiveVaultId } from './useVaults'
 import { useWorkspaceScope, setWorkspaceScope } from './useWorkspaceScope'
@@ -19,7 +19,7 @@ export function useWorkspaceScopeGuard(): void {
   const seen = useRef<Set<string>>(new Set())
   const firstLoad = useRef(true)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     // A failed load says nothing about which workspaces exist: keep the scope and
     // leave `firstLoad` for the first *successful* snapshot.
     if (loading || error) return

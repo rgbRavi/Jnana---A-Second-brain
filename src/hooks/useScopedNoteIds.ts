@@ -22,15 +22,18 @@ export function useScopedNoteIds(): { workspaceId: string | null; noteIds: Set<s
   const [loaded, setLoaded] = useState<{ id: string; ids: Set<string> } | null>(null)
 
   useEffect(() => {
-    if (!workspaceId) return
+    if (!workspaceId) { setLoaded(null); return }
     let active = true
-    const load = () =>
-      listWorkspaceNotes(workspaceId)
-        .then((rows) => { if (active) setLoaded({ id: workspaceId, ids: new Set(rows.map((r) => r.noteId)) }) })
+    let seq = 0 // only the latest request may apply
+    const load = () => {
+      const mine = ++seq
+      return listWorkspaceNotes(workspaceId)
+        .then((rows) => { if (active && mine === seq) setLoaded({ id: workspaceId, ids: new Set(rows.map((r) => r.noteId)) }) })
         .catch((error) => {
           wlog.warn('workspace membership load failed', error)
-          if (active) setLoaded({ id: workspaceId, ids: new Set() })
+          if (active && mine === seq) setLoaded({ id: workspaceId, ids: new Set() })
         })
+    }
     load()
     eventBus.on('workspace:changed', load)
     eventBus.on('note:deleted', load)

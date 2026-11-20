@@ -51,6 +51,32 @@ describe('useScopedNoteIds', () => {
     await waitFor(() => expect(result.current.noteIds?.has('n3')).toBe(true))
   })
 
+  it('ignores an out-of-order membership response', async () => {
+    let resolveA!: (v: never) => void
+    let resolveB!: (v: never) => void
+    list
+      .mockReturnValueOnce(new Promise((r) => { resolveA = r as never }))
+      .mockReturnValueOnce(new Promise((r) => { resolveB = r as never }))
+    act(() => setWorkspaceScope('ws1'))
+    const { result } = renderHook(() => useScopedNoteIds())
+    act(() => eventBus.emit('workspace:changed', null))
+    await act(async () => { resolveB(rows('n2')) })
+    await act(async () => { resolveA(rows('n1')) })
+    expect(result.current.noteIds).toEqual(new Set(['n2']))
+  })
+
+  it('re-scoping to the same workspace shows loading, not the old set', async () => {
+    list.mockResolvedValueOnce(rows('n1'))
+    act(() => setWorkspaceScope('ws1'))
+    const { result } = renderHook(() => useScopedNoteIds())
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    act(() => setWorkspaceScope(null))
+    list.mockReturnValue(new Promise(() => {}))
+    act(() => setWorkspaceScope('ws1'))
+    expect(result.current.loading).toBe(true)
+    expect(result.current.noteIds).toEqual(new Set())
+  })
+
   it('fails closed to an empty set when membership cannot load', async () => {
     list.mockRejectedValue(new Error('db down'))
     act(() => setWorkspaceScope('ws1'))
