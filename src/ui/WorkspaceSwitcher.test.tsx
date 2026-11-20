@@ -29,7 +29,7 @@ describe('WorkspaceSwitcher', () => {
   it('choosing a workspace sets the scope without navigating', () => {
     render(<MemoryRouter initialEntries={['/notes']}><WorkspaceSwitcher collapsed={false} /><Loc /></MemoryRouter>)
     fireEvent.click(screen.getByRole('button', { name: /All notes/ }))
-    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: /Physics 201/ }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Physics 201/ }))
     expect(getWorkspaceScope()).toBe('ws1')
     expect(screen.getByTestId('loc').textContent).toBe('/notes')
   })
@@ -46,9 +46,32 @@ describe('WorkspaceSwitcher', () => {
     render(<MemoryRouter><WorkspaceSwitcher collapsed /></MemoryRouter>)
     expect(screen.getByLabelText('Workspace: Physics 201')).toBeTruthy()
   })
+
+  it('switcher options are radios with one checked', () => {
+    render(<MemoryRouter><WorkspaceSwitcher collapsed={false} /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: /All notes/ }))
+    expect(screen.getAllByRole('menuitemradio')).toHaveLength(2)
+    expect(screen.getByRole('menuitemradio', { name: /All notes/ }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByRole('menuitemradio', { name: /Physics 201/ }).getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('trigger reports expanded state', () => {
+    render(<MemoryRouter><WorkspaceSwitcher collapsed={false} /></MemoryRouter>)
+    const btn = screen.getByRole('button', { name: /Workspace:/ })
+    expect(btn.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(btn)
+    expect(btn.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(btn.getAttribute('aria-expanded')).toBe('false')
+  })
 })
 
 describe('ScopeChip', () => {
+  it('hides for an unknown scoped id', () => {
+    act(() => setWorkspaceScope('nope'))
+    const { container } = render(<ScopeChip />)
+    expect(container.firstChild).toBeNull()
+  })
   it('renders nothing when unscoped', () => {
     const { container } = render(<ScopeChip />)
     expect(container.firstChild).toBeNull()

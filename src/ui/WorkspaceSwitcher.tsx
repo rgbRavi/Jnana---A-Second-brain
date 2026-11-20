@@ -25,10 +25,11 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
     setAt({ x: r?.left ?? 0, y: r?.bottom ?? 0 })
   }
   const items: MenuItem[] = [
-    { label: 'All notes', checked: !current, onClick: () => setWorkspaceScope(null) },
+    { label: 'All notes', checked: !current, radio: true, onClick: () => setWorkspaceScope(null) },
     ...workspaces.map((w) => ({
       label: `${w.icon || '📁'} ${w.name}`,
       checked: w.id === current?.id,
+      radio: true,
       onClick: () => setWorkspaceScope(w.id),
     })),
     { label: 'Manage workspaces…', separator: true, onClick: () => navigate('/workspaces') },

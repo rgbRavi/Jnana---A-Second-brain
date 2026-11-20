@@ -15,6 +15,8 @@ export interface MenuItem {
   disabled?: boolean
   /** When defined, the item is a menuitemcheckbox showing a check (or an aligned blank) for on/off. */
   checked?: boolean
+  /** With `checked`: a one-of-many choice, exposed as menuitemradio instead of menuitemcheckbox. */
+  radio?: boolean
   /** One level of flyout — hovering, clicking or ArrowRight opens it instead of firing onClick. */
   children?: MenuItem[]
 }
@@ -148,7 +150,7 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
         >
           <button
             type="button"
-            role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+            role={item.checked === undefined ? 'menuitem' : item.radio ? 'menuitemradio' : 'menuitemcheckbox'}
             aria-checked={item.checked}
             data-index={i}
             aria-haspopup={item.children ? 'menu' : undefined}
@@ -178,7 +180,7 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
                 <button
                   key={j}
                   type="button"
-                  role={sub.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+                  role={sub.checked === undefined ? 'menuitem' : sub.radio ? 'menuitemradio' : 'menuitemcheckbox'}
                   aria-checked={sub.checked}
                   className={`${styles.contextItem} ${sub.danger ? styles.contextItemDanger : ''} ${sub.separator ? styles.contextSep : ''}`}
                   disabled={sub.disabled}
