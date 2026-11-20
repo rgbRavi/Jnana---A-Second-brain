@@ -21,7 +21,7 @@ import { scopedLog } from '../../lib/logger'
 
 const wsLog = scopedLog('workspaces')
 import { WorkspaceNotes } from './WorkspaceNotes'
-import { WorkspaceDashboard } from './WorkspaceDashboard'
+import { WorkspaceOverview } from './WorkspaceOverview'
 import { WorkspaceEditDialog } from './WorkspaceEditDialog'
 import { archiveWithUndo, restoreWorkspace } from './archiveFlow'
 import { WorkspaceCanvasList } from './canvas/WorkspaceCanvasList'
@@ -228,7 +228,7 @@ function Workspace() {
       </div>
 
       <div className={styles.tabBody} key={id} id="ws-tabpanel" role="tabpanel" aria-labelledby={`ws-tab-${tab}`}>
-        {tab === 'overview' && <WorkspaceDashboard workspaceId={id} onGotoNotes={() => setTab('notes')} />}
+        {tab === 'overview' && <WorkspaceOverview workspaceId={id} onGotoNotes={() => setTab('notes')} />}
         {tab === 'notes' && <WorkspaceNotes workspaceId={id} onNewNote={() => { setWorkspaceScope(id); openComposer() }} />}
         {tab === 'graph' && (
           <GraphView onCreate={create} onUpdate={update} onRemove={remove} scopeIds={scopeIds} instanceKey={`ws:${id}`} />

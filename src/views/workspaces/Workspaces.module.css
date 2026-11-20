@@ -563,7 +563,7 @@
   text-overflow: ellipsis;
 }
 
-/* ── Dashboard tab ── */
+/* ── Overview tab ── */
 .dashScroll {
   flex: 1;
   min-height: 0;
@@ -572,67 +572,6 @@
   display: flex;
   flex-direction: column;
   gap: 1.2rem;
-}
-
-.panels {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 0.9rem;
-}
-
-.panel {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 0.9rem var(--space-lg);
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-}
-
-.panelEmpty {
-  font-size: 0.75rem;
-  color: var(--text-2);
-  margin: 0;
-}
-
-.noteList {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-
-.noteRow {
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-  text-align: left;
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-sm);
-  padding: 0.4rem var(--space-sm);
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--motion-ease);
-}
-
-.noteRow:hover {
-  background: var(--surface-hover);
-}
-
-.noteRowTitle {
-  font-size: 0.875rem;
-  color: var(--text-1);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.noteRowMeta {
-  font-size: 0.72rem;
-  color: var(--text-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .linkBtn {

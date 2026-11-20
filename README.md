@@ -85,10 +85,9 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
 ### Workspaces
 - **Named groups** that organize notes without separate vaults — a note can live in many workspaces,
   and removing it from one only drops the association (it stays in All Notes)
-- Each workspace has its own **Dashboard** (scoped stats + pinned/recent/continue/imports),
+- Each workspace has an **Overview** (what to pick up next, plus what needs tidying),
   **Notes** (the full filter/sort/view-mode toolbar), a **scoped Graph** (just this workspace's
-  notes + the links between them), **Canvas**, and **Insights** (orphans, untagged, needs-indexing,
-  suggested links)
+  notes + the links between them), and **Canvas**
 - **Tag chips** filter a workspace's notes by the tags they carry. Template workspaces start empty; tags are how you sub-group
 - Templates (Research / Course / Writing / …), per-workspace icon & colour, note-count badges,
   pinned + open workspaces in the sidebar (each workspace reopens on the tab you left it on), and

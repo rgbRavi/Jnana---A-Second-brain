@@ -21,8 +21,7 @@ vi.mock('./WorkspaceNotes', async () => {
   const { useEffect } = await import('react')
   return { WorkspaceNotes: ({ workspaceId }: { workspaceId: string }) => { useEffect(() => { notesMounts(workspaceId) }, []); return null } }
 })
-vi.mock('./WorkspaceDashboard', () => ({ WorkspaceDashboard: () => null }))
-vi.mock('./WorkspaceInsights', () => ({ WorkspaceInsights: () => null }))
+vi.mock('./WorkspaceOverview', () => ({ WorkspaceOverview: () => null }))
 vi.mock('./WorkspaceEditDialog', () => ({ WorkspaceEditDialog: () => null }))
 vi.mock('./canvas/WorkspaceCanvasList', () => ({ WorkspaceCanvasList: () => null }))
 
