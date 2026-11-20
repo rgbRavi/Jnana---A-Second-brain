@@ -2,18 +2,19 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { BrainCircuit, ChevronRight, Link2, Sprout, Tag } from 'lucide-react'
+import { BrainCircuit, ChevronRight, FileText, Image, Link2, Music, Sprout, Tag, Video } from 'lucide-react'
 import { useNotesContext } from '../../context/NotesContext'
 import { useWorkspaceNotes } from '../../hooks/useWorkspaceNotes'
 import { useActiveVaultId } from '../../hooks/useVaults'
 import { getLastOpened } from '../../hooks/useSaveLastOpened'
 import { getAllLinks } from '../../core/notes'
+import { recentMedia } from '../../core/media'
 import { getIndexStats, getIndexTimes, staleNotes } from '../../core/ai'
 import { eventBus } from '../../lib/eventBus'
 import { scopedLog } from '../../lib/logger'
 import { NoteModal } from '../../ui/NoteModal'
 import { relativeTime } from '../home/dashboard/format'
-import type { Note } from '../../types'
+import type { Note, RecentMedia } from '../../types'
 import { pickUp, tidyUp } from './overviewModel'
 import styles from './Workspaces.module.css'
 import panel from './WorkspacePanels.module.css'
@@ -27,6 +28,15 @@ interface Props {
 }
 
 const SHOWN = 12
+const IMPORTS_SHOWN = 5
+
+const TYPE_ICON: Record<string, typeof Image> = {
+  image: Image,
+  video: Video,
+  audio: Music,
+  pdf: FileText,
+  document: FileText,
+}
 
 /**
  * One calm page per workspace: what to pick up next, then what needs tidying.
@@ -42,6 +52,8 @@ export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
   const [links, setLinks] = useState<[string, string][] | null>(null)
   const [staleIds, setStaleIds] = useState<Set<string>>(new Set())
   const [indexed, setIndexed] = useState(0)
+  const [imports, setImports] = useState<RecentMedia[]>([])
+  const [importsFailed, setImportsFailed] = useState(false)
   const [openNote, setOpenNote] = useState<Note | null>(null)
   const [expanded, setExpanded] = useState<string | null>(null)
 
@@ -57,9 +69,17 @@ export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
         getAllLinks(),
         getIndexStats(activeVaultId).catch(() => ({ chunkCount: 0, indexedNoteCount: 0 })),
         getIndexTimes().catch(() => []),
+        recentMedia(40, activeVaultId)
+          .then((m) => { setImportsFailed(false); return m })
+          .catch((err) => {
+            wsLog.warn('overview imports load failed', err)
+            setImportsFailed(true)
+            return null
+          }),
       ])
-        .then(([l, stats, times]) => {
+        .then(([l, stats, times, media]) => {
           if (!active) return
+          if (media) setImports(media)
           setLinks(l)
           setIndexed(stats.indexedNoteCount)
           setStaleIds(new Set(staleNotes(notes, times).map((n) => n.id)))
@@ -97,6 +117,11 @@ export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
     })
   }, [notes, pinnedIds])
 
+  const recentImports = useMemo(() => {
+    const ids = new Set(notes.map((n) => n.id))
+    return imports.filter((m) => ids.has(m.noteId)).slice(0, IMPORTS_SHOWN)
+  }, [notes, imports])
+
   const linkCount = useMemo(() => {
     if (!links) return null
     const ids = new Set(notes.map((n) => n.id))
@@ -107,7 +132,7 @@ export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
     return (
       <div className={styles.dashScroll}>
         <div className={panel.emptyState}>
-          <p>Notes you add to this workspace show up here with their links, recent activity and imports.</p>
+          <p>Notes you add to this workspace show up here with their links and recent activity.</p>
           <button className={styles.primaryBtn} onClick={onGotoNotes}>Add notes</button>
         </div>
       </div>
@@ -184,6 +209,32 @@ export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
           <button className={panel.retry} onClick={onGotoNotes}>Show all in Notes</button>
         )}
       </section>
+
+      {(recentImports.length > 0 || importsFailed) && (
+        <section aria-labelledby="ov-imports">
+          <h3 id="ov-imports" className={panel.heading}>Recent imports</h3>
+          {importsFailed && (
+            <p className={panel.status}>
+              Couldn’t load recent imports. <button className={panel.retry} onClick={retry}>Retry</button>
+            </p>
+          )}
+          <div className={panel.rows}>
+            {recentImports.map((m) => {
+              const Icon = TYPE_ICON[m.mediaType] ?? FileText
+              const note = notes.find((n) => n.id === m.noteId)
+              return (
+                <button key={m.filename} className={panel.row} onClick={() => note && open(note)}>
+                  <span className={panel.rowTitle}>
+                    <Icon size={14} aria-hidden className={panel.mediaIcon} />
+                    {m.noteTitle || 'Untitled'}
+                  </span>
+                  <span className={panel.rowReason}>{m.mediaType} · {relativeTime(m.createdAt)}</span>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      )}
 
       <section aria-labelledby="ov-tidy">
         <h3 id="ov-tidy" className={panel.heading}>Tidy up</h3>

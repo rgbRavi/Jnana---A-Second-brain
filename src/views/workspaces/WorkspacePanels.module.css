@@ -11,8 +11,8 @@
 
 .status {
   margin: 0;
-  font-size: 0.75rem;
-  color: var(--text-3);
+  font-size: 0.8rem;
+  color: var(--text-2);
 }
 
 .emptyState {
@@ -130,4 +130,10 @@
   padding: var(--space-xs) var(--space-sm);
   font-size: 0.8rem;
   color: var(--text-2);
+}
+
+.mediaIcon {
+  vertical-align: -2px;
+  margin-right: var(--space-xs);
+  color: var(--text-3);
 }

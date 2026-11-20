@@ -16,6 +16,8 @@ vi.mock('../../hooks/useVaults', () => ({ useActiveVaultId: () => 'default' }))
 vi.mock('../../hooks/useSaveLastOpened', () => ({ getLastOpened: () => [] }))
 vi.mock('../../ui/NoteModal', () => ({ NoteModal: () => null }))
 const getAllLinks = vi.fn()
+const recentMedia = vi.fn()
+vi.mock('../../core/media', () => ({ recentMedia: () => recentMedia() }))
 vi.mock('../../core/notes', () => ({ getAllLinks: () => getAllLinks() }))
 vi.mock('../../core/ai', () => ({
   getIndexStats: () => Promise.resolve({ chunkCount: 1, indexedNoteCount: 1 }),
@@ -27,7 +29,7 @@ import { WorkspaceOverview } from './WorkspaceOverview'
 
 const mount = () => render(<WorkspaceOverview workspaceId="w" onGotoNotes={vi.fn()} />)
 
-beforeEach(() => { pinned = new Set(); getAllLinks.mockReset() })
+beforeEach(() => { pinned = new Set(); getAllLinks.mockReset(); recentMedia.mockReset(); recentMedia.mockResolvedValue([]) })
 
 describe('WorkspaceOverview', () => {
   it('healthy workspace: hides zero lines, shows the all-clear', async () => {
@@ -68,5 +70,34 @@ describe('WorkspaceOverview', () => {
     getAllLinks.mockResolvedValue([])
     mount()
     expect(screen.getByRole('button', { name: 'Add notes' })).toBeTruthy()
+  })
+
+  it('recent imports list this workspace media, newest first, capped at 5', async () => {
+    wsNotes = [mk('a'), mk('b')]
+    getAllLinks.mockResolvedValue([['a', 'b']])
+    const m = (i: number, noteId: string) => ({ filename: `f${i}`, noteId, noteTitle: `T${i}`, mediaType: 'pdf', createdAt: 1000 - i })
+    recentMedia.mockResolvedValue([m(0, 'a'), m(1, 'zzz'), ...[2, 3, 4, 5, 6, 7].map((i) => m(i, 'b'))])
+    mount()
+    expect(await screen.findByText('Recent imports')).toBeTruthy()
+    expect(screen.getByText('T0')).toBeTruthy()
+    expect(screen.queryByText('T1')).toBeNull()
+    expect(screen.getByText('T5')).toBeTruthy()
+    expect(screen.queryByText('T6')).toBeNull()
+  })
+
+  it('recent imports section is hidden when there are none', async () => {
+    wsNotes = [mk('a'), mk('b')]
+    getAllLinks.mockResolvedValue([['a', 'b']])
+    mount()
+    await screen.findByText(/Nothing to tidy/)
+    expect(screen.queryByText('Recent imports')).toBeNull()
+  })
+
+  it('imports failure shows its own Retry', async () => {
+    wsNotes = [mk('a'), mk('b')]
+    getAllLinks.mockResolvedValue([['a', 'b']])
+    recentMedia.mockRejectedValue(new Error('x'))
+    mount()
+    expect(await screen.findByText(/Couldn’t load recent imports/)).toBeTruthy()
   })
 })
