@@ -417,19 +417,27 @@ export function CommandPalette() {
             return { key: `recent:${n.id}`, Icon: m.Icon ?? FileText, label: m.title, run: () => openNoteById(n.id) }
           })
 
-    // Typing is mostly looking for a note, so notes lead once there's a query.
-    return [
-      { title: 'Recent', items: recentItems },
-      {
-        title: 'Notes',
-        items: noMatch ? createItem : [...noteItems, ...createItem],
-        empty: noMatch ? 'No notes match' : undefined,
-      },
-      { title: `Outside ${scopeName ?? 'this workspace'}`, items: outsideItems },
-      { title: 'AI', items: meaningItems },
+    // Typing is mostly looking for a note, so notes lead once there's a query —
+    // unless no note matched but a command/setting/workspace did: then those lead,
+    // so Enter on "settings" opens Settings instead of creating a note called that.
+    const notesGroup: Group = {
+      title: 'Notes',
+      items: noMatch ? createItem : [...noteItems, ...createItem],
+      empty: noMatch ? 'No notes match' : undefined,
+    }
+    const otherGroups: Group[] = [
       { title: 'Commands', items: cmdItems },
       { title: 'Settings', items: settingItems },
       { title: 'Workspaces', items: wsItems },
+    ]
+    const othersLead = noMatch && otherGroups.some((g) => g.items.length > 0)
+    return [
+      { title: 'Recent', items: recentItems },
+      ...(othersLead ? otherGroups : []),
+      notesGroup,
+      { title: `Outside ${scopeName ?? 'this workspace'}`, items: outsideItems },
+      { title: 'AI', items: meaningItems },
+      ...(othersLead ? [] : otherGroups),
     ].filter((g) => g.items.length > 0 || g.empty)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, meaning, meaningState, aiReady, workspaces, commands, noteIndex, notes, showDeveloperOptions, noteIds, scopeName, vaults, vaultId])
