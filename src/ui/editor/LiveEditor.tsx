@@ -896,6 +896,12 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
         history(),
         keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
         search({ top: true }),
+        // Sentence-case labels for the find panel (CM ships them lowercase).
+        EditorState.phrases.of({
+          Find: 'Find', Replace: 'Replace', next: 'Next', previous: 'Previous', all: 'All',
+          'match case': 'Match case', regexp: 'Regex', 'by word': 'Whole word',
+          replace: 'Replace', 'replace all': 'Replace all', close: 'Close',
+        }),
         markdown({ base: commonmarkLanguage, extensions: [GFM, lezerJnana], completeHTMLTags: false }),
         EditorView.lineWrapping,
         placeholder ? placeholderExt(placeholder) : [],
