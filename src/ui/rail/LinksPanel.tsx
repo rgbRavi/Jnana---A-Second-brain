@@ -7,13 +7,15 @@
 // lib/noteLinks + core/markdown/noteMedia, so it updates as you type. Clicking a
 // link opens the note (an unresolved one creates it); clicking media opens it.
 
-import { useMemo, type ComponentType, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ComponentType, type ReactNode } from 'react'
 import { File, FileText, Film, Globe, Headphones, Image, Play, type LucideProps } from 'lucide-react'
 import type { Note } from '../../types'
 import { useActiveNote } from '../../lib/activeNote'
 import { backlinks, outgoingLinks } from '../../lib/noteLinks'
 import type { NoteMedia, NoteMediaKind } from '../../core/markdown/noteMedia'
-import { noteMedia } from '../../lib/noteTypes'
+import { noteDisplayTitle, noteMedia } from '../../lib/noteTypes'
+import { noteMenuItems } from '../noteMenuItems'
+import { ContextMenu, type MenuItem } from '../ContextMenu'
 import { openNoteMedia } from '../../core/media'
 import { eventBus } from '../../lib/eventBus'
 import { toast } from '../../lib/toast'
@@ -31,28 +33,61 @@ function Section({ title, count, children }: { title: string; count: number; chi
   )
 }
 
-function LinkList({ title, empty, rows }: { title: string; empty: string; rows: { key: string; label: string; note?: Note }[] }) {
+type OpenMenu = (note: Note, x: number, y: number) => void
+
+function LinkList({
+  title,
+  empty,
+  rows,
+  onMenu,
+}: {
+  title: string
+  empty: string
+  rows: { key: string; label: string; note?: Note }[]
+  onMenu: OpenMenu
+}) {
   return (
     <Section title={title} count={rows.length}>
       {rows.length === 0 ? (
         <div className={styles.empty}>{empty}</div>
       ) : (
         <ul className={styles.linkList}>
-          {rows.map((r) => (
-            <li key={r.key}>
-              <button
-                className={r.note ? styles.linkRow : `${styles.linkRow} ${styles.linkRowMissing}`}
-                title={r.note ? `Open “${r.label}”` : `Create “${r.label}”`}
-                onClick={() =>
-                  r.note
-                    ? eventBus.emit('note:navigate', r.note)
-                    : eventBus.emit('wikilink:create', { title: r.label })
-                }
-              >
-                {r.label || 'Untitled'}
-              </button>
-            </li>
-          ))}
+          {rows.map((r) => {
+            const note = r.note
+            return (
+              <li key={r.key}>
+                <button
+                  className={note ? styles.linkRow : `${styles.linkRow} ${styles.linkRowMissing}`}
+                  title={note ? `Open “${r.label}”` : `Create “${r.label}”`}
+                  onClick={() =>
+                    note ? eventBus.emit('note:navigate', note) : eventBus.emit('wikilink:create', { title: r.label })
+                  }
+                  // Unresolved rows have no note to act on, so they keep the native menu.
+                  onMouseDown={note ? (e) => { if (e.button === 2) e.preventDefault() } : undefined}
+                  onContextMenu={
+                    note
+                      ? (e) => {
+                          e.preventDefault()
+                          onMenu(note, e.clientX, e.clientY)
+                        }
+                      : undefined
+                  }
+                  onKeyDown={
+                    note
+                      ? (e) => {
+                          if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return
+                          e.preventDefault()
+                          const rect = e.currentTarget.getBoundingClientRect()
+                          onMenu(note, rect.left, rect.bottom)
+                        }
+                      : undefined
+                  }
+                >
+                  {note ? noteDisplayTitle(note) : r.label || 'Untitled'}
+                </button>
+              </li>
+            )
+          })}
         </ul>
       )}
     </Section>
@@ -102,10 +137,18 @@ function MediaList({ media, noteId }: { media: NoteMedia[]; noteId: string }) {
   )
 }
 
+type MenuState = { x: number; y: number; items: MenuItem[] } | null
+
 export function LinksPanel() {
   const active = useActiveNote()
   const note = active?.note
   const allNotes = active?.allNotes
+  const [menu, setMenu] = useState<MenuState>(null)
+  const closeMenu = useCallback(() => setMenu(null), [])
+  const openMenu = useCallback(
+    (target: Note, x: number, y: number) => setMenu({ x, y, items: noteMenuItems(target, { splits: true }) }),
+    [],
+  )
 
   // Recompute only when the linkable parts of the draft or the note list change.
   const data = useMemo(
@@ -129,13 +172,16 @@ export function LinksPanel() {
         title="Backlinks"
         empty={note.title.trim() ? 'No notes link here yet.' : 'Give this note a title so others can link to it.'}
         rows={data.back.map((n) => ({ key: n.id, label: n.title, note: n }))}
+        onMenu={openMenu}
       />
       <LinkList
         title="Outgoing links"
         empty="No [[links]] in this note."
         rows={data.out.map((l) => ({ key: l.note?.id ?? `missing:${l.title}`, label: l.title, note: l.note }))}
+        onMenu={openMenu}
       />
       <MediaList media={data.media} noteId={note.id} />
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
     </div>
   )
 }

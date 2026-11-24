@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { ArrowLeft, Plus, PanelRight, PanelBottom, PanelRightClose, X } from 'lucide-react'
 import { useNotesContext } from '../../../context/NotesContext'
 import { ContextMenu } from '../../../ui/ContextMenu'
-import { pluginNoteMenuItems } from '../../../ui/pluginNoteMenu'
+import { noteMenuItems } from '../../../ui/noteMenuItems'
 import type { GroupNode } from './layout'
 import {
   setWorkingActiveTab,
@@ -18,7 +18,6 @@ import {
   closeOtherWorkingTabs,
 } from './useWorkingLayout'
 import { setTabDrag, getTabDrag, hitTestDrop } from './tabDrag'
-import { eventBus } from '../../../lib/eventBus'
 import Styles from './WorkingNotes.module.css'
 
 const DRAG_THRESHOLD = 5
@@ -221,29 +220,31 @@ export function TabStrip({
         <ContextMenu
           x={tabMenu.x}
           y={tabMenu.y}
-          items={[
-            ...([
-              ['Split above', 'above'],
-              ['Split below', 'below'],
-              ['Split left', 'left'],
-              ['Split right', 'right'],
-            ] as const).map(([label, side]) => ({
-              label,
-              onClick: () => splitWorkingBeside(tabMenu.noteId, side),
-            })),
-            { label: 'Close', separator: true, onClick: () => closeWorkingTab(tabMenu.noteId, group.id) },
+          items={noteMenuItems(
+            { id: tabMenu.noteId },
             {
-              label: 'Close others',
-              disabled: group.tabs.length < 2,
-              onClick: () => closeOtherWorkingTabs(group.id, tabMenu.noteId),
+              open: false,
+              splits: false,
+              lead: [
+                ...([
+                  ['Split above', 'above'],
+                  ['Split below', 'below'],
+                  ['Split left', 'left'],
+                  ['Split right', 'right'],
+                ] as const).map(([label, side]) => ({
+                  label,
+                  disabled: group.tabs.length < 2,
+                  onClick: () => splitWorkingBeside(tabMenu.noteId, side),
+                })),
+                { label: 'Close', separator: true, onClick: () => closeWorkingTab(tabMenu.noteId, group.id) },
+                {
+                  label: 'Close others',
+                  disabled: group.tabs.length < 2,
+                  onClick: () => closeOtherWorkingTabs(group.id, tabMenu.noteId),
+                },
+              ],
             },
-            {
-              label: 'Reveal in file explorer',
-              separator: true,
-              onClick: () => eventBus.emit('explorer:reveal', { noteId: tabMenu.noteId }),
-            },
-            ...pluginNoteMenuItems(tabMenu.noteId),
-          ]}
+          )}
           onClose={() => setTabMenu(null)}
         />
       )}

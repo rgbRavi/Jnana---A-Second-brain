@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { KeyboardEvent, MouseEvent } from 'react'
 import { BrainCircuit, ChevronRight, FileText, Image, Link2, Music, Sprout, Tag, Video } from 'lucide-react'
 import { useNotesContext } from '../../context/NotesContext'
 import { useWorkspaceNotes } from '../../hooks/useWorkspaceNotes'
@@ -13,6 +14,9 @@ import { getIndexStats, getIndexTimes, loadAiConfig, staleNotes } from '../../co
 import { eventBus } from '../../lib/eventBus'
 import { scopedLog } from '../../lib/logger'
 import { NoteModal } from '../../ui/NoteModal'
+import { ContextMenu, type MenuItem } from '../../ui/ContextMenu'
+import { noteMenuItems } from '../../ui/noteMenuItems'
+import { openNoteInWorking } from '../notes/working/useWorkingLayout'
 import { relativeTime } from '../home/dashboard/format'
 import type { Note, RecentMedia } from '../../types'
 import { pickUp, tidyUp } from './overviewModel'
@@ -20,6 +24,12 @@ import styles from './Workspaces.module.css'
 import panel from './WorkspacePanels.module.css'
 
 const wsLog = scopedLog('workspaces')
+
+/** Open in the Working Notes desk: the note:navigate handler in AppLayout also switches to /notes. */
+function openInWorking(note: Note) {
+  openNoteInWorking(note.id, note.vaultId ?? undefined)
+  eventBus.emit('note:navigate', note)
+}
 
 interface Props {
   workspaceId: string
@@ -57,6 +67,25 @@ export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
   const [importsFailed, setImportsFailed] = useState(false)
   const [openNote, setOpenNote] = useState<Note | null>(null)
   const [expanded, setExpanded] = useState<string | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
+  const closeMenu = useCallback(() => setMenu(null), [])
+  /** Right-click, or ContextMenu / Shift+F10 on the row itself, opens the note menu. */
+  const cardMenu = (note: Note) => {
+    const build = () =>
+      noteMenuItems(note, { open: true, extra: [{ label: 'Open in Working Notes', onClick: () => openInWorking(note) }] })
+    return {
+      onContextMenu: (e: MouseEvent) => {
+        e.preventDefault()
+        setMenu({ x: e.clientX, y: e.clientY, items: build() })
+      },
+      onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+        if (e.target !== e.currentTarget || !(e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) return
+        e.preventDefault()
+        const r = e.currentTarget.getBoundingClientRect()
+        setMenu({ x: r.left, y: r.bottom, items: build() })
+      },
+    }
+  }
 
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -215,7 +244,7 @@ export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
         <h2 id="ov-pick" className={panel.heading}>Pick up</h2>
         <div className={panel.rows}>
           {picks.map(({ note, reason }) => (
-            <button key={note.id} className={panel.row} onClick={() => open(note)}>
+            <button key={note.id} className={panel.row} onClick={() => open(note)} {...cardMenu(note)}>
               <span className={panel.rowTitle}>{title(note)}</span>
               <span className={panel.rowReason}>{reasonText(reason, note)}</span>
             </button>
@@ -239,7 +268,7 @@ export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
               const Icon = TYPE_ICON[m.mediaType] ?? FileText
               const note = notes.find((n) => n.id === m.noteId)
               return (
-                <button key={`${m.noteId}:${m.filename}`} className={panel.row} onClick={() => note && open(note)}>
+                <button key={`${m.noteId}:${m.filename}`} className={panel.row} onClick={() => note && open(note)} {...(note ? cardMenu(note) : {})}>
                   <span className={panel.rowTitle}>
                     <Icon size={14} aria-hidden className={panel.mediaIcon} />
                     {m.noteTitle || 'Untitled'}
@@ -280,7 +309,7 @@ export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
               {isOpen && (
                 <div className={panel.rows}>
                   {l.items.slice(0, SHOWN).map((it) => (
-                    <button key={it.key} className={panel.row} onClick={() => open(it.note)}>
+                    <button key={it.key} className={panel.row} onClick={() => open(it.note)} {...cardMenu(it.note)}>
                       <span className={panel.rowTitle}>{it.label}</span>
                       <span className={panel.rowReason}>{it.hint}</span>
                     </button>
@@ -307,6 +336,7 @@ export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
           onUpdateTags={updateTags}
         />
       )}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
     </div>
   )
 }

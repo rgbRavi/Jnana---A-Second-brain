@@ -14,7 +14,7 @@
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { EditorSelection, EditorState } from '@codemirror/state'
+import { EditorSelection, EditorState, type Text } from '@codemirror/state'
 import { EditorView, keymap, placeholder as placeholderExt } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { commonmarkLanguage, markdown } from '@codemirror/lang-markdown'
@@ -43,6 +43,13 @@ import { detectSlashContext, filterSlashCommands, type SlashCommand } from '../.
 import { detectWikilinkContext } from '../../core/markdown/wikilinks'
 import { liveDecorations, tableDecorationsField, forceRebuildMediaLayout, forceRebuildTables, type LiveContext } from './LiveEditor.decorations'
 import styles from './LiveEditor.module.css'
+import { eventBus } from '../../lib/eventBus'
+import { noteDisplayTitle } from '../../lib/noteTypes'
+import { resolveNoteByTitle } from '../../core/markdown/wikilinks'
+import { wikilinkRegex } from '../../core/markdown/tokenPatterns'
+import { splitWorkingBeside } from '../../views/notes/working/useWorkingLayout'
+import { ImageLightbox } from '../media/ImageLightbox'
+import { assetUrl } from '../../core/notes'
 
 /**
  * Clipboard MIME type -> the kind we store a pasted file as, or null to leave
@@ -136,6 +143,32 @@ const jnanaTheme = EditorView.theme({
   '&': { backgroundColor: 'transparent' },
 })
 
+/** What the context-menu click landed on, if anything actionable. */
+type MenuTarget = { kind: 'wikilink'; title: string } | { kind: 'image'; url: string; alt: string }
+
+/** Wikilink / image embed whose source span contains `pos`, found on its line's text. */
+function menuTargetAt(doc: Text, pos: number): MenuTarget | null {
+  const line = doc.lineAt(Math.min(Math.max(pos, 0), doc.length))
+  const rel = pos - line.from
+  const hit = (re: RegExp) => [...line.text.matchAll(re)].find((m) => rel >= m.index! && rel <= m.index! + m[0].length)
+  const wl = hit(wikilinkRegex())
+  if (wl) return { kind: 'wikilink', title: wl[1].trim() }
+  const img = hit(/!\[(.*?)\]\((.*?)\)/g)
+  if (img && !['video', 'audio', 'youtube', 'pdf', 'webpage'].includes(img[1])) return { kind: 'image', alt: img[1], url: img[2] }
+  return null
+}
+
+async function copyImage(url: string) {
+  try {
+    const src = url.startsWith('jnana-asset://') ? assetUrl(url.replace('jnana-asset://', '')) : url
+    const blob = await (await fetch(src)).blob()
+    await navigator.clipboard.write([new ClipboardItem({ [blob.type || 'image/png']: blob })])
+    toast.success('Image copied')
+  } catch {
+    toast.error('Could not copy the image')
+  }
+}
+
 const FORMAT_MENU_ITEMS: { kind: FormatKind; label: string }[] = [
   { kind: 'bold', label: 'Bold' },
   { kind: 'italic', label: 'Italic' },
@@ -171,7 +204,8 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
   const viewRef = useRef<EditorView | null>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const [{ tableEditMode }] = useComposerOptions()
-  const [menuState, setMenuState] = useState<{ x: number; y: number; hasSelection: boolean } | null>(null)
+  const [menuState, setMenuState] = useState<{ x: number; y: number; hasSelection: boolean; target: MenuTarget | null } | null>(null)
+  const [lightbox, setLightbox] = useState<{ url: string; alt: string } | null>(null)
   const [slash, setSlash] = useState<SlashState | null>(null)
   const [wl, setWl] = useState<WikilinkState | null>(null)
   const [tableOpen, setTableOpen] = useState(false)
@@ -195,8 +229,8 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
   onCancelRef.current = onCancel
   const importHandlersRef = useRef(importHandlers)
   importHandlersRef.current = importHandlers
-  const showMenuRef = useRef((_x: number, _y: number, _hasSelection: boolean) => {})
-  showMenuRef.current = (x, y, hasSelection) => setMenuState({ x, y, hasSelection })
+  const showMenuRef = useRef((_x: number, _y: number, _hasSelection: boolean, _target: MenuTarget | null) => {})
+  showMenuRef.current = (x, y, hasSelection, target) => setMenuState({ x, y, hasSelection, target })
 
   // Stable — closes only over `viewRef` (never changes), so widget `eq()`
   // checks comparing this reference stay `true` across decoration rebuilds.
@@ -742,10 +776,34 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
   }
   runWikilinkRef.current = completeWikilink
 
-  const buildMenuItems = (hasSelection: boolean): MenuItem[] => {
+  const buildTargetItems = (target: MenuTarget | null): MenuItem[] => {
+    if (!target) return []
+    if (target.kind === 'wikilink') {
+      const { notes: all, noteId: id } = contextRef.current
+      const vault = all.find((n) => n.id === id)?.vaultId ?? getActiveVaultId()
+      const found = resolveNoteByTitle(target.title, all, vault)
+      if (found) {
+        return [
+          { label: `Open “${noteDisplayTitle(found)}”`, onClick: () => eventBus.emit('note:navigate', found) },
+          { label: 'Open in split', onClick: () => { splitWorkingBeside(found.id, 'right'); eventBus.emit('note:navigate', found) } },
+        ]
+      }
+      const name = target.title.trim()
+      return name ? [{ label: `Create note “${name}”`, onClick: () => eventBus.emit('wikilink:create', { title: name }) }] : []
+    }
+    return [
+      { label: 'Open in lightbox', onClick: () => setLightbox({ url: target.url, alt: target.alt }) },
+      { label: 'Copy image', onClick: () => void copyImage(target.url) },
+    ]
+  }
+
+  const buildMenuItems = (hasSelection: boolean, target: MenuTarget | null = null): MenuItem[] => {
+    const targetItems = buildTargetItems(target)
     const items: MenuItem[] = [
+      ...targetItems,
       {
         label: 'Formatting',
+        separator: targetItems.length > 0,
         children: FORMAT_MENU_ITEMS.map(({ kind, label }) => ({
           label,
           onClick: () => applyFormatAtSelection(kind),
@@ -881,7 +939,8 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
               const sel = view.state.selection.main
               if (pos < sel.from || pos > sel.to) view.dispatch({ selection: EditorSelection.cursor(pos) })
             }
-            showMenuRef.current(event.clientX, event.clientY, !view.state.selection.main.empty)
+            const dom = event.target instanceof Node && view.contentDOM.contains(event.target) ? view.posAtDOM(event.target) : pos
+            showMenuRef.current(event.clientX, event.clientY, !view.state.selection.main.empty, menuTargetAt(view.state.doc, dom ?? pos ?? view.state.selection.main.head))
             return true
           },
         }),
@@ -970,10 +1029,11 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
         <ContextMenu
           x={menuState.x}
           y={menuState.y}
-          items={buildMenuItems(menuState.hasSelection)}
+          items={buildMenuItems(menuState.hasSelection, menuState.target)}
           onClose={() => setMenuState(null)}
         />
       )}
+      {lightbox && <ImageLightbox url={lightbox.url} alt={lightbox.alt} onClose={() => setLightbox(null)} />}
       {tableOpen && (
         <TableSizePicker
           onInsert={(rows, cols) => {

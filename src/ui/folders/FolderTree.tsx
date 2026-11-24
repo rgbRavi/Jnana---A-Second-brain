@@ -27,7 +27,7 @@ import { toast } from '../../lib/toast'
 import { showChoiceDialog } from '../../lib/dialog'
 import { log } from '../../lib/logger'
 import { ContextMenu, type MenuItem } from '../ContextMenu'
-import { pluginNoteMenuItems } from '../pluginNoteMenu'
+import { noteMenuItems } from '../noteMenuItems'
 import { DEFAULT_VAULT_ID, type Folder, type Note } from '../../types'
 import { CANVAS_NOTE_KIND } from '../../plugins/canvas'
 import { EMPTY_CANVAS_CONTENT } from '../../plugins/canvas/canvasNote'
@@ -284,7 +284,7 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
   )
 
   const handleNewNote = useCallback(
-    async (folderId: string, kind?: string) => {
+    async (folderId: string | null, kind?: string) => {
       try {
         const isCanvas = kind === CANVAS_NOTE_KIND
         const note = await create(
@@ -295,7 +295,7 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
           kind,
         )
         await setNoteFolder(note.id, folderId, vaultId)
-        setFolderExpanded(folderId, true)
+        if (folderId) setFolderExpanded(folderId, true)
         // A canvas is edited on its board, not by renaming its tree label — open it.
         if (isCanvas) openNote(note)
         else beginEdit('note', note.id, note.title)
@@ -318,33 +318,32 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
     [handleNewNote, handleNewFolder, handleDelete, beginEdit],
   )
 
-  const noteMenu = useCallback(
-    (note: Note): MenuItem[] => [
-      { label: 'Open', onClick: () => openNote(note) },
-      // Keyboard/menu alternative to dragging a note onto a pane edge; the split
-      // is beside the Working Notes pane last worked in.
-      {
-        label: 'Open in split right',
-        onClick: () => {
-          splitWorkingBeside(note.id, 'right')
-          openNote(note)
-        },
-      },
-      {
-        label: 'Open in split below',
-        onClick: () => {
-          splitWorkingBeside(note.id, 'below')
-          openNote(note)
-        },
-      },
-      { label: 'Rename', separator: true, onClick: () => beginEdit('note', note.id, note.title) },
-      {
-        label: 'Remove from folder',
-        onClick: () => void setNoteFolder(note.id, null, vaultId).catch(() => {}),
-      },
-      ...pluginNoteMenuItems(note.id),
-      { label: 'Delete note', danger: true, separator: true, onClick: () => void remove(note.id) },
+  // Right-click on the empty/root area (not on a row) → root-level create menu.
+  const rootMenu = useCallback(
+    (): MenuItem[] => [
+      { label: 'New folder', onClick: () => void handleNewFolder(null) },
+      { label: 'New note', onClick: () => void handleNewNote(null) },
+      { label: 'New canvas', onClick: () => void handleNewNote(null, CANVAS_NOTE_KIND) },
     ],
+    [handleNewFolder, handleNewNote],
+  )
+
+  const noteMenu = useCallback(
+    (note: Note): MenuItem[] =>
+      noteMenuItems(note, {
+        reveal: false,
+        onOpen: () => openNote(note),
+        onRename: () => beginEdit('note', note.id, note.title),
+        onRemoveFromFolder: async () => {
+          try {
+            await setNoteFolder(note.id, null, vaultId)
+          } catch (e) {
+            log.error('Failed to remove note from folder', e)
+            toast.error('Could not remove note from folder')
+          }
+        },
+        onDelete: () => void remove(note.id),
+      }),
     [openNote, beginEdit, remove, vaultId],
   )
 
@@ -525,6 +524,13 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
       <div
         className={`${styles.rootDrop} ${drag?.over === 'root' ? styles.dropTarget : ''}`}
         data-folder-drop="root"
+        onContextMenu={(e) => {
+          // Rows handle their own right-click (and preventDefault); only the bare area opens this menu.
+          if (e.defaultPrevented) return
+          if ((e.target as HTMLElement).closest('[data-anchor]')) return
+          e.preventDefault()
+          setMenu({ x: e.clientX, y: e.clientY, items: rootMenu() })
+        }}
       >
         {tree.map((node) => renderFolder(node, 0))}
 
