@@ -14,7 +14,11 @@ import { useNotesContext } from '../../context/NotesContext'
 import { eventBus } from '../../lib/eventBus'
 import { getWorkspaceScope } from '../../hooks/useWorkspaceScope'
 import { toast } from '../../lib/toast'
+import { showConfirmDialog } from '../../lib/dialog'
+import { formatChord } from '../../lib/pluginHotkeys'
 import { scopedLog } from '../../lib/logger'
+import { loadComposerDraft, saveComposerDraft, flushComposerDraft, clearComposerDraft } from '../../lib/composerDraft'
+import { registerCloseFlush } from '../../core/closeGuard'
 import { addWorkspaceNote } from '../../core/workspaces'
 import { TagEditor } from '../TagEditor'
 import { ComposerSuggestions } from '../ai/ComposerSuggestions'
@@ -62,10 +66,11 @@ function initialComposerState(): ComposerState {
  */
 export function NoteCreator({ onCreate, onUpdate }: Props) {
   // Draft fields persist across view switches so an in-progress note isn't lost.
-  const [title, setTitle] = useViewState('notes.composer.title', '')
-  const [content, setContent] = useViewState('notes.composer.content', '')
-  const [tags, setTags] = useViewState<string[]>('notes.composer.tags', [])
-  const [saveFavourite, setSaveFavourite] = useViewState('notes.composer.favourite', false)
+  // Seeded from the persisted draft on first use this session (survives reload).
+  const [title, setTitle] = useViewState('notes.composer.title', () => loadComposerDraft().title)
+  const [content, setContent] = useViewState('notes.composer.content', () => loadComposerDraft().content)
+  const [tags, setTags] = useViewState<string[]>('notes.composer.tags', () => loadComposerDraft().tags)
+  const [saveFavourite, setSaveFavourite] = useViewState('notes.composer.favourite', () => loadComposerDraft().favourite)
   const [state, setState] = useViewState<ComposerState>('notes.composer.state', initialComposerState)
   const [saving, setSaving] = useState(false)
   // Bumped on save to remount the AI suggestion panels, clearing their results.
@@ -73,7 +78,11 @@ export function NoteCreator({ onCreate, onUpdate }: Props) {
   const [options] = useComposerOptions()
   const { addToFavourites } = useFavourites()
 
-  const pendingNoteId = useRef(crypto.randomUUID())
+  // In the view store (not refs) so they survive a route unmount/remount mid-save.
+  const [pendingNoteId, setPendingNoteId] = useViewState('notes.composer.noteId', () => crypto.randomUUID())
+  // Set once onCreate succeeds, so a retry after a later failure doesn't create a duplicate.
+  const [createdNote, setCreatedNote] = useViewState<Note | null>('notes.composer.createdNote', null)
+  const savingRef = useRef(false)
   const editorRef = useRef<LiveEditorHandle>(null)
   const titleRef = useRef<HTMLInputElement>(null)
   // Latest title, read inside the (stable) composer:open handler without re-subscribing.
@@ -87,7 +96,7 @@ export function NoteCreator({ onCreate, onUpdate }: Props) {
   // Falls back to appending only if the editor isn't mounted. Used by both the
   // toolbar and the right-click "Import" submenu.
   const { uploading, isRecording, toolbarProps } = useComposer({
-    noteId: pendingNoteId.current,
+    noteId: pendingNoteId,
     appendMarkdown: (md) => {
       const handle = editorRef.current
       if (handle) handle.insertAtCursor(md)
@@ -98,7 +107,7 @@ export function NoteCreator({ onCreate, onUpdate }: Props) {
   })
 
   const draftNote: Note = {
-    id: pendingNoteId.current,
+    id: pendingNoteId,
     title,
     content,
     tags,
@@ -152,36 +161,85 @@ export function NoteCreator({ onCreate, onUpdate }: Props) {
     }
   }, [state, options.rememberState])
 
-  const handleSave = async () => {
-    if (!content.trim() && !title.trim()) return
-    // Composer still shows the draft here — the letter-to-sidebar effect copies it.
-    eventBus.emit('composer:saving', { noteId: pendingNoteId.current })
-    setSaving(true)
-    // Tuck the editor back into its pill straight away; the save finishes behind it.
-    setState('collapsed')
-    const saved = await onCreate(title, content, pendingNoteId.current, tags)
-    await flushPendingMedia(saved.id)
-    await onUpdate(saved.id, saved.title, saved.content, tags)
-    if (saveFavourite) await addToFavourites(saved.id)
-    // When captured from inside a workspace, file the new note there too.
-    const wsId = getWorkspaceScope()
-    if (wsId) {
-      await addWorkspaceNote(wsId, saved.id).catch((err) => {
-        scopedLog('workspaces').warn('add captured note to workspace failed', err)
-        toast.error("Saved, but couldn't add it to the workspace.")
-      })
-    }
+  // Persist the draft (debounced) and flush it on window close.
+  useEffect(() => {
+    saveComposerDraft({ title, content, tags, favourite: saveFavourite })
+  }, [title, content, tags, saveFavourite])
+  useEffect(
+    () =>
+      registerCloseFlush(async () => {
+        flushComposerDraft()
+      }),
+    [],
+  )
+
+  const resetDraft = () => {
     setTitle('')
     setContent('')
     setTags([])
     setSaveFavourite(false)
-    pendingNoteId.current = crypto.randomUUID()
+    setPendingNoteId(crypto.randomUUID())
+    setCreatedNote(null)
     resetPendingMedia()
     setDraftKey((k) => k + 1)
-    setSaving(false)
+    clearComposerDraft()
+  }
+
+  const handleSave = async () => {
+    if (saving || savingRef.current || isRecording) return
+    if (!content.trim() && !title.trim()) return
+    // Composer still shows the draft here — the letter-to-sidebar effect copies it.
+    eventBus.emit('composer:saving', { noteId: pendingNoteId })
+    savingRef.current = true
+    setSaving(true)
+    // Tuck the editor back into its pill straight away; the save finishes behind it.
+    setState('collapsed')
+    try {
+      let saved = createdNote
+      if (!saved) {
+        saved = await onCreate(title, content, pendingNoteId, tags)
+        setCreatedNote(saved)
+      }
+      await flushPendingMedia(saved.id)
+      await onUpdate(saved.id, title, content, tags)
+      if (saveFavourite) await addToFavourites(saved.id)
+      // When captured from inside a workspace, file the new note there too.
+      const wsId = getWorkspaceScope()
+      if (wsId) {
+        await addWorkspaceNote(wsId, saved.id).catch((err) => {
+          scopedLog('workspaces').warn('add captured note to workspace failed', err)
+          toast.error("Saved, but couldn't add it to the workspace.")
+        })
+      }
+      resetDraft()
+    } catch (err) {
+      scopedLog('composer').error('save failed', err)
+      toast.error("Couldn't save your note. Your draft is kept.")
+      setState((s) => (s === 'collapsed' ? 'expanded' : s))
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
   }
 
   const handleCancel = () => setState((s) => (s === 'fullscreen' ? 'expanded' : 'collapsed'))
+
+  const hasDraft = !!(title.trim() || content.trim() || tags.length)
+
+  const handleDiscard = async () => {
+    if (saving) return
+    if (hasDraft) {
+      const ok = await showConfirmDialog({
+        title: 'Discard this draft?',
+        message: 'The title, body and tags will be deleted.',
+        confirmLabel: 'Discard',
+        danger: true,
+      })
+      if (!ok) return
+    }
+    resetDraft()
+    setState('collapsed')
+  }
 
   const handleKeyDown = (e: ReactKeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
@@ -204,7 +262,7 @@ export function NoteCreator({ onCreate, onUpdate }: Props) {
   }
 
   return (
-    <div className={`${Styles.dock} ${Styles[state]}`}>
+    <div className={`${Styles.dock} ${Styles[state] ?? ''}`}>
       {/* Collapsed pill */}
       <button
         type="button"
@@ -212,27 +270,20 @@ export function NoteCreator({ onCreate, onUpdate }: Props) {
         data-anchor="composer.pill"
         style={pillStyle}
         onClick={() => setState('expanded')}
+        disabled={saving}
+        aria-disabled={saving}
         aria-label="Take a note"
         inert={open}
       >
         <span className={Styles.pillIcon} aria-hidden="true">
           <Pencil size={15} />
         </span>
-        Click to take a note
+        {hasDraft ? 'Continue draft…' : 'Click to take a note'}
       </button>
 
       {/* Expanded / fullscreen panel */}
       <div className={Styles.panel} data-anchor="composer" aria-label="Note composer" onKeyDown={handleKeyDown} inert={!open}>
         <div className={Styles.header}>
-          <button
-            type="button"
-            className={FavStyles.favouriteBtn}
-            onClick={() => setSaveFavourite((v) => !v)}
-            title={saveFavourite ? 'Remove from favourites on save' : 'Add to favourites on save'}
-            aria-label={saveFavourite ? 'Remove from favourites on save' : 'Add to favourites on save'}
-          >
-            {saveFavourite ? <Star size={16} fill="currentColor" /> : <Star size={16} />}
-          </button>
           <div className={Styles.headerRight}>
             <button
               type="button"
@@ -247,8 +298,8 @@ export function NoteCreator({ onCreate, onUpdate }: Props) {
               type="button"
               className={Styles.headerBtn}
               onClick={() => setState('collapsed')}
-              title="Collapse"
-              aria-label="Collapse"
+              title="Collapse (keeps your draft)"
+              aria-label="Collapse (keeps your draft)"
             >
               <X size={16} />
             </button>
@@ -291,7 +342,7 @@ export function NoteCreator({ onCreate, onUpdate }: Props) {
           onSubmit={() => void handleSave()}
           onCancel={handleCancel}
           notes={notes}
-          noteId={pendingNoteId.current}
+          noteId={pendingNoteId}
           allowNavigate={false}
           importHandlers={toolbarProps}
         />
@@ -299,20 +350,42 @@ export function NoteCreator({ onCreate, onUpdate }: Props) {
         <div className={Styles.footer}>
           <AddContentMenu {...toolbarProps} disabled={saving || uploading} />
           <FormatToolbar editorRef={editorRef} disabled={saving || uploading} />
-          <span className={Styles.hint}>⌘ enter to save</span>
-          <span
-            className={Styles.saveWrap}
-            title={isRecording ? 'Finish recording before save' : undefined}
-          >
+          <span className={Styles.hint}>{formatChord('mod+enter')} to save</span>
+          <div className={Styles.footerEnd}>
+            {hasDraft && (
+              <button
+                type="button"
+                className={Styles.discard}
+                onClick={() => void handleDiscard()}
+                disabled={saving}
+                title="Discard draft"
+              >
+                Discard draft
+              </button>
+            )}
             <button
               type="button"
-              className={Styles.save}
-              onClick={handleSave}
-              disabled={saving || isRecording || (!content.trim() && !title.trim())}
+              className={FavStyles.favouriteBtn}
+              onClick={() => setSaveFavourite((v) => !v)}
+              title={saveFavourite ? 'Remove from favourites on save' : 'Add to favourites on save'}
+              aria-label={saveFavourite ? 'Remove from favourites on save' : 'Add to favourites on save'}
             >
-              {saving ? 'Saving…' : <>That's my note <ArrowRight size={15} /></>}
+              {saveFavourite ? <Star size={16} fill="currentColor" /> : <Star size={16} />}
             </button>
-          </span>
+            <span
+              className={Styles.saveWrap}
+              title={isRecording ? 'Finish recording before save' : undefined}
+            >
+              <button
+                type="button"
+                className={Styles.save}
+                onClick={handleSave}
+                disabled={saving || isRecording || (!content.trim() && !title.trim())}
+              >
+                {saving ? 'Saving…' : <>That's my note <ArrowRight size={15} /></>}
+              </button>
+            </span>
+          </div>
         </div>
       </div>
     </div>

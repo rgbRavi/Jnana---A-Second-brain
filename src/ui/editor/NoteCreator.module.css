@@ -100,9 +100,8 @@
 .header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0.6rem var(--space-lg);
-  border-bottom: 1px solid var(--border);
+  justify-content: flex-end;
+  padding: 0.25rem var(--space-lg) 0;
   flex-shrink: 0;
 }
 
@@ -146,8 +145,8 @@
   background: transparent;
   border: none;
   border-bottom: 1px solid var(--border);
-  padding: var(--space-lg) var(--space-xl);
-  font-size: 1.8rem;
+  padding: var(--space-md) var(--space-xl);
+  font-size: 1.25rem;
   font-weight: 700;
   font-family: var(--font-body);
   color: var(--text-1);
@@ -257,6 +256,7 @@
   min-height: 0;
   overflow-y: auto;
   padding: var(--space-xl);
+  font-family: var(--font-body);
   line-height: 1.8;
   font-size: 1.05rem;
 }
@@ -292,9 +292,37 @@
   margin-left: 0.5rem;
 }
 
+/* Star, discard and save sit together at the footer's right edge. */
+.footerEnd {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-left: auto;
+}
+
+.discard {
+  background: none;
+  border: none;
+  padding: 0.4rem 0.6rem;
+  color: var(--text-3);
+  font-size: 0.85rem;
+  font-family: var(--font-body);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.discard:hover:not(:disabled) {
+  color: var(--danger);
+  background: var(--surface-hover);
+}
+
+.discard:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
 .saveWrap {
   display: inline-flex;
-  margin-left: auto;
 }
 
 .save {
