@@ -8,7 +8,8 @@ import { Sidebar } from './Sidebar'
 import { setSidebarPrefs } from '../hooks/useSidebarPrefs'
 import { openWorkspace, closeWorkspace } from '../hooks/useActiveWorkspace'
 
-vi.mock('../context/TranscriptionContext', () => ({ useTranscription: () => ({ jobs: [] }) }))
+const txMock = vi.hoisted(() => ({ jobs: [] as { id: string; status: string; noteTitle: string; filename: string; error?: string }[] }))
+vi.mock('../context/TranscriptionContext', () => ({ useTranscription: () => ({ jobs: txMock.jobs }) }))
 type WsRow = { id: string; name: string; archivedAt?: number | null }
 // `all` = every vault; `scoped` = what useWorkspaces().workspaces returns (active vault, not archived).
 const wsMock = vi.hoisted(() => ({ all: [] as WsRow[], scoped: [] as WsRow[] }))
@@ -74,5 +75,20 @@ describe('Sidebar open workspaces', () => {
     })
     wsMock.all = []
     wsMock.scoped = []
+  })
+})
+
+describe('Sidebar transcription toggle', () => {
+  it('collapsed with only a failed job still has a glyph and an accessible name', () => {
+    txMock.jobs = [{ id: 'j', status: 'error', noteTitle: 'N', filename: 'a.mp3', error: 'boom' }]
+    act(() => setSidebarPrefs({ collapsed: true, autoHide: false }))
+    render(<MemoryRouter><Sidebar /></MemoryRouter>)
+    const btn = screen.getByRole('button', { name: '1 failed' })
+    expect(btn.querySelector('svg')).toBeTruthy()
+    expect(btn.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(btn)
+    expect(screen.getByText('boom')).toBeTruthy()
+    txMock.jobs = []
+    act(() => setSidebarPrefs({ collapsed: false, autoHide: false }))
   })
 })

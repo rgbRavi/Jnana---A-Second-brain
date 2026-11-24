@@ -21,9 +21,9 @@ const Loc = () => <div data-testid="loc">{useLocation().pathname}</div>
 beforeEach(() => act(() => setWorkspaceScope(null)))
 
 describe('WorkspaceSwitcher', () => {
-  it('shows All notes when unscoped', () => {
+  it('shows Showing: All notes when unscoped', () => {
     render(<MemoryRouter><WorkspaceSwitcher collapsed={false} /></MemoryRouter>)
-    expect(screen.getByRole('button', { name: /All notes/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Showing: All notes' })).toBeTruthy()
   })
 
   it('choosing a workspace sets the scope without navigating', () => {
@@ -44,7 +44,8 @@ describe('WorkspaceSwitcher', () => {
   it('collapsed trigger is labelled', () => {
     act(() => setWorkspaceScope('ws1'))
     render(<MemoryRouter><WorkspaceSwitcher collapsed /></MemoryRouter>)
-    expect(screen.getByLabelText('Workspace: Physics 201')).toBeTruthy()
+    expect(screen.getByLabelText('Focus: Physics 201')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Focus: Physics 201' }).getAttribute('title')).toBe('Focus: Physics 201')
   })
 
   it('switcher options are radios with one checked', () => {
@@ -57,7 +58,7 @@ describe('WorkspaceSwitcher', () => {
 
   it('trigger reports expanded state', () => {
     render(<MemoryRouter><WorkspaceSwitcher collapsed={false} /></MemoryRouter>)
-    const btn = screen.getByRole('button', { name: /Workspace:/ })
+    const btn = screen.getByRole('button', { name: /Showing:/ })
     expect(btn.getAttribute('aria-expanded')).toBe('false')
     fireEvent.click(btn)
     expect(btn.getAttribute('aria-expanded')).toBe('true')
