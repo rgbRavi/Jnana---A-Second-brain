@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { OnboardingOverlay } from './OnboardingOverlay'
+import { openComposer } from '../editor/NoteCreator'
+
+vi.mock('../editor/NoteCreator', () => ({ openComposer: vi.fn() }))
 import {
   getOnboardingState,
   openOnboarding,
@@ -63,7 +67,7 @@ describe('OnboardingOverlay', () => {
   it('skip marks the state skipped and closes', () => {
     render(<OnboardingOverlay />)
     act(() => openOnboarding())
-    fireEvent.click(screen.getByRole('button', { name: /skip onboarding/i }))
+    fireEvent.click(screen.getByRole('button', { name: /skip tour/i }))
     expect(getOnboardingState().status).toBe('skipped')
     expect(screen.queryByText('Welcome to Jnana')).not.toBeInTheDocument()
   })
@@ -115,5 +119,34 @@ describe('OnboardingOverlay', () => {
     expect(screen.getByText('Welcome to Jnana')).toBeInTheDocument()
     fireEvent.keyDown(window, { key: 'ArrowRight', altKey: true })
     expect(screen.getByText('Welcome to Jnana')).toBeInTheDocument()
+  })
+
+  it('shows a position counter that follows the deck', () => {
+    render(<OnboardingOverlay />)
+    act(() => openOnboarding())
+    expect(screen.getByText('1 of 6')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /next/i }))
+    expect(screen.getByText('2 of 6')).toBeInTheDocument()
+  })
+
+  describe('finish card', () => {
+    function toFinish() {
+      render(
+        <MemoryRouter>
+          <OnboardingOverlay />
+        </MemoryRouter>,
+      )
+      act(() => setOnboarding({ role: 'student', comfort: 'new' }))
+      act(() => openOnboarding())
+      for (let i = 0; i < 5; i++) fireEvent.click(screen.getByRole('button', { name: /^next$/i }))
+    }
+
+    it('has no Skip, and Write my first note completes and opens the composer', () => {
+      toFinish()
+      expect(screen.queryByRole('button', { name: /skip/i })).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: /write my first note/i }))
+      expect(getOnboardingState().status).toBe('done')
+      expect(openComposer).toHaveBeenCalled()
+    })
   })
 })

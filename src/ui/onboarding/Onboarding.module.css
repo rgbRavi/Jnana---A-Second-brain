@@ -15,16 +15,34 @@
   flex-direction: column;
   gap: var(--space-md);
   width: min(680px, 100%);
-  /* Fixed box, not content-sized: cards differ in height, and a card that grows
-     moves the footer — so Next/Back would sit somewhere new on every step and
-     the pointer would have to chase them. Shrinks to the viewport on short
-     windows, where `.content` takes over the scrolling. */
-  height: min(560px, 100%);
+  /* Sized to content, with a floor so the footer doesn't jump wildly between
+     cards and a cap at the viewport, where `.content` takes over scrolling. */
+  min-height: min(420px, 100%);
+  max-height: 100%;
   padding: var(--space-xl);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--shadow-xl);
+}
+
+.progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.counter {
+  font-size: 0.8rem;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.extras {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
 }
 
 .dots {
@@ -33,10 +51,10 @@
 }
 
 .dot {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
   border-radius: 999px;
-  background: var(--border-strong);
+  background: var(--text-3);
   /* Compositor-only properties: the active dot grows via transform, not width,
      so advancing a card never reflows the dot row. */
   transition: background var(--dur-fast) ease, transform var(--dur-fast) ease;
@@ -47,11 +65,11 @@
   transform: scale(1.5);
 }
 
-/* The only part that flexes. `min-height: 0` lets a flex child actually shrink
+/* The part that flexes/scrolls. `min-height: 0` lets a flex child actually shrink
    below its content size, which is what makes the overflow scroll instead of
    pushing the footer out of the card. */
 .content {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   display: flex;
@@ -59,12 +77,9 @@
   gap: var(--space-md);
 }
 
-/* Schematic figure, parked at the foot of the content region so it occupies
-   whatever slack a short card leaves rather than the card resizing. Capped so a
-   tall card still gets a figure without pushing its prose into a scroll. */
+/* Schematic figure, sitting right after the text. */
 .art {
-  margin-top: auto;
-  padding-top: var(--space-md);
+  padding-top: var(--space-sm);
   display: flex;
   justify-content: center;
 }
