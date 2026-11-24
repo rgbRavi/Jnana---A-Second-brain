@@ -76,13 +76,12 @@ import {
 } from '../../core/ai/focusedScope'
 import { getConversation, renameConversation, deleteConversation, saveConversation } from '../../core/chat'
 import { buildPresetSystem, buildProjectGrounding, listProjectKnowledge } from '../../core/aiWorkspace'
-import { listRules, listProjectRules, resolveEffectiveRules, buildRulesSystem } from '../../core/aiRules'
+import { buildStandingBlock } from '../../core/aiRules'
 import { describeAiLayers } from '../../core/ai/aiLayers'
 import { goToAiMode } from '../../hooks/aiNav'
-import { estimateTokens } from '../../core/ai/ruleEngine'
-import { selectRulesForSend } from '../../core/ai/ruleSelect'
+import { estimateTokens, refreshState, type InjectionMark } from '../../core/ai/ruleEngine'
 import { decideRefresh } from '../../core/ai/ruleDecide'
-import { recordRuleEvent } from '../../core/ai/ruleMetrics'
+import { recordRuleEvent, type RefreshTrigger } from '../../core/ai/ruleMetrics'
 import { getAdvancedAiSettings } from '../../hooks/useAdvancedAiSettings'
 import { useQuizSettings } from '../../hooks/useQuizSettings'
 import { useViewState, getViewState, setViewState } from '../../hooks/useViewState'
@@ -225,8 +224,8 @@ export function FreeChat({
   const [styleId, setStyleId] = useViewState('ai.free.styleId', '')
   const [skillIds, setSkillIds] = useViewState<string[]>('ai.free.skillIds', [])
 
-  // Adaptive Rules — session-scoped selection, round-tripped through the conversation.
-  const [ruleIds, setRuleIds] = useViewState<string[]>('ai.free.ruleIds', [])
+  // Legacy Rules ticks — no UI or send use any more; kept only so stored conversations round-trip through the conversation.
+  const [, setRuleIds] = useViewState<string[]>('ai.free.ruleIds', [])
   // Per-conversation system prompt, edited under Capabilities → Conversation instructions.
   const [convPrompt, setConvPrompt] = useViewState<string>('ai.free.systemPrompt', '')
   // Everything note-facing here (attach picker, grounding, agent, re-index) is
@@ -280,20 +279,7 @@ export function FreeChat({
   // Breadcrumb state
   const [, setForceOpenProject] = useViewState('ai.projects.openId', '')
 
-  // "What the AI sees": the instruction layers behind the next send. Rule names need the
-  // vault's rule list + the project's rules; reloaded whenever the panel opens so edits
-  // made elsewhere show up. Preview only — the send path resolves rules itself.
-  const [ruleCatalog, setRuleCatalog] = useState<{ all: AiRule[]; project: string[] }>({ all: [], project: [] })
-  const loadRuleCatalog = useCallback(async () => {
-    try {
-      const all = await listRules(vaultId)
-      const project = projectId ? await listProjectRules(projectId) : []
-      setRuleCatalog({ all, project })
-    } catch (e) {
-      log.debug('Rule preview unavailable', e)
-    }
-  }, [vaultId, projectId])
-  useEffect(() => { void loadRuleCatalog() }, [loadRuleCatalog])
+  // "What the AI sees": the instruction layers behind the next send (preview only).
   const layerProject = projects.find((p) => p.id === projectId)
   const aiLayers = describeAiLayers({
     mode: focus.action ? 'focused' : agent ? 'agent' : 'chat',
@@ -301,7 +287,6 @@ export function FreeChat({
     conversationInstructions: convPrompt,
     projectName: layerProject?.name,
     projectHasInstructions: !!layerProject?.instructions?.trim(),
-    ruleNames: resolveEffectiveRules(ruleIds, ruleCatalog.project, ruleCatalog.all).map((r) => r.name),
     skillNames: skillPresets.filter((s) => skillIds.includes(s.id)).map((s) => s.name),
     styleName: stylePresets.find((s) => s.id === styleId)?.name,
   })
@@ -675,15 +660,11 @@ export function FreeChat({
       return
     }
 
-    // Adaptive Rules: resolve once per send (session ∪ project rules, deduped),
-    // filtered/selected per the Advanced settings. A rule-load failure must never
-    // break chat — it degrades to no rules, not an error. Hoisted above the
-    // agent/chat branch split (but after buildUserTurn's early-return) so both
-    // reuse the same selection + refresh decision instead of recomputing it
-    // twice, and a bad attachment/parse never burns an embedding/judge call or
-    // corrupts the drift anchor for a turn that was never sent.
+    // Instruction reminders: the engine re-sends the user's own instruction layers (system prompt,
+    // chat instructions, project instructions) near the tail on a cadence, so long chats don't
+    // forget them. Resolved once per send, shared by the agent and chat branches. An engine
+    // failure must never block a send — it degrades to "no reminder".
     const cfg = getAdvancedAiSettings()
-    const sessionRuleIds = getViewState<string[]>('ai.free.ruleIds') ?? []
     // The user's own system prompt (chat/global + this conversation's) — Agent/Hybrid and plain chat only.
     const userSystem = composeUserSystemPrompt({
       chat: config.chatSystemPrompt,
@@ -692,28 +673,34 @@ export function FreeChat({
     })
     const activeProjectId = getViewState<string>('ai.free.projectId') || ''
     const query = text
-    let effectiveRules: AiRule[] = []
-    try {
-      const allRules = await listRules(vaultId)
-      const projRuleIds = activeProjectId ? await listProjectRules(activeProjectId) : []
-      effectiveRules = await selectRulesForSend(resolveEffectiveRules(sessionRuleIds, projRuleIds, allRules), cfg, query, config)
-    } catch {
-      effectiveRules = []
-    }
-    const rulesBlock = buildRulesSystem(effectiveRules)
+    const projectInstructions = agent ? '' : (projects.find((p) => p.id === activeProjectId)?.instructions ?? '')
+    const rulesBlock = buildStandingBlock({ userSystem, projectInstructions })
+    const effectiveRules: AiRule[] = rulesBlock
+      ? [{ id: 'standing', vaultId, name: 'Instructions', text: rulesBlock, critical: false, createdAt: 0 }]
+      : []
 
-    // Refresh decision (drift/violation are async; cheap strategies are instant).
-    // ponytail: lastInjectedTurn is always 0 (Phase-1/2) — every eligible turn is
-    // judged against everyNTurns from turn 0 for a steady cadence; true
-    // per-conversation last-injected tracking is a later refinement.
+    // Refresh decision (drift/violation are async; cheap strategies are instant). The turn/token
+    // counters restart from the last injection of THIS conversation (B1).
     const turnIndex = prior.filter((m) => m.role === 'user').length + 1
-    const approxTokens = estimateTokens(prior.map((m) => m.content).join('\n'))
+    const totalTokens = estimateTokens(prior.map((m) => m.content).join('\n'))
     const anchorText = getViewState<string>('ai.free.ruleAnchor') ?? ''
     const recentTurns = prior.slice(-4).map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
-    const { refresh: refreshFired, trigger } = rulesBlock
-      ? await decideRefresh({ turnIndex, approxTokens, lastInjectedTurn: 0 }, cfg, config, { latestUserText: query, anchorText, rules: effectiveRules, recentTurns })
-      : { refresh: false, trigger: 'none' as const }
-    if (refreshFired) setViewState('ai.free.ruleAnchor', query)
+    let refreshFired = false
+    let trigger: RefreshTrigger = 'none'
+    if (rulesBlock) {
+      try {
+        const mark = getViewState<InjectionMark | undefined>('ai.free.ruleInjected')
+        const decided = await decideRefresh(refreshState(mark, convId, turnIndex, totalTokens), cfg, config, { latestUserText: query, anchorText, rules: effectiveRules, recentTurns })
+        refreshFired = decided.refresh
+        trigger = decided.trigger
+      } catch (e) {
+        log.warn('Instruction reminder skipped', e)
+      }
+    }
+    if (refreshFired) {
+      setViewState('ai.free.ruleAnchor', query)
+      setViewState<InjectionMark | undefined>('ai.free.ruleInjected', { convId, turn: turnIndex, tokens: totalTokens })
+    }
 
     const controller = new AbortController()
     beginThread(
@@ -759,7 +746,7 @@ export function FreeChat({
           const result = await runAgent(config, userTurn.content, history, notes, {
             onStep,
             signal: controller.signal,
-            rulesSystem: rulesBlock || undefined,
+            rulesSystem: refreshFired ? rulesBlock : undefined,
             leadingSystem: userSystem,
             extraTools: makeWebTools(state, budget),
             maxSteps: 20,
@@ -780,7 +767,7 @@ export function FreeChat({
           const result = await runAgent(config, userTurn.content, history, notes, {
             onStep,
             signal: controller.signal,
-            rulesSystem: rulesBlock || undefined,
+            rulesSystem: refreshFired ? rulesBlock : undefined,
             leadingSystem: userSystem,
             systemExtra: systemExtra || undefined,
           })
@@ -794,7 +781,7 @@ export function FreeChat({
           const result = await runAgent(config, userTurn.content, history, notes, {
             onStep,
             signal: controller.signal,
-            rulesSystem: rulesBlock || undefined,
+            rulesSystem: refreshFired ? rulesBlock : undefined,
             leadingSystem: userSystem,
           })
           patchLastReply(convId, { content: result.answer, steps: result.steps, proposals: result.proposals, pending: false })
@@ -855,7 +842,6 @@ export function FreeChat({
         'Reason thoroughly and methodically: break the problem into steps, weigh multiple angles, and give a comprehensive, well-structured answer.',
       )
     }
-    if (rulesBlock) systemParts.push(rulesBlock)
     const system: ChatTurn[] = [
       ...(userSystem ? [{ role: 'system' as const, content: userSystem }] : []),
       ...(systemParts.length ? [{ role: 'system' as const, content: systemParts.join('\n\n') }] : []),
@@ -1533,9 +1519,6 @@ export function FreeChat({
             skillIds={skillIds}
             onSkillIds={setSkillIds}
             onPresetsChanged={refreshPresets}
-            vaultId={vaultId}
-            ruleIds={ruleIds}
-            onRuleIds={setRuleIds}
             focus={focus}
             onFocus={updateFocus}
             projectName={activeProject?.name}
@@ -1544,7 +1527,6 @@ export function FreeChat({
             activeChatPresetId={config.activePresets?.chat}
             onPickChatPreset={(id) => void switchPreset('chat', id, config)}
             aiLayers={aiLayers}
-            onAiLayersOpen={() => void loadRuleCatalog()}
             convPrompt={convPrompt}
             onConvPrompt={setConvPrompt}
             onConvPromptCommit={commitConvPrompt}

@@ -24,11 +24,6 @@ const REFRESH_OPTIONS: (SelectOption & { experimental?: boolean })[] = [
   { value: 'counters-violation', label: 'Counters + violation (experimental — falls back to counters)', experimental: true },
 ]
 
-const SELECTION_OPTIONS: (SelectOption & { experimental?: boolean })[] = [
-  { value: 'all-enabled', label: 'All your enabled Rules' },
-  { value: 'rag-topK', label: 'Retrieve most relevant (experimental — falls back to all)', experimental: true },
-]
-
 /** Token presets for how much note text grounded actions may read. */
 const CONTEXT_PRESETS = [4_000, 16_000, 32_000, 64_000, 100_000, 200_000]
 const fmtTokens = (n: number) => (n >= 1000 ? `${Math.round(n / 100) / 10}k` : String(n))
@@ -40,7 +35,7 @@ const CONTEXT_HINTS: Record<number, string> = {
 
 const DRIFT_MODE_OPTIONS: SelectOption[] = [
   { value: 'topic-shift', label: 'Topic shift (recommended)' },
-  { value: 'rule-content', label: 'Rule-vs-content (spec-literal, noisy)' },
+  { value: 'rule-content', label: 'Instructions-vs-content (spec-literal, noisy)' },
 ]
 
 const WEB_CITATION_OPTIONS: SelectOption[] = [
@@ -48,7 +43,7 @@ const WEB_CITATION_OPTIONS: SelectOption[] = [
   { value: 'sources', label: 'Sources only' },
 ]
 
-/** Settings → How the AI answers: chat defaults, web answers, how much of your notes the AI reads, and how Rules are re-injected. */
+/** Settings → How the AI answers: chat defaults, web answers, how much of your notes the AI reads, and how your instructions are re-injected. */
 // Settings owns the one useRag() copy and passes it down (a second copy would
 // double-index every saved note while this tab is open).
 export function AdvancedAiPanel({ config, updateConfig }: { config: AiConfig; updateConfig: (c: AiConfig) => Promise<boolean> }) {
@@ -69,7 +64,6 @@ export function AdvancedAiPanel({ config, updateConfig }: { config: AiConfig; up
   // Unfinished strategies stay hidden unless developer options are on — but an already-selected one stays visible and working.
   const visible = (o: { value: string; experimental?: boolean }, current: string) => dev || !o.experimental || o.value === current
   const refreshOptions = REFRESH_OPTIONS.filter((o) => visible(o, cfg.refreshStrategy))
-  const selectionOptions = SELECTION_OPTIONS.filter((o) => visible(o, cfg.selection))
 
   const commitContext = () => {
     if (contextDraft === null) return
@@ -85,7 +79,7 @@ export function AdvancedAiPanel({ config, updateConfig }: { config: AiConfig; up
   const exportMetrics = async () => {
     try {
       await writeText(JSON.stringify(getRuleEvents(), null, 2))
-      toast.success('Rule metrics copied.')
+      toast.success('Reminder metrics copied.')
     } catch (e) {
       log.error('[ai] copying rule metrics failed', e)
       toast.error("Couldn't copy the metrics. Try again.")
@@ -170,10 +164,10 @@ export function AdvancedAiPanel({ config, updateConfig }: { config: AiConfig; up
       </SettingSection>
 
       <SettingSection
-        title="Rules"
-        intro="Rules are standing instructions you pick in AI chat (Capabilities → Rules). In long chats the AI can lose track of them, so these settings decide when it is reminded."
+        title="Reminders"
+        intro="In long chats the AI can lose track of your instructions (system prompt, chat instructions, project instructions). These settings decide when it is reminded."
       >
-        <SettingField label="Remind the AI of your Rules" htmlFor={id('refresh')} hint="How often your Rules are repeated to the AI during a chat." hintVisible>
+        <SettingField label="Remind the AI of your instructions" htmlFor={id('refresh')} hint="How often your instructions are repeated to the AI during a chat." hintVisible>
           <SettingSelect
             id={id('refresh')}
             value={cfg.refreshStrategy}
@@ -221,7 +215,7 @@ export function AdvancedAiPanel({ config, updateConfig }: { config: AiConfig; up
               label="Drift detection mode"
               htmlFor={id('drift-mode')}
               hintVisible
-              hint="Drift means the conversation has wandered away from what your Rules were written for."
+              hint="Drift means the conversation has wandered away from what your instructions were written for."
             >
               <SettingSelect
                 id={id('drift-mode')}
@@ -235,7 +229,7 @@ export function AdvancedAiPanel({ config, updateConfig }: { config: AiConfig; up
               label="Drift threshold"
               htmlFor={id('drift-threshold')}
               value={cfg.driftThreshold}
-              hint="Higher values refresh the Rules less often; lower values refresh at the first sign of drift."
+              hint="Higher values remind the AI less often; lower values refresh at the first sign of drift."
             >
               <SettingSlider
                 id={id('drift-threshold')}
@@ -277,34 +271,6 @@ export function AdvancedAiPanel({ config, updateConfig }: { config: AiConfig; up
           </>
         )}
 
-        <SettingField label="Which Rules to send" htmlFor={id('selection')} hint="Which of your Rules go with each message." hintVisible>
-          <SettingSelect
-            id={id('selection')}
-            value={cfg.selection}
-            options={selectionOptions}
-            onChange={(v) => setAdvancedAiSettings({ selection: v as typeof cfg.selection })}
-          />
-        </SettingField>
-
-        {cfg.selection === 'rag-topK' && (
-          <SettingField
-            label="How many Rules to send"
-            htmlFor={id('topk')}
-            hintVisible
-            value={cfg.ragTopK}
-            hint="Only this many of the most relevant Rules are sent each time."
-          >
-            <SettingSlider
-              id={id('topk')}
-              min={1}
-              max={20}
-              step={1}
-              value={cfg.ragTopK}
-              ariaLabel="How many Rules to send"
-              onChange={(ragTopK) => setAdvancedAiSettings({ ragTopK })}
-            />
-          </SettingField>
-        )}
       </SettingSection>
 
       {dev && (
@@ -313,7 +279,7 @@ export function AdvancedAiPanel({ config, updateConfig }: { config: AiConfig; up
             checked={cfg.logMetrics}
             onChange={(logMetrics) => setAdvancedAiSettings({ logMetrics })}
             label="Log strategy metrics (local)"
-            hint="record per-turn rule events for A/B testing"
+            hint="record per-turn reminder events for A/B testing"
             ariaLabel="Log strategy metrics"
           />
           <SettingActionRow label="Metrics">

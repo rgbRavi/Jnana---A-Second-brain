@@ -10,7 +10,6 @@ import { useComposerToolbar } from '../../hooks/useComposerToolbar'
 vi.mock('@tauri-apps/api/webview', () => ({
   getCurrentWebview: () => ({ onDragDropEvent: () => Promise.resolve(() => {}) }),
 }))
-vi.mock('./RulesPicker', () => ({ RulesBody: () => null }))
 vi.mock('../../hooks/useWorkspaces', () => ({ useWorkspaces: () => ({ workspaces: [] }) }))
 
 const preset = (id: string, name: string) => ({
@@ -26,11 +25,11 @@ function baseProps(over: Record<string, unknown> = {}) {
     webMode: 'off', onWebModeChange: vi.fn(), canWebSearch: false, vision: false, visionDetected: false,
     onVisionChange: vi.fn(), model: 'gpt-4o-mini-with-a-very-long-name', onPasteFiles: vi.fn(), onDropPaths: vi.fn(),
     stylePresets: [], skillPresets: [], styleId: '', onStyleId: vi.fn(), skillIds: [], onSkillIds: vi.fn(),
-    onPresetsChanged: vi.fn(), vaultId: 'v', ruleIds: [], onRuleIds: vi.fn(),
+    onPresetsChanged: vi.fn(),
     focus: { action: null }, onFocus: vi.fn(),
     chatPresets: [preset('p1', 'Work'), preset('p2', 'Home')], activeChatPresetId: 'p1',
     onPickChatPreset: vi.fn(), convPrompt: '', onConvPrompt: vi.fn(), onConvPromptCommit: vi.fn(), promptBase: 'Work',
-    aiLayers: [{ key: 'rules', label: 'Rules', description: 'Always-follow rules.', active: true, detail: '1 rule: Cite' }],
+    aiLayers: [{ key: 'system', label: 'Your system prompt', description: 'Standing instructions.', active: true, detail: 'Cite sources' }],
     ...over,
   }
 }
@@ -219,7 +218,7 @@ describe('status line: what the AI sees + notes source', () => {
     setup()
     expect(screen.queryByRole('button', { name: /Notes source/ })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'What the AI sees' }))
-    expect(screen.getByRole('dialog', { name: 'What the AI sees' }).textContent).toMatch(/1 rule: Cite/)
+    expect(screen.getByRole('dialog', { name: 'What the AI sees' }).textContent).toMatch(/Cite sources/)
     cleanup()
     setup({ agent: true })
     expect(screen.getByRole('button', { name: /Notes source/ })).toBeTruthy()

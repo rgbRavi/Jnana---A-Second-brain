@@ -82,8 +82,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 
   // How the AI answers
   { label: 'Notes the AI may read', tab: 'advanced-ai', where: 'Reading your notes', anchor: 'reading-your-notes', keywords: 'context tokens analyze ask quiz' },
-  { label: 'Remind the AI of your Rules', tab: 'advanced-ai', where: 'Rules', anchor: 'rules', keywords: 'rules reminders drift long chats' },
-  { label: 'Which Rules to send', tab: 'advanced-ai', where: 'Rules', anchor: 'rules', keywords: 'rules top-k number' },
+  { label: 'Remind the AI of your instructions', tab: 'advanced-ai', where: 'Reminders', anchor: 'reminders', keywords: 'rules instructions reminders drift long chats' },
   { label: 'Strategy metrics', tab: 'advanced-ai', where: 'Developer: strategy metrics', anchor: 'developer-strategy-metrics', keywords: 'metrics a/b log', dev: true },
 
   // Backup & export

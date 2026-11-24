@@ -21,8 +21,6 @@ export type AiLayerInput = {
   /** Active project name; undefined/empty when no project is selected. */
   projectName?: string
   projectHasInstructions?: boolean
-  /** Names of rules that will apply (session ∪ project rules). */
-  ruleNames?: string[]
   skillNames?: string[]
   styleName?: string
 }
@@ -45,7 +43,6 @@ export function describeAiLayers(input: AiLayerInput): AiLayer[] {
   const focused = mode === 'focused'
   const agent = mode === 'agent'
   const conv = (input.conversationInstructions ?? '').trim()
-  const rules = input.ruleNames ?? []
   const skills = input.skillNames ?? []
   const style = (input.styleName ?? '').trim()
   const project = (input.projectName ?? '').trim()
@@ -54,7 +51,6 @@ export function describeAiLayers(input: AiLayerInput): AiLayer[] {
   const sys = !focused && src !== null
   const convOn = !focused && conv.length > 0
   const projOn = mode === 'chat' && !!project && !!input.projectHasInstructions
-  const rulesOn = !focused && rules.length > 0
   const skillsOn = mode === 'chat' && skills.length > 0
   const styleOn = mode === 'chat' && style.length > 0
 
@@ -62,7 +58,7 @@ export function describeAiLayers(input: AiLayerInput): AiLayer[] {
     {
       key: 'system',
       label: 'Your system prompt',
-      description: focused ? NA_FOCUSED : 'Standing instructions you set in AI settings; sent first.',
+      description: focused ? NA_FOCUSED : 'Standing instructions you set in AI settings; sent first and repeated now and then in long chats.',
       active: sys,
       detail: sys ? (src === 'chat' ? 'Chat system prompt' : 'Global system prompt') : undefined,
     },
@@ -93,17 +89,6 @@ export function describeAiLayers(input: AiLayerInput): AiLayer[] {
       description: focused ? NA_FOCUSED : agent ? NA_AGENT : 'Reusable know-how you switched on for this chat.',
       active: skillsOn,
       detail: skillsOn ? names(skills) : undefined,
-    },
-    {
-      key: 'rules',
-      label: 'Rules',
-      description: focused
-        ? NA_FOCUSED
-        : agent
-          ? 'Always-follow rules; repeated right before your message on every step.'
-          : 'Always-follow rules; re-sent right before your message when they are due for a reminder.',
-      active: rulesOn,
-      detail: rulesOn ? `${rules.length} ${rules.length === 1 ? 'rule' : 'rules'}: ${names(rules)}` : undefined,
     },
   ]
 }

@@ -18,10 +18,8 @@ vi.mock('../../core/aiWorkspace', () => ({
   removeProjectKnowledge: vi.fn(),
   newKnowledge: vi.fn(),
 }))
-vi.mock('../../core/aiRules', () => ({ listProjectRules: vi.fn(() => Promise.resolve([])), setProjectRules: vi.fn() }))
 vi.mock('../../core/chat', () => ({ listConversations: vi.fn(() => Promise.resolve([])) }))
 vi.mock('../../core/ai', () => ({ pickAttachments: vi.fn() }))
-vi.mock('../../ui/ai/RulesPicker', () => ({ RulesPicker: () => null }))
 vi.mock('../../context/NotesContext', () => ({ useNotesContext: () => ({ notes: [] }) }))
 vi.mock('../../hooks/useVaults', () => ({ useActiveVaultId: () => 'v' }))
 
