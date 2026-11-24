@@ -8,7 +8,6 @@ const full = {
   conversationInstructions: 'Be brief',
   projectName: 'ENI',
   projectHasInstructions: true,
-  ruleNames: ['A', 'B', 'C', 'D'],
   skillNames: ['Tutor'],
   styleName: 'Concise',
 }
@@ -17,7 +16,7 @@ const by = (l: ReturnType<typeof describeAiLayers>, k: string) => l.find((x) => 
 describe('describeAiLayers', () => {
   it('lists layers in send order', () => {
     expect(describeAiLayers({ mode: 'chat', ...full }).map((l) => l.key)).toEqual([
-      'system', 'conversation', 'project', 'style', 'skills', 'rules',
+      'system', 'conversation', 'project', 'style', 'skills',
     ])
   })
 
@@ -25,14 +24,12 @@ describe('describeAiLayers', () => {
     const l = describeAiLayers({ mode: 'chat', ...full })
     expect(l.every((x) => x.active)).toBe(true)
     expect(by(l, 'project').label).toBe('Project instructions (ENI)')
-    expect(by(l, 'rules').detail).toBe('4 rules: A, B, C, +1 more')
     expect(by(l, 'style').detail).toBe('Concise')
   })
 
   it('agent: project, style and skills are not used', () => {
     const l = describeAiLayers({ mode: 'agent', ...full })
     expect(by(l, 'system').active).toBe(true)
-    expect(by(l, 'rules').active).toBe(true)
     for (const k of ['project', 'style', 'skills']) {
       expect(by(l, k).active).toBe(false)
       expect(by(l, k).description).toMatch(/Not used in Agent mode/)
@@ -41,13 +38,13 @@ describe('describeAiLayers', () => {
 
   it('focused: nothing is used', () => {
     const l = describeAiLayers({ mode: 'focused', ...full })
-    expect(l).toHaveLength(6)
+    expect(l).toHaveLength(5)
     expect(l.every((x) => !x.active && /Not used/.test(x.description))).toBe(true)
   })
 
   it('keeps inactive layers when nothing is set', () => {
     const l = describeAiLayers({ mode: 'chat' })
-    expect(l).toHaveLength(6)
+    expect(l).toHaveLength(5)
     expect(l.every((x) => !x.active)).toBe(true)
   })
 

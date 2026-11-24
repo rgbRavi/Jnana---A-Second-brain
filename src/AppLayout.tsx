@@ -7,6 +7,7 @@ import { eventBus } from "./lib/eventBus";
 import { log, logEvent } from "./lib/logger";
 import { purgeExpiredTrash } from "./core/notes";
 import { installCloseGuard } from "./core/closeGuard";
+import { foldLegacyRulesOnce } from "./core/aiRules";
 import { openNoteInWorking, useNotesSubView, getNotesSubView, setNotesSubView } from "./views/notes/working/useWorkingLayout";
 import type { Note } from "./types";
 import { toast } from "./lib/toast";
@@ -84,6 +85,8 @@ function AppInner() {
     useEffect(() => {
         setVaultScope(new Set(notes.filter((n) => (n.vaultId ?? DEFAULT_VAULT_ID) === activeVaultId).map((n) => n.id)))
     }, [notes, activeVaultId])
+    // One-time: move legacy AI Rules into the instruction layers (idempotent).
+    useEffect(() => { void foldLegacyRulesOnce() }, [])
     // Restore the last route once on launch (before the save effect below can
     // overwrite the stored value with the initial "/").
     const restoredRef = useRef(false)

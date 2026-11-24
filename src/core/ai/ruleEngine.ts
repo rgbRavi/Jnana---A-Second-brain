@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-// Pure strategy layer for adaptive rule injection. `shouldRefresh` decides WHEN
-// to re-inject rules near the conversation tail; `selectRules` decides WHICH.
+// Pure strategy layer for re-injecting the standing instructions. `shouldRefresh`
+// decides WHEN to re-inject them near the conversation tail; `selectRules` decides WHICH rules.
 // Phase-2 strategies (drift/violation/rag) are declared but fall back to the
 // Phase-1 behaviour until built — each is one added branch here, no rework.
 import type { AiRule } from '../../types'
@@ -48,8 +48,27 @@ export interface RefreshState {
   turnIndex: number
   /** Cheap token estimate of the history being sent. */
   approxTokens: number
-  /** turnIndex at which rules were last tail-injected (0 = never). */
+  /** turnIndex at which the standing block was last re-injected (0 = never). */
   lastInjectedTurn: number
+}
+
+/** Where the standing block was last re-injected in one conversation. */
+export interface InjectionMark {
+  convId: string
+  turn: number
+  /** approxTokens of the history at that moment; later turns count from here. */
+  tokens: number
+}
+
+/** Build a RefreshState from the per-conversation mark (a different convId = never injected). */
+export function refreshState(
+  mark: InjectionMark | undefined,
+  convId: string,
+  turnIndex: number,
+  totalTokens: number,
+): RefreshState {
+  const m = mark?.convId === convId && mark.turn <= turnIndex ? mark : undefined
+  return { turnIndex, approxTokens: Math.max(0, totalTokens - (m?.tokens ?? 0)), lastInjectedTurn: m?.turn ?? 0 }
 }
 
 /** No tokenizer dependency — ~4 chars/token is close enough for thresholds. */
@@ -78,7 +97,7 @@ export function selectRules(effective: AiRule[], cfg: AdvancedAiSettings): AiRul
   // rag-topK selection is Phase 2; until then it degrades to all-enabled.
   // Critical rules are always retained (the invariant Phase 2 must preserve).
   if (cfg.selection === 'rag-topK') {
-    return effective // ponytail: phase-2 seam — replace with critical ∪ topK(cosine)
+    return effective
   }
   return effective
 }

@@ -22,10 +22,8 @@ import {
   removeProjectKnowledge,
   newKnowledge,
 } from '../../core/aiWorkspace'
-import { listProjectRules, setProjectRules } from '../../core/aiRules'
 import { pickAttachments as pickFiles } from '../../core/ai'
 import styles from './ProjectsView.module.css'
-import { RulesPicker } from '../../ui/ai/RulesPicker'
 import { DEFAULT_VAULT_ID, type AiProject, type Note, type ProjectKnowledge, type ConversationMeta } from '../../types'
 
 const field: React.CSSProperties = {
@@ -73,7 +71,6 @@ export function ProjectsView() {
   const [knowledge, setKnowledge] = useState<ProjectKnowledge[]>([])
   const [chats, setChats] = useState<ConversationMeta[]>([])
   const [noteQuery, setNoteQuery] = useState('')
-  const [projectRuleIds, setProjectRuleIds] = useState<string[]>([])
   const backLabel = useAiBackLabel()
   const [, setActiveProjectId] = useViewState('ai.free.projectId', '')
   const [forceOpenProject, setForceOpenProject] = useViewState('ai.projects.openId', '')
@@ -119,11 +116,6 @@ export function ProjectsView() {
       setChats([])
     }
   }
-
-  useEffect(() => {
-    if (!editing) return
-    listProjectRules(editing.id).then(setProjectRuleIds).catch(() => setProjectRuleIds([]))
-  }, [editing?.id])
 
   /** Returns false (after a toast) if the save didn't persist. */
   const persistProject = async (p: AiProject): Promise<boolean> => {
@@ -317,18 +309,6 @@ export function ProjectsView() {
               onChange={(e) => setEditing({ ...editing, instructions: e.target.value })}
               // Still saves on leaving the field, so navigating away never drops an edit.
               onBlur={() => { if (instructionsDirty) void persistProject(editing) }}
-            />
-          </div>
-
-          <div>
-            <h3 style={fieldLabel}>Rules (inherited by every chat in this project)</h3>
-            <RulesPicker
-              vaultId={editing.vaultId}
-              selectedIds={projectRuleIds}
-              onSelectedIds={(ids) => {
-                setProjectRuleIds(ids)
-                void setProjectRules(editing.id, ids)
-              }}
             />
           </div>
 
