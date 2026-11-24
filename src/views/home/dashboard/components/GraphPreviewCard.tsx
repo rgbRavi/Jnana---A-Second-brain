@@ -12,12 +12,12 @@ import { resolveColor } from '../../../../lib/themeColor'
 const RESIZE_SETTLE_MS = 120
 const GRAPH_PADDING = 24
 /** Only used before the first token read lands (and if `--text-3` ever fails to parse). */
-const FALLBACK_LINK_COLOR = 'rgba(150, 150, 175, 0.16)'
+const FALLBACK_LINK_COLOR = 'rgba(150, 150, 175, 0.4)'
 
-/** Faint link strokes, derived from `--text-3` so they follow the theme. */
+/** Clearly visible link strokes, derived from `--text-2` at alpha 0.4 so they follow the theme. */
 function readLinkColor(): string {
-  const t = getComputedStyle(document.documentElement).getPropertyValue('--text-3').trim()
-  return (t && resolveColor(t, 0.16)) || FALLBACK_LINK_COLOR
+  const t = getComputedStyle(document.documentElement).getPropertyValue('--text-2').trim()
+  return (t && resolveColor(t, 0.4)) || FALLBACK_LINK_COLOR
 }
 
 interface Props {
@@ -114,7 +114,7 @@ export function GraphPreviewCard({ nodes, links, stats, onOpen }: Props) {
             width={size.w}
             height={size.h}
             backgroundColor="rgba(0,0,0,0)"
-            nodeRelSize={2.4}
+            nodeRelSize={3.2}
             nodeVal={(n: any) => n.val}
             nodeColor={(n: any) => n.color}
             linkColor={() => linkColor}
