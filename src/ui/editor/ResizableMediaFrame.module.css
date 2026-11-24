@@ -4,6 +4,12 @@
   max-width: 100%;
 }
 
+/* A stored pixel width must never outgrow a narrow pane; height follows. */
+.frame > :not(.toolbar):not(.resizeHandle) {
+  max-width: 100%;
+  height: auto;
+}
+
 .toolbar {
   position: absolute;
   top: -28px;

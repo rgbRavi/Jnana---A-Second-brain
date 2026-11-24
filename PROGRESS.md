@@ -557,6 +557,8 @@ Notes:
       empty ones. *Not yet:* edge-drop-to-split.
 - [x] **Last-route restore** — `AppLayout` persists the route (`jnana.lastRoute.v1`) and restores it
       on launch, so quitting in Working Notes reopens there.
+- [ ] **Deferred:** Same note in two panes (view two parts of a long note): needs a shared draft/save
+      across panes. One-open-per-note (`openNote`) stays.
 
 ### NoteModal (read-focused peek)
 - [x] **Peek view** — used from Home / Search / AI / Canvas / workspaces; read-only render + tag

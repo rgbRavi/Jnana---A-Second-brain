@@ -110,3 +110,64 @@
   cursor: grabbing !important;
   user-select: none !important;
 }
+
+/* Live-preview stand-ins for `---` and bullet list markers. */
+.cmRule {
+  display: inline-block;
+  width: 100%;
+  vertical-align: middle;
+  border-top: 1px solid var(--border-strong);
+}
+.cmBullet {
+  display: inline-block;
+  width: 1ch;
+  text-align: center;
+  color: var(--text-2);
+}
+
+/* Find / replace panel (@codemirror/search). */
+.host :global(.cm-panels) {
+  background: var(--surface);
+  color: var(--text-1);
+  border-color: var(--border);
+}
+.host :global(.cm-panels-bottom) { border-top: 1px solid var(--border); }
+.host :global(.cm-panels-top) { border-bottom: 1px solid var(--border); }
+.host :global(.cm-search) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs, 4px);
+  padding: var(--space-xs, 6px) var(--space-sm, 8px);
+  font-size: 12px;
+}
+.host :global(.cm-search br) { display: none; }
+.host :global(.cm-search input.cm-textfield) {
+  background: var(--bg);
+  color: var(--text-1);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  padding: 3px 8px;
+  margin: 0;
+}
+.host :global(.cm-search input.cm-textfield:hover) { border-color: var(--border-control-hover); }
+.host :global(.cm-search input.cm-textfield:focus-visible) { outline: 2px solid var(--accent); outline-offset: 0; }
+.host :global(.cm-search button.cm-button) {
+  background: var(--surface-2);
+  background-image: none;
+  color: var(--text-1);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  padding: 3px 8px;
+  cursor: pointer;
+}
+.host :global(.cm-search button.cm-button:hover) { background: var(--surface-hover); border-color: var(--border-control-hover); }
+.host :global(.cm-search label) { color: var(--text-2); display: inline-flex; align-items: center; gap: 4px; }
+.host :global(.cm-search [name='close']) { color: var(--text-2); background: transparent; }
+.host :global(.cm-searchMatch) {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.host :global(.cm-searchMatch.cm-searchMatch-selected) {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}

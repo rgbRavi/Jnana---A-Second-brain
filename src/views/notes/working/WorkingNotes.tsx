@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useNotesContext } from '../../../context/NotesContext'
 import { useActiveVaultId } from '../../../hooks/useVaults'
@@ -16,7 +16,10 @@ import {
   getWorkingLayout,
   openNoteInWorking,
   setNotesSubView,
+  setWorkingActiveGroup,
+  setWorkingActiveTab,
 } from './useWorkingLayout'
+import { popClosedTab } from './closedTabs'
 import { formatChord } from '../../../lib/pluginHotkeys'
 import { useTabDrag } from './tabDrag'
 import { EditorGroup } from './EditorGroup'
@@ -92,20 +95,47 @@ export function WorkingNotes({ onBack, backLabel }: { onBack?: () => void; backL
     )
   }, [loading, notes, activeVaultId])
 
-  // Keyboard: Ctrl/⌘-W closes the active tab; Ctrl/⌘-\ splits the active group.
+  // Keyboard (window-level, read through getWorkingLayout so it never goes stale):
+  //   Ctrl/⌘-W close tab · Ctrl/⌘-\ split right · Ctrl/⌘-Shift-\ split down
+  //   Ctrl/⌘-Tab / Ctrl/⌘-PgDn next tab · Ctrl/⌘-Shift-Tab / Ctrl/⌘-PgUp previous
+  //   Ctrl/⌘-Shift-T reopen closed tab · Alt-1…9 focus pane N
+  const notesRef = useRef(notes)
+  notesRef.current = notes
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
+        const pane = allGroups(getWorkingLayout().root)[Number(e.code.slice(5)) - 1]
+        if (!pane) return
+        e.preventDefault()
+        setWorkingActiveGroup(pane.id)
+        document.querySelector<HTMLElement>(`[data-tab="${CSS.escape(pane.activeTab ?? '')}"]`)?.focus()
+        return
+      }
       if (!(e.ctrlKey || e.metaKey)) return
+      if (e.shiftKey && (e.key === 'T' || e.key === 't')) {
+        e.preventDefault()
+        const entry = popClosedTab((id) => notesRef.current.some((n) => n.id === id))
+        if (entry) openNoteInWorking(entry.noteId, entry.vaultId)
+        return
+      }
       const l = getWorkingLayout()
       if (!l.activeGroup) return
       const g = findGroup(l.root, l.activeGroup)
       if (!g) return
-      if (e.key === 'w' || e.key === 'W') {
+      if (e.key === 'Tab' || e.key === 'PageDown' || e.key === 'PageUp') {
+        e.preventDefault()
+        const n = g.tabs.length
+        if (n < 2) return
+        const i = Math.max(0, g.tabs.indexOf(g.activeTab ?? ''))
+        const step = e.key === 'PageUp' || (e.key === 'Tab' && e.shiftKey) ? -1 : 1
+        setWorkingActiveTab(g.id, g.tabs[(i + step + n) % n])
+      } else if (e.key === 'w' || e.key === 'W') {
         if (g.activeTab) {
           e.preventDefault()
           closeWorkingTab(g.activeTab, g.id)
         }
-      } else if (e.key === '\\') {
+      } else if (e.key === '\\' || e.key === '|') {
+        // Shift turns '\' into '|' on US layouts, so accept both.
         e.preventDefault()
         splitWorkingGroup(g.id, e.shiftKey ? 'col' : 'row')
       }

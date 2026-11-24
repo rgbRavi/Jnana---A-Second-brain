@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useState, useRef, useEffect, useCallback } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react'
 import type { Note } from '../../../types'
 import { useNotesContext } from '../../../context/NotesContext'
 import { useComposer } from '../../../hooks/useComposer'
@@ -13,7 +13,7 @@ import { exportNotes, toastExported } from '../../../core/export'
 import { toast } from '../../../lib/toast'
 import { NoteView, NoteTypeEditor } from '../../../ui/editor/NoteRenderer'
 import { getNoteType } from '../../../lib/noteTypes'
-import { LiveEditor, type LiveEditorHandle } from '../../../ui/editor/LiveEditor'
+import { LiveEditor, type LiveEditorHandle, type EditorViewState } from '../../../ui/editor/LiveEditor'
 import { useFavourites } from '../../../hooks/useFavourites'
 import { MoreVertical, SlidersHorizontal, Circle, BookOpen, PenLine } from 'lucide-react'
 import { ContextMenu, type MenuItem } from '../../../ui/ContextMenu'
@@ -21,11 +21,14 @@ import { log } from '../../../lib/logger'
 import { eventBus } from '../../../lib/eventBus'
 import { openRailPanel, isRailHidden, getOpenRailPanel, useOpenRailPanel, useRailVisible } from '../../../ui/rail/RightRail'
 import { setActiveNote, clearActiveNote, mayPublishActiveNote, useOwnsActiveNote } from '../../../lib/activeNote'
+import { setDraftTitle, clearDraftTitle } from '../../../lib/draftTitles'
 import { useLinkRename } from '../../../hooks/useLinkRename'
 import { usePluginActions } from '../../../hooks/usePluginActions'
 import { runPluginAction, type StoredAction } from '../../../lib/pluginActions'
 import Styles from './EditorPane.module.css'
 import { registerCloseFlush } from '../../../core/closeGuard'
+import { useFullWidth } from '../../../lib/editorWidth'
+import { countWords } from './wordCount'
 
 const AUTOSAVE_MS = 800
 /** A change unsaved this long means a save is overdue — only then do we warn. */
@@ -35,8 +38,40 @@ const TOOLS_AUTO_KEY = 'jnana.noteTools.autoOpened.v1'
 const RETRY_MS = [5000, 15000, 60000]
 
 type Mode = 'edit' | 'read'
-/** Read/Edit per note, so a tab switch (which unmounts the pane) doesn't reset it. */
-const modeByNote = new Map<string, Mode>()
+/** Read/Edit per note, so a tab switch (which unmounts the pane) doesn't reset it.
+ *  Persisted (oldest entries pruned past the cap) so it survives a restart. */
+const MODES_KEY = 'jnana.working.modes.v1'
+const MODES_CAP = 200
+const modeByNote = new Map<string, Mode>(loadModes())
+
+function loadModes(): [string, Mode][] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(MODES_KEY) ?? '[]') as unknown
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (e): e is [string, Mode] => Array.isArray(e) && typeof e[0] === 'string' && (e[1] === 'edit' || e[1] === 'read'),
+    )
+  } catch {
+    return []
+  }
+}
+
+function rememberMode(id: string, m: Mode) {
+  modeByNote.delete(id)
+  modeByNote.set(id, m)
+  for (const k of modeByNote.keys()) {
+    if (modeByNote.size <= MODES_CAP) break
+    modeByNote.delete(k)
+  }
+  try {
+    localStorage.setItem(MODES_KEY, JSON.stringify([...modeByNote]))
+  } catch {
+    /* storage unavailable: keep the in-memory value */
+  }
+}
+
+/** Caret + scroll per note, so a tab switch (which unmounts the CM6 view) keeps your place. */
+const viewStateByNote = new Map<string, EditorViewState>()
 
 function sameUserTags(a: string[], b: string[]): boolean {
   const ua = a.filter((t) => !isAutoTag(t))
@@ -71,9 +106,10 @@ export function EditorPane({ noteId }: { noteId: string }) {
 
   const [mode, setModeState] = useState<Mode>(() => modeByNote.get(noteId) ?? 'edit')
   const setMode = (m: Mode) => {
-    modeByNote.set(noteId, m)
+    rememberMode(noteId, m)
     setModeState(m)
   }
+  const [fullWidth, setFullWidthOn] = useFullWidth()
   const failsRef = useRef(0)
   const [title, setTitle] = useState(note?.title ?? '')
   const [content, setContent] = useState(note?.content ?? '')
@@ -141,7 +177,7 @@ export function EditorPane({ noteId }: { noteId: string }) {
     const n = notesRef.current.find((x) => x.id === noteId)
     if (!n || deletedRef.current) return
     const { title: t, content: c, tags: tg } = draftRef.current
-    if (t === n.title && c === (n.content || '') && sameUserTags(tg, n.tags)) {
+    if (t.trim() === n.title && c.trim() === (n.content || '') && sameUserTags(tg, n.tags)) {
       setStatus('saved')
       return
     }
@@ -215,7 +251,8 @@ export function EditorPane({ noteId }: { noteId: string }) {
   // Debounced autosave on any draft change.
   useEffect(() => {
     if (seededFor.current !== noteId || !note) return
-    if (title === note.title && content === (note.content || '') && sameUserTags(tags, note.tags)) {
+    if (title.trim() === note.title && content.trim() === (note.content || '') && sameUserTags(tags, note.tags)) {
+      setStatus((st) => (st === 'dirty' ? 'saved' : st))
       return
     }
     setStatus('dirty')
@@ -224,6 +261,21 @@ export function EditorPane({ noteId }: { noteId: string }) {
     return () => window.clearTimeout(saveTimer.current)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [title, content, tags])
+
+  // Restore caret/scroll on mount and focus; save them on unmount. Layout effect
+  // so the cleanup runs before the editor handle detaches.
+  useEffect(() => {
+    // Passive: LiveEditor creates its view in a passive effect, which runs before this one.
+    const saved = viewStateByNote.get(noteId)
+    if (saved) editorRef.current?.setViewState(saved)
+    editorRef.current?.focus()
+  }, [noteId])
+  useLayoutEffect(() => {
+    return () => {
+      const s = editorRef.current?.getViewState()
+      if (s) viewStateByNote.set(noteId, s)
+    }
+  }, [noteId])
 
   // Flush pending edits + persist reading progress when the note changes or the
   // pane unmounts (tab closed / switched).
@@ -246,6 +298,10 @@ export function EditorPane({ noteId }: { noteId: string }) {
     if (mayPublishActiveNote(toolToken)) publishRef.current()
   })
   useEffect(() => () => clearActiveNote(toolToken), [toolToken])
+
+  // Tab labels read the live draft title (see lib/draftTitles.ts).
+  useEffect(() => () => clearDraftTitle(noteId), [noteId])
+  useEffect(() => setDraftTitle(noteId, title), [noteId, title])
 
   // First ever pane: open Note tools once so they're discoverable. The one-time
   // flag means a user who closes the panel is never overruled.
@@ -333,6 +389,7 @@ export function EditorPane({ noteId }: { noteId: string }) {
 
   const menuItems: MenuItem[] = [
     { label: isFavourite ? 'Remove from favourites' : 'Add to favourites', onClick: () => void toggleFavourite() },
+    { label: 'Full width', checked: fullWidth, onClick: () => setFullWidthOn(!fullWidth) },
     {
       label: 'Export',
       onClick: () =>
@@ -397,7 +454,7 @@ export function EditorPane({ noteId }: { noteId: string }) {
     <div
       data-anchor="editor"
       data-anchor-key={noteId}
-      className={Styles.pane}
+      className={fullWidth ? Styles.pane : `${Styles.pane} ${Styles.capped}`}
       onPointerDownCapture={() => publishRef.current()}
       onFocusCapture={() => publishRef.current()}
     >
@@ -427,6 +484,7 @@ export function EditorPane({ noteId }: { noteId: string }) {
             className={`${Styles.toolsBtn} ${toolsOpen ? Styles.iconBtnOn : ''}`}
             aria-pressed={toolsOpen}
             title="Tags, formatting, AI suggestions and media"
+            aria-label="Tags and tools"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               publishRef.current()
@@ -434,7 +492,7 @@ export function EditorPane({ noteId }: { noteId: string }) {
             }}
           >
             <SlidersHorizontal size={16} aria-hidden="true" />
-            Tags &amp; tools
+            <span className={Styles.toolsLabel}>Tags &amp; tools</span>
           </button>
           <button
             className={`${Styles.iconBtn} ${mode === 'read' ? Styles.iconBtnOn : ''}`}
@@ -464,11 +522,11 @@ export function EditorPane({ noteId }: { noteId: string }) {
               aria-label="Retry now"
               onClick={() => void flushSave()}
             >
-              {saveView.text}
+              <span className={Styles.statusText}>{saveView.text}</span>
             </button>
           ) : (
             <span className={Styles.status} data-state={saveView.state} title={saveView.title}>
-              {saveView.text}
+              <span className={Styles.statusText}>{saveView.text}</span>
             </span>
           )}
           {/* Only a failure is announced; cleared on the next success. */}
@@ -504,18 +562,24 @@ export function EditorPane({ noteId }: { noteId: string }) {
             <NoteTypeEditor note={note} value={content} onChange={setContent} />
           </div>
         ) : (
-          <LiveEditor
-            ref={editorRef}
-            className={Styles.editor}
-            placeholder="Note content…"
-            value={content}
-            onChange={setContent}
-            onSubmit={() => void flushSave()}
-            notes={notes}
-            noteId={note.id}
-            allowNavigate
-            importHandlers={toolbarProps}
-          />
+          <>
+            <LiveEditor
+              ref={editorRef}
+              className={Styles.editor}
+              placeholder="Note content…"
+              value={content}
+              onChange={setContent}
+              onSubmit={() => void flushSave()}
+              notes={notes}
+              noteId={note.id}
+              allowNavigate
+              importHandlers={toolbarProps}
+            />
+            <p className={Styles.meta}>
+              <span>{countWords(content)} words</span>
+              <span>Edited {new Date(note.updatedAt).toLocaleString()}</span>
+            </p>
+          </>
         )
       ) : (
         <div className={Styles.readBody} ref={bodyRef} onScroll={handleBodyScroll}>

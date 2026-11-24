@@ -16,6 +16,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView, keymap, placeholder as placeholderExt } from '@codemirror/view'
+import { search, searchKeymap } from '@codemirror/search'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { commonmarkLanguage, markdown } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
@@ -82,8 +83,13 @@ interface WikilinkState {
   index: number
 }
 
+export interface EditorViewState { anchor: number; head: number; scrollTop: number }
+
 export interface LiveEditorHandle {
   focus(): void
+  /** Caret + scroll, for restoring across a tab switch (which unmounts the view). */
+  getViewState(): EditorViewState | null
+  setViewState(s: EditorViewState): void
   applyFormatAtSelection(kind: FormatKind): void
   applyColorAtSelection(color: string): void
   applyHighlightAtSelection(color: string): void
@@ -388,6 +394,8 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
       return el && view.dom.contains(el) ? { x, y } : null
     }
 
+    // Browser dev / tests have no webview — nothing to subscribe to.
+    if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return () => {}
     void getCurrentWebview()
       .onDragDropEvent(async (event) => {
         const payload = event.payload
@@ -795,6 +803,20 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     focus() {
       viewRef.current?.focus()
     },
+    getViewState() {
+      const v = viewRef.current
+      if (!v) return null
+      const { anchor, head } = v.state.selection.main
+      return { anchor, head, scrollTop: v.scrollDOM.scrollTop }
+    },
+    setViewState({ anchor, head, scrollTop }) {
+      const v = viewRef.current
+      if (!v) return
+      const n = v.state.doc.length
+      v.dispatch({ selection: EditorSelection.single(Math.min(anchor, n), Math.min(head, n)) })
+      v.scrollDOM.scrollTop = scrollTop
+      requestAnimationFrame(() => { v.scrollDOM.scrollTop = scrollTop })
+    },
     applyFormatAtSelection,
     applyColorAtSelection,
     applyHighlightAtSelection,
@@ -814,7 +836,8 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
       doc: value,
       extensions: [
         history(),
-        keymap.of([...defaultKeymap, ...historyKeymap]),
+        keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
+        search({ top: true }),
         markdown({ base: commonmarkLanguage, extensions: [GFM, lezerJnana], completeHTMLTags: false }),
         EditorView.lineWrapping,
         placeholder ? placeholderExt(placeholder) : [],

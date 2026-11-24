@@ -9,6 +9,8 @@ import { LiveEditor, type LiveEditorHandle } from './LiveEditor'
 
 // Overrides the no-op in setupTests: capture the handler so a test can drive a
 // window-level file drop the way Tauri would.
+// The component only subscribes inside Tauri.
+;(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {}
 const dragDropHandlers: ((e: { payload: unknown }) => unknown)[] = []
 vi.mock('@tauri-apps/api/webview', () => ({
   getCurrentWebview: () => ({

@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useState } from 'react'
-import { ArrowLeft, Plus, PanelRight, PanelBottom, PanelRightClose, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, Plus, PanelRight, PanelBottom, MoreHorizontal, X } from 'lucide-react'
 import { useNotesContext } from '../../../context/NotesContext'
 import { ContextMenu } from '../../../ui/ContextMenu'
 import { pluginNoteMenuItems } from '../../../ui/pluginNoteMenu'
+import { useWheelHorizontal } from '../../home/dashboard/useWheelHorizontal'
+import { getNoteType, noteDisplayTitle } from '../../../lib/noteTypes'
+import { useDraftTitles } from '../../../lib/draftTitles'
+import { formatChord } from '../../../lib/pluginHotkeys'
 import type { GroupNode } from './layout'
 import {
   setWorkingActiveTab,
@@ -38,7 +42,32 @@ export function TabStrip({
   const { notes, create } = useNotesContext()
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; noteId: string } | null>(null)
 
-  const titleFor = (id: string) => notes.find((n) => n.id === id)?.title || 'Untitled'
+  const [actionsMenu, setActionsMenu] = useState<{ x: number; y: number } | null>(null)
+
+  // Labels read the pane's live draft title, so they don't lag the autosave.
+  const drafts = useDraftTitles()
+  const noteFor = (id: string) => notes.find((n) => n.id === id)
+  const iconFor = (id: string) => {
+    const note = noteFor(id)
+    return note ? getNoteType(note)?.icon : undefined
+  }
+  const titleFor = (id: string) => {
+    const note = noteFor(id)
+    if (!note) return 'Untitled'
+    const draft = drafts[id]
+    return noteDisplayTitle(draft === undefined ? note : { ...note, title: draft })
+  }
+
+  // The strip scrolls sideways: wheel to pan, and the active tab stays in view.
+  const tabsRef = useRef<HTMLDivElement>(null)
+  useWheelHorizontal(tabsRef)
+  const activeTab = group.activeTab
+  useEffect(() => {
+    if (!activeTab) return
+    tabsRef.current
+      ?.querySelector<HTMLElement>(`[data-tab="${CSS?.escape?.(activeTab) ?? activeTab}"]`)
+      ?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
+  }, [activeTab])
 
   // A plain note; a blank one can become a canvas from its ⋮ menu (EditorPane).
   const newNote = async () => {
@@ -103,8 +132,10 @@ export function TabStrip({
           {backLabel && <span className={Styles.stripBackLabel}>{backLabel}</span>}
         </button>
       )}
-      <div className={Styles.tabs} role="tablist">
-        {group.tabs.map((id) => (
+      <div className={Styles.tabs} role="tablist" ref={tabsRef}>
+        {group.tabs.map((id) => {
+          const TypeIcon = iconFor(id)
+          return (
           <div
             key={id}
             data-tab={id}
@@ -161,6 +192,7 @@ export function TabStrip({
             }}
             title={titleFor(id)}
           >
+            {TypeIcon && <TypeIcon size={14} aria-hidden="true" className={Styles.tabIcon} />}
             <span className={Styles.tabLabel}>{titleFor(id)}</span>
             <button
               className={Styles.tabClose}
@@ -171,14 +203,28 @@ export function TabStrip({
                 e.stopPropagation()
                 closeWorkingTab(id, group.id)
               }}
-              title="Close tab"
+              title={`Close tab (${formatChord('mod+w')})`}
             >
               <X size={14} />
             </button>
           </div>
-        ))}
+          )
+        })}
       </div>
       <div className={Styles.tabActions}>
+        <button
+          className={`${Styles.tabActionBtn} ${Styles.tabMoreBtn}`}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect()
+            setActionsMenu({ x: r.right - 160, y: r.bottom + 4 })
+          }}
+          aria-label="Pane actions"
+          aria-haspopup="menu"
+          title="Pane actions"
+        >
+          <MoreHorizontal size={16} aria-hidden="true" />
+        </button>
+        <div className={Styles.tabActionsFull}>
         <button
           className={Styles.tabActionBtn}
           onClick={() => void newNote()}
@@ -191,7 +237,7 @@ export function TabStrip({
           className={Styles.tabActionBtn}
           onClick={() => splitWorkingGroup(group.id, 'row')}
           aria-label="Split right"
-          title="Split right"
+          title={`Split right (${formatChord('mod+\\')})`}
         >
           <PanelRight size={16} aria-hidden="true" />
         </button>
@@ -199,7 +245,7 @@ export function TabStrip({
           className={Styles.tabActionBtn}
           onClick={() => splitWorkingGroup(group.id, 'col')}
           aria-label="Split down"
-          title="Split down"
+          title={`Split down (${formatChord('mod+shift+\\')})`}
         >
           <PanelBottom size={16} aria-hidden="true" />
         </button>
@@ -210,10 +256,25 @@ export function TabStrip({
             aria-label="Close pane"
             title="Close pane"
           >
-            <PanelRightClose size={16} aria-hidden="true" />
+            <X size={16} aria-hidden="true" />
           </button>
         )}
+        </div>
       </div>
+
+      {actionsMenu && (
+        <ContextMenu
+          x={actionsMenu.x}
+          y={actionsMenu.y}
+          items={[
+            { label: 'New note', onClick: () => void newNote() },
+            { label: 'Split right', onClick: () => splitWorkingGroup(group.id, 'row') },
+            { label: 'Split down', onClick: () => splitWorkingGroup(group.id, 'col') },
+            ...(multiPane ? [{ label: 'Close pane', onClick: () => closeWorkingGroup(group.id) }] : []),
+          ]}
+          onClose={() => setActionsMenu(null)}
+        />
+      )}
 
       {/* Splits are relative to the pane last worked in (the active group).
           Opened by right-click, or Shift+F10 / the Menu key on a focused tab. */}

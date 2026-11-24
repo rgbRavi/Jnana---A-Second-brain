@@ -98,6 +98,16 @@ export const forceRebuildMediaLayout = StateEffect.define<void>()
 // is stored alongside so a node is only ever reused for the same widget kind.
 const widgetRoots = new WeakMap<HTMLElement, { root: Root; ctor: unknown }>()
 
+/** Static DOM widgets (no props, so every instance is `eq`). */
+class RuleWidget extends WidgetType {
+  eq(o: WidgetType) { return o instanceof RuleWidget }
+  toDOM() { const e = document.createElement('span'); e.className = styles.cmRule; return e }
+}
+class BulletWidget extends WidgetType {
+  eq(o: WidgetType) { return o instanceof BulletWidget }
+  toDOM() { const e = document.createElement('span'); e.className = styles.cmBullet; e.textContent = '•'; return e }
+}
+
 abstract class ReactWidget<P extends Record<string, unknown>> extends WidgetType {
   constructor(protected readonly props: P) {
     super()
@@ -452,6 +462,17 @@ function buildDecorations(view: EditorView, context: LiveContext): LiveSets {
   syntaxTree(state).iterate({
     enter(ref) {
       const { name, from, to } = ref
+
+      if (name === 'HorizontalRule' || (name === 'ListMark' && ref.node.parent?.parent?.name === 'BulletList')) {
+        // Raw text while the caret/selection touches the line.
+        const l1 = state.doc.lineAt(from).number
+        const l2 = state.doc.lineAt(to).number
+        const onLine = selection.ranges.some(
+          (r) => state.doc.lineAt(r.from).number <= l2 && state.doc.lineAt(r.to).number >= l1,
+        )
+        if (!onLine) builder.add(from, to, Decoration.replace({ widget: name === 'HorizontalRule' ? new RuleWidget() : new BulletWidget() }))
+        return false
+      }
 
       const heading = HEADING_CLASS[name]
       if (heading) {

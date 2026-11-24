@@ -4,23 +4,33 @@
   flex: 1;
   min-height: 0;
   min-width: 0;
-  padding: 1.75rem 2.5rem;
+  --pane-px: 2.5rem;
+  padding: 1.75rem 0;
   gap: 1.2rem;
   overflow: hidden;
+  container-type: inline-size;
+}
+
+/* Horizontal gutter lives on the children so a container query can shrink it
+   (a container can't restyle its own padding). */
+.pane > * {
+  margin-inline: var(--pane-px);
 }
 
 /* The one divider on the surface: a hairline between title and body. */
 .header {
   display: flex;
   align-items: center;
-  gap: var(--space-lg);
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-lg);
   padding-bottom: var(--space-md);
   border-bottom: 1px solid var(--border);
 }
 
 .titleInput {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 10rem;
+  min-width: 7rem; /* never collapses to 0 — the actions wrap below instead */
+  text-overflow: ellipsis;
   font-size: 1.75rem;
   font-weight: 600;
   letter-spacing: -0.02em;
@@ -44,13 +54,14 @@
   align-items: center;
   gap: 0.4rem;
   flex-shrink: 0;
+  max-width: 100%;
+  margin-left: auto;
 }
 
 .status {
   font-size: 0.75rem;
   font-family: var(--font-mono);
-  min-width: 7.5rem; /* fits the longest label so neighbours never shift */
-  text-align: right;
+  text-align: left;
   white-space: nowrap;
   user-select: none;
   margin-right: 0.5rem;
@@ -163,6 +174,30 @@
   line-height: 1.7;
 }
 
+/* Edit-mode status line under the editor (last edited + word count). */
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-lg);
+  font-size: 0.75rem;
+  font-family: var(--font-mono);
+  color: var(--text-2);
+}
+
+/* Measure cap (~75ch, centred). "Full width" omits .capped. The editor and reading
+   body fill their pane, so auto margins only centre; .meta is a direct pane child
+   and keeps the gutter with a percentage margin. */
+.capped .editor :global(.cm-content),
+.capped .readBody > * {
+  max-width: 75ch;
+  margin-inline: auto;
+}
+
+.capped .meta {
+  max-width: 75ch;
+  margin-inline: max(var(--pane-px), calc((100% - 75ch) / 2));
+}
+
 .recording {
   display: inline-flex;
   align-items: center;
@@ -239,4 +274,35 @@
   color: var(--text-2);
   font-size: 0.9375rem;
   font-weight: 500;
+}
+
+/* ---- narrow panes (container = the pane) ---- */
+@container (max-width: 520px) {
+  .pane { --pane-px: 1rem; }
+  .titleInput { font-size: 1.25rem; }
+  .toolsLabel,
+  .statusText {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .toolsBtn { width: 32px; padding: 0; justify-content: center; }
+  /* The save pill shrinks to a dot; the title/aria text still carries the state. */
+  .status { margin-right: 0; display: inline-flex; align-items: center; }
+  .status::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .statusBtn { padding: 0 var(--space-xs); }
+}
+
+@container (max-width: 360px) {
+  .pane { --pane-px: 0.75rem; }
+  .titleInput { flex-basis: 100%; }
 }
