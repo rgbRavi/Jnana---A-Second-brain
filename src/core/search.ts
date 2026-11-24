@@ -47,7 +47,8 @@ export function searchNotes(query: string, index: MiniSearch<IndexedNote>): Sear
   const results = index.search(query, {
     boost: { title: 3, tags: 2, content: 1 },
     prefix: true,
-    fuzzy: (term) => (term.length >= 5 ? 0.2 : false),
+    // One edit (a typo) for longer terms; a fraction lets 8+ letter words drift 2 edits ("settings" → "getting").
+    fuzzy: (term) => (term.length >= 5 ? 1 : false),
   })
 
   // Exact title (2) / whole-word title hit (1) first; stable sort keeps score order otherwise.
