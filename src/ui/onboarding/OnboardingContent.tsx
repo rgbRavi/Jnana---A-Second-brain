@@ -6,6 +6,7 @@
 
 import type { ReactNode } from 'react'
 import type { OnboardingComfort, OnboardingRole, StepId } from '../../core/onboarding/steps'
+import { PALETTE_SHORTCUT } from '../CommandPalette'
 
 export interface StepCopy {
   title: string
@@ -63,7 +64,7 @@ export const STEP_COPY: Record<StepId, StepCopy> = {
       <>
         <p>
           The <strong>"Click to take a note"</strong> bar sits at the bottom of Home and Notes. Type
-          there, and it saves as you go.
+          there — your draft is kept until you save it.
         </p>
         <p>
           A note isn't only text. Drop in images, PDFs, audio, video, YouTube links or a web page,
@@ -162,8 +163,8 @@ export const STEP_COPY: Record<StepId, StepCopy> = {
           each one a note, and can bulk-import documents and media the same way.
         </p>
         <p>
-          Export goes the other way — Markdown with front matter, or a full vault archive of the
-          database plus every asset. Your notes are never trapped here.
+          Export goes the other way — Markdown with front matter, or a full backup: one .zip of
+          every vault, with its database and every asset. Your notes are never trapped here.
         </p>
       </>
     ),
@@ -173,7 +174,7 @@ export const STEP_COPY: Record<StepId, StepCopy> = {
     body: (
       <>
         <p>
-          <strong>Ctrl/⌘-{'`'}</strong> opens the command palette — notes, workspaces, commands.
+          <strong>{PALETTE_SHORTCUT}</strong> opens the command palette — notes, workspaces, commands.
         </p>
         <p>
           <strong>Canvas</strong> notes are freeform boards with ink, cards and connectors.{' '}
