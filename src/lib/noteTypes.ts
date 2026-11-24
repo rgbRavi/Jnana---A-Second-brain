@@ -127,7 +127,8 @@ export function noteSearchText(note: Note): string {
  *  "Untitled". A typed note whose plugin isn't loaded never shows its raw JSON. */
 export function noteDisplayTitle(note: Pick<Note, 'title' | 'content' | 'kind'>, max = 60): string {
   const title = note.title?.trim()
-  if (title) return title
+  // Creating a note with an empty title stores the literal "Untitled" (useNotes.create).
+  if (title && title !== 'Untitled') return title
   const type = getNoteType(note)
   const text = !note.kind ? note.content : type?.toSearchText?.(note as Note) ?? ''
   for (const raw of (text ?? '').split('\n')) {

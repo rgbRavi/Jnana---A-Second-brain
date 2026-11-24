@@ -71,5 +71,7 @@ describe('noteDisplayTitle', () => {
   it('truncates long lines', () => expect(noteDisplayTitle(n('', 'a'.repeat(100)), 10)).toBe('aaaaaaaaa…'))
   it('never shows raw JSON of an unloaded typed note', () =>
     expect(noteDisplayTitle(n('', '{"points":[[1,2]]}', 'missing-plugin'))).toBe('Untitled'))
+  it('treats the stored default title "Untitled" as no title', () =>
+    expect(noteDisplayTitle(n('Untitled', 'Master, you have been investing'))).toBe('Master, you have been investing'))
   it('is Untitled when nothing has words', () => expect(noteDisplayTitle(n('', '---\n'))).toBe('Untitled'))
 })

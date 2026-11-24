@@ -168,9 +168,9 @@ body {
   font-size: 15px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
-  /* Firefox scrollbar (WebView is Chromium, but harmless and future-proof). */
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-hover) transparent;
+  /* No standard scrollbar-width/-color here: in Chromium 121+ (WebView2) either
+     one disables every ::-webkit-scrollbar rule below, bringing back the native
+     scrollbar with its arrow buttons. */
 }
 #root { height: 100%; }
 
