@@ -720,7 +720,7 @@ Jnana---A-Second-brain/
 │   │   ├── SearchDocs.tsx        # Search UI with result cards
 │   │   └── TagEditor.tsx         # Tag input (auto vs user tag chips)
 │   └── themes/
-│       └── default.css           # CSS custom property definitions
+│       └── (default.css removed — tokens live in src/main.css)
 │
 ├── src-tauri/                    # Rust Backend
 │   ├── src/

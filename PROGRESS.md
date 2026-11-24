@@ -106,8 +106,6 @@ Jnana---A-Second-brain/
 |   |   |-- AsyncImage.tsx
 |   |   |-- AsyncYouTube.tsx
 |   |   `-- NoteModal.tsx
-|   |-- themes/
-|   |   `-- default.css
 |   |-- App.tsx
 |   `-- App.css
 |-- src-tauri/
