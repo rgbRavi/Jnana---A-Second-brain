@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { noteDisplayTitle } from '../../lib/noteTypes'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { KeyboardEvent, MouseEvent } from 'react'
 import { BrainCircuit, ChevronRight, FileText, Image, Link2, Music, Sprout, Tag, Video } from 'lucide-react'
@@ -205,7 +206,7 @@ export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
   const reasonText = (r: string, n: Note) =>
     r === 'pinned' ? 'Pinned' : r === 'in-progress' ? 'In progress' : `Edited ${relativeTime(n.updatedAt)}`
 
-  const title = (n: Note) => n.title || 'Untitled'
+  const title = (n: Note) => noteDisplayTitle(n)
 
   type Line = { id: string; icon: typeof Tag; label: string; items: { key: string; label: string; hint: string; note: Note }[] }
   const lines: Line[] = []

@@ -5,7 +5,7 @@ import { memo, useRef, useLayoutEffect, useState } from 'react'
 import { ContextMenu } from '../ContextMenu'
 import { noteMenuItems } from '../noteMenuItems'
 import { MarkdownLite } from './MarkdownLite'
-import { getNoteType, noteSearchText } from '../../lib/noteTypes'
+import { getNoteType, noteSearchText, noteDisplayTitle } from '../../lib/noteTypes'
 import { truncateMarkdown } from '../../core/markdown/preview'
 import type { Note } from '../../types'
 import { isAutoTag } from '../../core/tags'
@@ -164,7 +164,7 @@ function NoteItemImpl({
           type="button"
           className={Styles.noteCardTitle}
           title={note.title || undefined}
-          aria-label={`${note.title || 'Untitled'}${selected ? ', selected' : ''}`}
+          aria-label={`${noteDisplayTitle(note)}${selected ? ', selected' : ''}`}
           onKeyDown={(e) => {
             if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
               e.preventDefault()
@@ -179,7 +179,7 @@ function NoteItemImpl({
             }
           }}
         >
-          {note.title || 'Untitled'}
+          {noteDisplayTitle(note)}
         </button>
         <div className={Styles.noteCardActions} onClick={(e) => e.stopPropagation()}>
           {onTogglePin && (

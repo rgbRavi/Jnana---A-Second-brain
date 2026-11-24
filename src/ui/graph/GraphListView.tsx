@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { noteDisplayTitle } from '../../lib/noteTypes'
 import { useId, useMemo, useState, type ReactNode } from 'react'
 import { ChevronRight, MoreHorizontal } from 'lucide-react'
 import styles from './GraphListView.module.css'
@@ -8,8 +9,11 @@ import styles from './GraphListView.module.css'
 interface ListNode {
   id: string
   title: string
+  content?: string
+  kind?: string | null
   isPseudo?: boolean
 }
+const label = (n: ListNode) => noteDisplayTitle({ title: n.title, content: n.content ?? '', kind: n.kind })
 // force-graph swaps link endpoints from ids to node objects once it runs.
 type End = string | { id: string }
 interface ListLink {
@@ -147,7 +151,7 @@ export function GraphListView({
                     }
                   }}
                 >
-                  {n.title || 'Untitled'}
+                  {label(n)}
                 </button>
                 <span className={styles.count}>
                   {linked.length} {linked.length === 1 ? 'link' : 'links'}
@@ -176,7 +180,7 @@ export function GraphListView({
                           <span className={styles.missingText}>{other.title} (missing)</span>
                         ) : (
                           <button type="button" className={styles.subBtn} onClick={() => onOpen(id)}>
-                            {other?.title || 'Untitled'}
+                            {other ? label(other) : 'Untitled'}
                           </button>
                         )}
                       </li>

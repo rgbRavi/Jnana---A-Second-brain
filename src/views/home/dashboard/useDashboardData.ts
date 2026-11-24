@@ -5,6 +5,7 @@
 // metrics, so each widget stays presentational. Frontend-only: reuses existing
 // core fns + the v7 backend additions (recent media, reading progress).
 
+import { noteDisplayTitle } from '../../../lib/noteTypes'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNotesContext } from '../../../context/NotesContext'
 import { useTranscription } from '../../../context/TranscriptionContext'
@@ -317,7 +318,7 @@ export function useDashboardData(): DashboardData {
     const snapNodes: SnapshotNode[] = picked.map((n) => {
       const d = degree.get(n.id) ?? 0
       const color = d === 0 ? '#e3b341' : d >= HUB_DEGREE ? '#7c6af7' : '#55535f'
-      return { id: n.id, title: n.title || 'Untitled', val: 1 + Math.min(d, 8), color }
+      return { id: n.id, title: noteDisplayTitle(n), val: 1 + Math.min(d, 8), color }
     })
     const snapLinks = links
       .filter(([f, t]) => pickedIds.has(f) && pickedIds.has(t))

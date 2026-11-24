@@ -24,7 +24,7 @@ import { useGraphForces, setGraphForces, DEFAULT_GRAPH_FORCES } from '../../hook
 import { NoteItem } from '../editor/NoteItem'
 import { isAutoTag } from '../../core/tags'
 import { extractWikilinkTitles, normalizeTitle, pseudoNodeId } from '../../core/markdown/wikilinks'
-import { noteLinkText } from '../../lib/noteTypes'
+import { noteLinkText, noteDisplayTitle } from '../../lib/noteTypes'
 import { showChoiceDialog, showConfirmDialog } from '../../lib/dialog'
 import { setGraphSpotlight, useGraphSpotlight } from '../../lib/graphSpotlight'
 import { useSuggestedPairs } from '../../lib/suggestedLinks'
@@ -1914,7 +1914,7 @@ export function GraphView({ onUpdate, onRemove, onCreate, scopeIds, scopeNoun = 
           ctx.restore()
         }}
         nodeCanvasObject={(node: any, ctx, globalScale) => {
-          const label = node.title || 'Untitled'
+          const label = noteDisplayTitle(node)
           const text = label.length > 32 ? `${label.slice(0, 31)}…` : label
           const fontSize = 12 / globalScale
           ctx.font = `${fontSize}px ${graphFont}`
