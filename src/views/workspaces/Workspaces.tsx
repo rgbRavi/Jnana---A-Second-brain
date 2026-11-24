@@ -10,6 +10,7 @@ import { useViewState } from '../../hooks/useViewState'
 import { eventBus } from '../../lib/eventBus'
 import { showConfirmDialog } from '../../lib/dialog'
 import { toast } from '../../lib/toast'
+import { ContextMenu, type MenuItem } from '../../ui/ContextMenu'
 import type { Workspace } from '../../types'
 import { WorkspaceEditDialog } from './WorkspaceEditDialog'
 import { setWorkspaceTab } from './useWorkspaceTab'
@@ -25,6 +26,8 @@ function Workspaces() {
   const [editing, setEditing] = useState<Workspace | null>(null)
   const [query, setQuery] = useState('')
   const [archivedOpen, setArchivedOpen] = useViewState('workspaces.archivedOpen', false)
+  /** Right-click / keyboard context menu for a card. */
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
 
   const load = useCallback(
     () =>
@@ -72,11 +75,43 @@ function Workspaces() {
   const shown = useMemo(() => workspaces.filter(matches), [workspaces, matches])
   const shownArchived = useMemo(() => archivedWorkspaces.filter(matches), [archivedWorkspaces, matches])
 
+  const openCardMenu = (x: number, y: number, ws: Workspace, archived: boolean) =>
+    setMenu({
+      x,
+      y,
+      items: [
+        { label: 'Edit', onClick: () => setEditing(ws) },
+        archived
+          ? { label: 'Restore', onClick: () => restoreWorkspace(ws) }
+          : { label: 'Archive', onClick: () => void archiveWithUndo(ws) },
+        { label: 'Delete', danger: true, separator: true, onClick: () => void handleDelete(ws) },
+      ],
+    })
+
   const renderRow = (ws: Workspace, archived: boolean) => {
     const n = counts.get(ws.id) ?? 0
     return (
-      <li key={ws.id} className={`${styles.wsRow} ${archived ? styles.wsRowArchived : ''}`}>
-        <button className={styles.rowMain} onClick={() => navigate(`/workspaces/${ws.id}`)}>
+      <li
+        key={ws.id}
+        className={`${styles.wsRow} ${archived ? styles.wsRowArchived : ''}`}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          openCardMenu(e.clientX, e.clientY, ws, archived)
+        }}
+      >
+        <button
+          className={styles.rowMain}
+          onClick={() => navigate(`/workspaces/${ws.id}`)}
+          onKeyDown={(e) => {
+            // The card's main button is its focusable element; only its own keys open the menu.
+            if (e.target !== e.currentTarget) return
+            if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+              e.preventDefault()
+              const r = e.currentTarget.getBoundingClientRect()
+              openCardMenu(r.left, r.bottom + 4, ws, archived)
+            }
+          }}
+        >
           <span className={styles.colorDot} style={{ '--ws-color': workspaceColor(ws) } as React.CSSProperties} />
           <span className={styles.cardIcon}>{ws.icon || '📁'}</span>
           <span className={styles.rowName} title={ws.name}>
@@ -197,6 +232,7 @@ function Workspaces() {
         />
       )}
       {editing && <WorkspaceEditDialog existing={editing} onClose={() => setEditing(null)} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
   )
 }

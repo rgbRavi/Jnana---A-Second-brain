@@ -250,6 +250,20 @@ function Notes() {
     )
   }, [selectedNotes, remove, clearSelection])
 
+  // Stable bulk-action bundle for the card context menu (reads live state via refs so
+  // memo(NoteItem) isn't defeated by every selection change).
+  const bulkRef = useRef({ size: 0, deleteSelected, downloadSelected, ids: [] as string[] })
+  bulkRef.current = { size: selected.size, deleteSelected, downloadSelected, ids: [...selected] }
+  const bulk = useMemo(
+    () => ({
+      size: () => bulkRef.current.size,
+      addToWorkspace: () => setWorkspaceMenuNoteIds(bulkRef.current.ids),
+      exportSelected: () => void bulkRef.current.downloadSelected(),
+      deleteSelected: () => void bulkRef.current.deleteSelected(),
+    }),
+    [],
+  )
+
   // All user tags across notes, for the tag picker.
   const allTags = useMemo(() => {
     const set = new Set<string>()
@@ -391,6 +405,7 @@ function Notes() {
               onExpand={handleExpand}
               selected={selected.has(note.id)}
               onSelect={handleSelect}
+              bulk={bulk}
             />
           ))}
         </div>

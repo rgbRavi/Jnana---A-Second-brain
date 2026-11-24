@@ -124,6 +124,21 @@ function AppInner() {
         window.addEventListener('wheel', onWheel, { passive: false })
         return () => window.removeEventListener('wheel', onWheel)
     }, [])
+    // Suppress the WebView's native context menu (Back/Reload). Reload bypasses
+    // registerCloseFlush, so pending autosaves would be lost. Bubble phase, so
+    // Jnana menus that preventDefault/handle first still win. Text fields and
+    // CodeMirror (which has its own menu) keep the native behaviour. Skipped in
+    // dev so Inspect Element stays available.
+    useEffect(() => {
+        if (import.meta.env.DEV) return
+        const onContextMenu = (e: MouseEvent) => {
+            const el = e.target instanceof Element ? e.target : null
+            const keepNative = el && (el.closest('input, textarea') || (el.closest('[contenteditable]') && !el.closest('.cm-editor')))
+            if (!keepNative) e.preventDefault()
+        }
+        document.addEventListener('contextmenu', onContextMenu)
+        return () => document.removeEventListener('contextmenu', onContextMenu)
+    }, [])
     // Count this boot and decide whether the first-run wizard opens. markLaunch
     // is idempotent per process, so StrictMode's double-invoke can't double-count.
     useEffect(() => {

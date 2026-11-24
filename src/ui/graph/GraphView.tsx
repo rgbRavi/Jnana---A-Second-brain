@@ -15,6 +15,7 @@ import { TimelineBar } from './TimelineBar'
 import { pickDirectional, startNode } from './keyNav'
 import { useEscapeKey } from '../../hooks/useEscapeKey'
 import { ContextMenu, type MenuItem } from '../ContextMenu'
+import { noteMenuItems } from '../noteMenuItems'
 import { GraphListView } from './GraphListView'
 import { shortestPath } from './graphPath'
 import { GraphSettingsPanel, GROUP_PALETTE, nextGroupColor, type DatePreset, type SectionKey } from './GraphSettingsPanel'
@@ -259,6 +260,8 @@ interface ContextMenuState {
   nodeId: string
   x: number
   y: number
+  /** Set when the menu is for a pseudo-node (a missing [[wikilink]] target). */
+  pseudoTitle?: string
 }
 
 interface Props {
@@ -285,8 +288,8 @@ function JumpToNote({
   nodes,
   onJump,
   idPrefix = 'graph-jump',
-  placeholder = 'Jump to a note…',
-  label = 'Jump to a note',
+  placeholder = 'Find in graph…',
+  label = 'Find in graph',
   autoFocus = false,
 }: {
   nodes: { id: string; title: string; content: string }[]
@@ -1273,19 +1276,20 @@ export function GraphView({ onUpdate, onRemove, onCreate, scopeIds, scopeNoun = 
     [connectingFrom, connect, focusNodeId, createFromPseudo, selectNode, pathFrom, completePath],
   )
 
+  // A workspace graph's new note wouldn't land in its scope, so only offer it for the vault.
+  const canCreateHere = !scopeIds || scopeNoun === 'vault'
+
   const handleNodeRightClick = useCallback((node: any, event: MouseEvent) => {
     event.preventDefault?.()
-    // Pseudo-nodes aren't real notes — no connect/disconnect/delete menu.
-    if (node.isPseudo) return
+    // Pseudo-nodes aren't real notes — their only action is materialising them.
+    if (node.isPseudo) {
+      if (!canCreateHere) return
+      setContextMenu({ nodeId: node.id, x: event.clientX, y: event.clientY, pseudoTitle: node.title })
+      return
+    }
     setConnectingFrom(null)
-    // Clamp so the menu stays on screen.
-    const menuW = 210
-    const menuH = 168
-    const pad = 8
-    const x = Math.min(event.clientX, window.innerWidth - menuW - pad)
-    const y = Math.min(event.clientY, window.innerHeight - menuH - pad)
-    setContextMenu({ nodeId: node.id, x, y })
-  }, [])
+    setContextMenu({ nodeId: node.id, x: event.clientX, y: event.clientY })
+  }, [canCreateHere])
 
   // ── Pin layout ──────────────────────────────────────────
 
@@ -1498,6 +1502,18 @@ export function GraphView({ onUpdate, onRemove, onCreate, scopeIds, scopeNoun = 
   const legendGroups = groups.map((g) => ({ id: g.id, color: g.color, label: describeGroup(g) })).filter((g) => g.label)
   const menuNode = contextMenu ? graphData.nodes.find((n) => n.id === contextMenu.nodeId) : null
   const menuItems = (id: string): MenuItem[] => {
+    if (contextMenu?.pseudoTitle !== undefined) {
+      const title = contextMenu.pseudoTitle
+      return [
+        {
+          label: 'Create note',
+          onClick: () => {
+            setContextMenu(null)
+            void createFromPseudo(title)
+          },
+        },
+      ]
+    }
     const items: MenuItem[] = [
       {
         label: 'Connect to a note',
@@ -1532,19 +1548,16 @@ export function GraphView({ onUpdate, onRemove, onCreate, scopeIds, scopeNoun = 
         },
       })
     }
-    items.push({
-      label: 'Delete note',
-      danger: true,
-      separator: true,
-      onClick: () => {
+    const node = graphData.nodes.find((n) => n.id === id)
+    if (!node) return items
+    return noteMenuItems(node as Partial<Note> & { id: string }, {
+      lead: items,
+      onDelete: () => {
         setContextMenu(null)
         void handleRemoveNote(id)
       },
     })
-    return items
   }
-  // A workspace graph's new note wouldn't land in its scope, so only offer it for the vault.
-  const canCreateHere = !scopeIds || scopeNoun === 'vault'
   const pickSource = pickFrom ? graphData.nodes.find((n) => n.id === pickFrom) : null
 
   if (loading) {
@@ -2161,7 +2174,7 @@ export function GraphView({ onUpdate, onRemove, onCreate, scopeIds, scopeNoun = 
         ))}
 
       {/* Right-click context menu (shared menu: portaled, clamped, full keyboard model) */}
-      {contextMenu && menuNode && (
+      {contextMenu && (menuNode || contextMenu.pseudoTitle !== undefined) && (
         <ContextMenu
           x={contextMenu.x}
           y={contextMenu.y}

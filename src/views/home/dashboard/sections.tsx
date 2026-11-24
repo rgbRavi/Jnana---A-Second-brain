@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useRef } from 'react'
-import type { ReactNode } from 'react'
+import { useCallback, useRef, useState } from 'react'
+import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import { Bot, File, FileText, FileUp, Film, Image, Link2, Mic, Music, Paperclip, Search, SearchX, SquarePen, Star, Tag, Unlink } from 'lucide-react'
 import styles from './Dashboard.module.css'
 import { preview, relativeTime } from './format'
@@ -11,6 +11,12 @@ import type { Note } from '../../../types'
 import type { DashboardData } from './useDashboardData'
 import { QuickActionButton } from './components/QuickActionButton'
 import { toast } from '../../../lib/toast'
+import { log } from '../../../lib/logger'
+import { eventBus } from '../../../lib/eventBus'
+import { removeFavourite } from '../../../core/notes'
+import { openNoteInWorking } from '../../notes/working/useWorkingLayout'
+import { ContextMenu, type MenuItem } from '../../../ui/ContextMenu'
+import { noteMenuItems } from '../../../ui/noteMenuItems'
 import { openCommandPalette, PALETTE_SHORTCUT } from '../../../ui/CommandPalette'
 import { InsightCard } from './components/InsightCard'
 import { ProjectCard } from './components/ProjectCard'
@@ -41,8 +47,38 @@ export interface SectionProps {
   actions: DashboardActions
 }
 
+/** Open in the Working Notes desk: the note:navigate handler in AppLayout also switches to /notes. */
+function openInWorking(note: Note) {
+  openNoteInWorking(note.id, note.vaultId ?? undefined)
+  eventBus.emit('note:navigate', note)
+}
+
+/** Right-click, or ContextMenu / Shift+F10 on the card itself, opens the note menu. */
+function useNoteCardMenu() {
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
+  const close = useCallback(() => setMenu(null), [])
+  const bind = (note: Note, extra: MenuItem[] = []) => {
+    const build = () =>
+      noteMenuItems(note, { open: true, extra: [{ label: 'Open in Working Notes', onClick: () => openInWorking(note) }, ...extra] })
+    return {
+      onContextMenu: (e: MouseEvent) => {
+        e.preventDefault()
+        setMenu({ x: e.clientX, y: e.clientY, items: build() })
+      },
+      onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+        if (e.target !== e.currentTarget || !(e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) return
+        e.preventDefault()
+        const r = e.currentTarget.getBoundingClientRect()
+        setMenu({ x: r.left, y: r.bottom, items: build() })
+      },
+    }
+  }
+  return { menu, close, bind }
+}
+
 // ── Hero (always-on): resume row ────────────────────────
 export function HeroSection({ data, actions }: SectionProps) {
+  const card = useNoteCardMenu()
   if (data.loading) return <Skeleton height={72} radius={10} />
   const item = data.continueLearning[0]
   // No reading history yet: fall back to the most recently touched note.
@@ -58,31 +94,35 @@ export function HeroSection({ data, actions }: SectionProps) {
       </div>
     )
   const pct = item ? Math.round(item.progress * 100) : 0
+  const menu = card.bind(note)
   return (
-    <div className={styles.resume}>
-      <div className={styles.resumeBody}>
-        <span className={styles.resumeKicker}>{item ? 'Pick up where you left off' : 'Latest note'}</span>
-        <span className={styles.resumeTitle}>{note.title || 'Untitled'}</span>
-        {item ? (
-          <>
-            <span className={styles.resumeMeta}>
-              {relativeTime(item.lastOpenedAt)} · {item.readingTimeMin} min read
-            </span>
-            <span className={styles.resumeProgress}>
-              <span className={styles.progressBar}>
-                <span className={styles.progressFill} style={{ transform: `scaleX(${pct / 100})` }} />
+    <>
+      <div className={styles.resume} onContextMenu={menu.onContextMenu}>
+        <div className={styles.resumeBody}>
+          <span className={styles.resumeKicker}>{item ? 'Pick up where you left off' : 'Latest note'}</span>
+          <span className={styles.resumeTitle}>{note.title || 'Untitled'}</span>
+          {item ? (
+            <>
+              <span className={styles.resumeMeta}>
+                {relativeTime(item.lastOpenedAt)} · {item.readingTimeMin} min read
               </span>
-              {pct}% read
-            </span>
-          </>
-        ) : (
-          <span className={styles.resumeMeta}>{relativeTime(note.updatedAt)}</span>
-        )}
+              <span className={styles.resumeProgress}>
+                <span className={styles.progressBar}>
+                  <span className={styles.progressFill} style={{ transform: `scaleX(${pct / 100})` }} />
+                </span>
+                {pct}% read
+              </span>
+            </>
+          ) : (
+            <span className={styles.resumeMeta}>{relativeTime(note.updatedAt)}</span>
+          )}
+        </div>
+        <button type="button" className={styles.resumeBtn} onClick={() => actions.openNote(note)} onKeyDown={menu.onKeyDown}>
+          {item ? 'Resume' : 'Open'}
+        </button>
       </div>
-      <button type="button" className={styles.resumeBtn} onClick={() => actions.openNote(note)}>
-        {item ? 'Resume' : 'Open'}
-      </button>
-    </div>
+      {card.menu && <ContextMenu x={card.menu.x} y={card.menu.y} items={card.menu.items} onClose={card.close} />}
+    </>
   )
 }
 
@@ -112,6 +152,7 @@ export function DailySummarySection({ data }: SectionProps) {
 export function ContinueLearningSection({ data, actions }: SectionProps) {
   const rowRef = useRef<HTMLDivElement>(null)
   useWheelHorizontal(rowRef)
+  const card = useNoteCardMenu()
   if (data.loading) return <SkeletonRows rows={2} />
   // The hero already shows the most recent one; this card is the rest.
   const rest = data.continueLearning.slice(1)
@@ -122,7 +163,7 @@ export function ContinueLearningSection({ data, actions }: SectionProps) {
       {rest.map((item) => {
         const pct = Math.round(item.progress * 100)
         return (
-          <button key={item.note.id} type="button" className={styles.learnCard} onClick={() => actions.openNote(item.note)}>
+          <button key={item.note.id} type="button" className={styles.learnCard} onClick={() => actions.openNote(item.note)} {...card.bind(item.note)}>
             <span className={styles.learnTitle}>{item.note.title || 'Untitled'}</span>
             <span className={styles.learnMeta}>
               {relativeTime(item.lastOpenedAt)} · {item.linkedCount} link{item.linkedCount === 1 ? '' : 's'} ·{' '}
@@ -135,19 +176,37 @@ export function ContinueLearningSection({ data, actions }: SectionProps) {
           </button>
         )
       })}
+      {card.menu && <ContextMenu x={card.menu.x} y={card.menu.y} items={card.menu.items} onClose={card.close} />}
     </div>
   )
 }
 
 // ── Favourites ──────────────────────────────────────────
 export function FavouritesSection({ data, actions }: SectionProps) {
+  const card = useNoteCardMenu()
   if (data.loading) return <SkeletonRows rows={2} />
   if (data.favourites.length === 0)
     return <p className={styles.empty}>Star a note in the editor to pin it here.</p>
+  const unfavourite = async (n: Note) => {
+    try {
+      await removeFavourite(n.id)
+    } catch (err) {
+      log.error('Removing favourite failed', err)
+      toast.error("Couldn't update favourites. Please try again.")
+      return
+    }
+    void data.refresh()
+  }
   return (
     <div className={styles.favGrid}>
       {data.favourites.map((n) => (
-        <button key={n.id} type="button" className={styles.favCard} onClick={() => actions.openNote(n)}>
+        <button
+          key={n.id}
+          type="button"
+          className={styles.favCard}
+          onClick={() => actions.openNote(n)}
+          {...card.bind(n, [{ label: 'Unfavourite', separator: true, onClick: () => void unfavourite(n) }])}
+        >
           <span className={styles.favStar} aria-hidden="true">
             <Star size={16} fill="currentColor" />
           </span>
@@ -157,6 +216,7 @@ export function FavouritesSection({ data, actions }: SectionProps) {
           </span>
         </button>
       ))}
+      {card.menu && <ContextMenu x={card.menu.x} y={card.menu.y} items={card.menu.items} onClose={card.close} />}
     </div>
   )
 }

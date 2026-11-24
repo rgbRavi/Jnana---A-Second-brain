@@ -116,7 +116,13 @@ export function GraphListView({
           const open = expanded.has(n.id)
           return (
             <li key={n.id} className={styles.item}>
-              <div className={styles.row}>
+              <div
+                className={styles.row}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  onMenu(n.id, e.clientX, e.clientY)
+                }}
+              >
                 <button
                   type="button"
                   className={styles.chev}
