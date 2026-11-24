@@ -19,7 +19,7 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
   const btnRef = useRef<HTMLButtonElement>(null)
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
 
-  const name = current?.name ?? 'All notes'
+  const label = current ? `Focus: ${current.name}` : 'Showing: All notes'
   const open = () => {
     const r = btnRef.current?.getBoundingClientRect()
     setAt({ x: r?.left ?? 0, y: r?.bottom ?? 0 })
@@ -43,8 +43,8 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
         className={`${styles.trigger}${collapsed ? ' ' + styles.triggerCollapsed : ''}`}
         aria-haspopup="menu"
         aria-expanded={!!at}
-        title={collapsed ? `Workspace: ${name}` : undefined}
-        aria-label={`Workspace: ${name}`}
+        title={collapsed ? label : undefined}
+        aria-label={label}
         onClick={open}
       >
         <span
@@ -54,7 +54,7 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
         />
         {!collapsed && (
           <>
-            <span className={styles.name}>{name}</span>
+            <span className={styles.name}>{label}</span>
             <ChevronsUpDown size={14} aria-hidden="true" />
           </>
         )}

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
+import { useEscapeKey } from "../hooks/useEscapeKey"
 import { NavLink, useNavigate, useLocation } from "react-router-dom"
 import { useTranscription } from "../context/TranscriptionContext"
 import { useSidebarPrefs, toggleSidebarCollapsed, setSidebarPrefs } from "../hooks/useSidebarPrefs"
@@ -15,6 +17,7 @@ import { ContextMenu } from "./ContextMenu"
 import { openCommandPalette, PALETTE_SHORTCUT } from "./CommandPalette"
 import { useWorkingLayout, useNotesSubView, setNotesSubView } from "../views/notes/working/useWorkingLayout"
 import { allOpenNoteIds } from "../views/notes/working/layout"
+import { workspaceColor } from "../core/workspaces"
 import { Home, PenLine, PanelsTopLeft, Library, Search, Network, Sparkles, Settings, FolderTree, ChevronDown, Folder, PanelLeftClose, PanelLeftDashed, PanelLeftOpen, X, ChevronUp, Check, AlertTriangle, Hourglass, Trash2 } from "lucide-react"
 import SidebarStyles from "./Sidebar.module.css"
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher"
@@ -52,13 +55,39 @@ export function Sidebar() {
   const layout = useWorkingLayout()
   const openCount = allOpenNoteIds(layout).length
   const [trayOpen, setTrayOpen] = useState(false)
-  const [wsExpanded, setWsExpanded] = useState(true)
-  const [notesExpanded, setNotesExpanded] = useState(true)
+  const { notesExpanded, wsExpanded } = prefs
   const [wsMenu, setWsMenu] = useState<{ x: number; y: number; id: string } | null>(null)
-  const reveal = useHoverReveal(!!wsMenu)
+  const toggleRef = useRef<HTMLButtonElement>(null)
+  const trayRef = useRef<HTMLDivElement>(null)
+  const [trayPos, setTrayPos] = useState({ left: 0, bottom: 0, minWidth: 240 })
+  const reveal = useHoverReveal(!!wsMenu || trayOpen)
   // Auto-hide rests as the icon-only rail and expands on hover; it overrides the collapse pref.
   const collapsed = autoHide ? !reveal.show : prefs.collapsed
   const runningCount = jobs.filter((j) => j.status === "running").length
+  const errorCount = jobs.filter((j) => j.status === "error").length
+  const doneCount = jobs.filter((j) => j.status === "done").length
+  const transcribeLabel = runningCount > 0 ? `Transcribing (${runningCount})` : errorCount > 0 ? `${errorCount} failed` : doneCount > 0 ? `${doneCount} done` : "Transcriptions"
+
+  useEscapeKey(() => setTrayOpen(false))
+  useEffect(() => { if (jobs.length === 0) setTrayOpen(false) }, [jobs.length])
+  // Tray is portalled to <body> (the 60px rail is too narrow): anchor to the toggle, open beside the rail when collapsed.
+  useLayoutEffect(() => {
+    if (!trayOpen) return
+    const r = toggleRef.current?.getBoundingClientRect()
+    if (!r) return
+    const minWidth = collapsed ? 260 : r.width
+    const left = collapsed ? r.right + 8 : r.left
+    setTrayPos({ left: Math.max(8, Math.min(left, window.innerWidth - minWidth - 8)), bottom: Math.max(8, window.innerHeight - (collapsed ? r.bottom : r.top + 4)), minWidth })
+  }, [trayOpen, collapsed, jobs.length])
+  useEffect(() => {
+    if (!trayOpen) return
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node
+      if (!trayRef.current?.contains(t) && !toggleRef.current?.contains(t)) setTrayOpen(false)
+    }
+    document.addEventListener("mousedown", onDown)
+    return () => document.removeEventListener("mousedown", onDown)
+  }, [trayOpen])
   const openWorkspaces = workspaces.filter((w) => openWorkspaceIds.includes(w.id))
   const hasSubWorkspaces = openWorkspaces.length > 0
 
@@ -87,7 +116,7 @@ export function Sidebar() {
               </svg>
             </span>
             <span className={SidebarStyles.wordmark}>
-              <h1>Jnana</h1>
+              <span className={SidebarStyles.wordmarkTitle}>Jnana</span>
               <span className={SidebarStyles.tagline}>Second Brain</span>
             </span>
           </span>
@@ -117,7 +146,7 @@ export function Sidebar() {
         </div>
       </div>
 
-      <nav className={SidebarStyles.sidebarNav}>
+      <nav className={SidebarStyles.sidebarNav} aria-label="Main">
         <WorkspaceSwitcher collapsed={collapsed} />
         <NavLink to="/" end className={({ isActive }) => itemClass(isActive)} title={collapsed ? "Home" : undefined}>
           <span className={SidebarStyles.navIcon}>{ICONS.home}</span>
@@ -149,7 +178,7 @@ export function Sidebar() {
             <button
               type="button"
               className={`${SidebarStyles.wsDisclosure} ${notesExpanded ? "" : SidebarStyles.wsDisclosureCollapsed}`}
-              onClick={() => setNotesExpanded((v) => !v)}
+              onClick={() => setSidebarPrefs({ notesExpanded: !notesExpanded })}
               aria-label={notesExpanded ? "Collapse notes" : "Expand notes"}
               aria-expanded={notesExpanded}
             >
@@ -167,9 +196,12 @@ export function Sidebar() {
                 e.stopPropagation()
                 setNotesSubView("working")
               }}
-              title={collapsed ? "Working Notes" : undefined}
+              title={collapsed ? `Working Notes${openCount > 0 ? ` (${openCount} open)` : ""}` : undefined}
             >
-              <span className={SidebarStyles.navIcon} aria-hidden="true"><PanelsTopLeft size={16} /></span>
+              <span className={`${SidebarStyles.navIcon} ${SidebarStyles.navIconBadged}`} aria-hidden="true">
+                <PanelsTopLeft size={16} />
+                {collapsed && openCount > 0 && <span className={SidebarStyles.railBadge}>{openCount}</span>}
+              </span>
               <span className={`${SidebarStyles.label} ${SidebarStyles.workingLabel}`}>
                 Working Notes
                 {openCount > 0 && (
@@ -193,7 +225,7 @@ export function Sidebar() {
             <button
               type="button"
               className={`${SidebarStyles.wsDisclosure} ${wsExpanded ? "" : SidebarStyles.wsDisclosureCollapsed}`}
-              onClick={() => setWsExpanded((v) => !v)}
+              onClick={() => setSidebarPrefs({ wsExpanded: !wsExpanded })}
               aria-label={wsExpanded ? "Collapse workspaces" : "Expand workspaces"}
               aria-expanded={wsExpanded}
             >
@@ -221,7 +253,7 @@ export function Sidebar() {
                         setWsMenu({ x: e.clientX, y: e.clientY, id: w.id })
                       }}
                     >
-                      <span className={SidebarStyles.navIcon} aria-hidden="true">{w.icon || <Folder size={16} />}</span>
+                      <span className={SidebarStyles.navIcon} style={{ color: workspaceColor(w) }} aria-hidden="true">{w.icon || <Folder size={16} />}</span>
                       <span className={SidebarStyles.label}>{w.name}</span>
                     </NavLink>
                     <button
@@ -258,26 +290,32 @@ export function Sidebar() {
           <span className={SidebarStyles.navIcon}>{ICONS.ai}</span>
           <span className={SidebarStyles.label}>AI</span>
         </NavLink>
-        {sidebarActions.map((a) => (
-          <button
-            key={`${a.pluginId}:${a.id}`}
-            type="button"
-            className={itemClass(false)}
-            onClick={() => runPluginAction(a, {})}
-            title={collapsed ? a.label : `${a.label} — ${a.pluginName}`}
-          >
-            <span className={SidebarStyles.navIcon} aria-hidden="true">{a.icon}</span>
-            <span className={`${SidebarStyles.label} ${SidebarStyles.pluginLabel}`}>{a.label}</span>
-          </button>
-        ))}
+        {sidebarActions.length > 0 && (
+          // Actions run rather than navigate: set them apart from the routes above.
+          <div className={SidebarStyles.pluginGroup} role="group" aria-label="Plugins">
+            <span className={`${SidebarStyles.label} ${SidebarStyles.groupLabel}`} aria-hidden="true">Plugins</span>
+            {sidebarActions.map((a) => (
+              <button
+                key={`${a.pluginId}:${a.id}`}
+                type="button"
+                className={itemClass(false)}
+                onClick={() => runPluginAction(a, {})}
+                title={collapsed ? a.label : `${a.label} — ${a.pluginName}`}
+              >
+                <span className={SidebarStyles.navIcon} aria-hidden="true">{a.icon}</span>
+                <span className={`${SidebarStyles.label} ${SidebarStyles.pluginLabel}`}>{a.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </nav>
 
       <div className={SidebarStyles.sidebarBottom}>
         {jobs.length > 0 && (
           <div className={SidebarStyles.transcribeFooter}>
-            {trayOpen && (
-              <div className={SidebarStyles.transcribeTray}>
-                <div className={SidebarStyles.transcribeTrayHead}>Transcribing</div>
+            {trayOpen && createPortal(
+              <div ref={trayRef} className={SidebarStyles.transcribeTray} style={trayPos}>
+                <div className={SidebarStyles.transcribeTrayHead}>Transcriptions</div>
                 {jobs.map((j) => (
                   <div key={j.id} className={SidebarStyles.transcribeItem}>
                     <span className={SidebarStyles.transcribeStatus}>
@@ -290,15 +328,22 @@ export function Sidebar() {
                     </div>
                   </div>
                 ))}
-              </div>
+              </div>,
+              document.body,
             )}
             <button
+              ref={toggleRef}
+              type="button"
               className={SidebarStyles.transcribeToggle}
               onClick={() => setTrayOpen((o) => !o)}
-              title="Transcription jobs"
+              aria-expanded={trayOpen}
+              title={collapsed ? transcribeLabel : "Transcription jobs"}
+              aria-label={collapsed ? transcribeLabel : undefined}
             >
-              {runningCount > 0 && <span className={SidebarStyles.transcribeDot} />}
-              <span className={SidebarStyles.label}>Transcribing{runningCount > 0 ? ` (${runningCount})` : ""}</span>
+              {runningCount > 0 ? <span className={SidebarStyles.transcribeDot} />
+                : errorCount > 0 ? <AlertTriangle size={14} className={SidebarStyles.transcribeWarn} aria-hidden="true" />
+                : <Check size={14} className={SidebarStyles.transcribeOk} aria-hidden="true" />}
+              <span className={SidebarStyles.label}>{transcribeLabel}</span>
               {!collapsed && <span className={SidebarStyles.transcribeChevron}>{trayOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</span>}
             </button>
           </div>
