@@ -8,6 +8,7 @@ import { Link2, List, Network, Route, Scan, SlidersHorizontal, X } from 'lucide-
 import ForceGraph2D, { ForceGraphMethods } from 'react-force-graph-2d'
 import { useGraph } from '../../hooks/useGraph'
 import { usePersistentViewState, useViewState } from '../../hooks/useViewState'
+import { useActiveVaultId } from '../../hooks/useVaults'
 import { nodesWithinHops } from './neighbourhood'
 import { buildTimelineSteps, linkKey, visibleAtStep } from './timeline'
 import { TimelineBar } from './TimelineBar'
@@ -494,9 +495,21 @@ export function GraphView({ onUpdate, onRemove, onCreate, scopeIds, scopeNoun = 
   const [datePreset, setDatePreset] = useViewState<DatePreset>('graph.datePreset', 'all')
   const [orphansOnly, setOrphansOnly] = useViewState('graph.orphansOnly', false)
 
-  // Groups (color categories of notes).
+  // Groups (color categories of notes) — per vault: a tag/title group from one
+  // vault means nothing in another. Groups saved before this were one global
+  // list; the first vault to open the graph claims them (the one in use).
   // Stored shape may be legacy ({query}) or junk — always read through migrateGroups.
-  const [rawGroups, setRawGroups] = usePersistentViewState<unknown>('graph.groups', [])
+  const activeVaultId = useActiveVaultId()
+  const [rawGroups, setRawGroups] = usePersistentViewState<unknown>(`graph.groups.${activeVaultId}`, () => {
+    try {
+      const legacy = localStorage.getItem('jnana.view.graph.groups')
+      if (legacy == null) return []
+      localStorage.removeItem('jnana.view.graph.groups')
+      return JSON.parse(legacy)
+    } catch {
+      return []
+    }
+  })
   const groups = useMemo(() => migrateGroups(rawGroups), [rawGroups])
   const setGroups = useCallback(
     (fn: (prev: GraphGroup[]) => GraphGroup[]) => setRawGroups((prev: unknown) => fn(migrateGroups(prev))),
