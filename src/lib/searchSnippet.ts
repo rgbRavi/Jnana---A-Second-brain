@@ -8,6 +8,11 @@
 export function plainText(content: string | undefined): string {
   if (!content) return ''
   return content
+    .replace(/(^|\n)[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(\n[ \t]*(`{3,}|~{3,})[ \t]*(?=\n|$)|$)/g, '$1') // fenced code / table blocks
+    .replace(/^[ \t]*(#{1,6}|>|[-*+]|\d+\.)[ \t]+/gm, '') // leading markdown syntax
+    .split('\n')
+    .filter((l) => /[\p{L}\p{N}]/u.test(l)) // skip lines with no word characters
+    .join('\n')
     .replace(/!\[[^\]]*\]\((.*?)\)/g, ' ')
     .replace(/\[([^\]]+)\]\((.*?)\)/g, '$1')
     .replace(/\[\[(.*?)\]\]/g, '$1')

@@ -41,11 +41,21 @@ export async function createNoteIndex(notes: Note[], attachmentText?: Map<string
 }
 
 export function searchNotes(query: string, index: MiniSearch<IndexedNote>): SearchResult[] {
-  if (!query.trim()) return []
+  const q = query.trim().toLowerCase()
+  if (!q) return []
 
-  return index.search(query, {
+  const results = index.search(query, {
     boost: { title: 3, tags: 2, content: 1 },
     prefix: true,
-    fuzzy: 0.2,
+    fuzzy: (term) => (term.length >= 5 ? 0.2 : false),
   })
+
+  // Exact title (2) / whole-word title hit (1) first; stable sort keeps score order otherwise.
+  const esc = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const whole = new RegExp('(^|[^\\p{L}\\p{N}])' + esc + '($|[^\\p{L}\\p{N}])', 'u')
+  const rank = (r: SearchResult) => {
+    const t = String(r.title ?? '').toLowerCase().trim()
+    return t === q ? 2 : whole.test(t) ? 1 : 0
+  }
+  return results.map((r) => ({ r, k: rank(r) })).sort((a, b) => b.k - a.k).map((x) => x.r)
 }
