@@ -20,6 +20,7 @@ import {
   setActiveTab,
   setActiveGroup,
   setSplitSizes,
+  equalizeSplit,
   reconcile,
   splitBeside,
   openNoteAt,
@@ -30,6 +31,7 @@ import {
 } from './layout'
 import { getActiveVaultId, setActiveVaultId, useActiveVaultId } from '../../../hooks/useVaults'
 import { DEFAULT_VAULT_ID } from '../../../types'
+import { rememberClosedTab } from './closedTabs'
 
 export type NotesSubView = 'gallery' | 'working'
 
@@ -166,7 +168,9 @@ export function openNoteInWorking(noteId: string, vaultId?: string) {
 }
 
 export function closeWorkingTab(noteId: string, groupId?: string) {
-  commitLayout(closeTab(getWorkingLayout(), noteId, groupId))
+  const layout = getWorkingLayout()
+  if (layout.root && groupOf(layout.root, noteId)) rememberClosedTab({ noteId, vaultId: getActiveVaultId() })
+  commitLayout(closeTab(layout, noteId, groupId))
 }
 
 export function splitWorkingGroup(groupId: string, dir: 'row' | 'col', moveNoteId?: string) {
@@ -216,6 +220,10 @@ export function setWorkingActiveGroup(groupId: string) {
 
 export function setWorkingSplitSizes(splitId: string, sizes: number[]) {
   commitLayout(setSplitSizes(getWorkingLayout(), splitId, sizes))
+}
+
+export function equalizeWorkingSplit(splitId: string) {
+  commitLayout(equalizeSplit(getWorkingLayout(), splitId))
 }
 
 /** Drop tabs whose notes aren't in `existingIds` (the active vault's notes) —

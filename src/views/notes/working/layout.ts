@@ -408,3 +408,37 @@ export function reconcile(layout: WorkingLayout, existingIds: Set<string>): Work
   if (root === layout.root && activeGroup === layout.activeGroup) return layout
   return { root, activeGroup }
 }
+
+/** Reset a split's children to equal shares (divider double-click). */
+export function equalizeSplit(layout: WorkingLayout, splitId: string): WorkingLayout {
+  if (!layout.root) return layout
+  const root = transform(layout.root, splitId, (n) =>
+    n.kind === 'split' ? { ...n, sizes: evenSizes(n.children.length) } : n,
+  )
+  return root ? { ...layout, root } : layout
+}
+
+/** Relative floor for any pane (fraction of its split). */
+export const MIN_PANE_FRACTION = 0.12
+/** Absolute floor so nested splits can't get unusably small. */
+export const MIN_PANE_PX = 260
+
+/** Smallest share a pane may take of a split `totalPx` long with `count` panes:
+ *  the px floor when every pane can fit at that size, else just the fraction. */
+export function minPaneFraction(totalPx: number, count: number): number {
+  const px = totalPx > 0 && count * MIN_PANE_PX <= totalPx ? MIN_PANE_PX / totalPx : 0
+  return Math.max(MIN_PANE_FRACTION, px)
+}
+
+/** Divider move: the child at `index` takes `first` of its pair's combined share,
+ *  clamped so neither side drops below `min` (a pair too small for two floors
+ *  splits evenly). Returns the new sizes; `sizes` itself is untouched. */
+export function resizePair(sizes: number[], index: number, first: number, min: number): number[] {
+  const pair = sizes[index] + sizes[index + 1]
+  const lo = Math.min(min, pair / 2)
+  const f = Math.min(Math.max(first, lo), pair - lo)
+  const next = sizes.slice()
+  next[index] = f
+  next[index + 1] = pair - f
+  return next
+}

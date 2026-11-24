@@ -444,6 +444,8 @@ export function ChatComposer({
       const el = document.elementFromPoint(p.x / dpr, p.y / dpr)
       return !!el && !!boxRef.current?.contains(el)
     }
+    // Browser dev / tests have no webview — nothing to subscribe to.
+    if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return () => {}
     void getCurrentWebview()
       .onDragDropEvent((event) => {
         const payload = event.payload

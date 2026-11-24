@@ -211,6 +211,11 @@
   max-width: 150px;
 }
 
+.tabIcon {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
 .tabClose {
   background: transparent;
   border: none;
@@ -252,6 +257,15 @@
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.tabActionsFull { display: contents; }
+.tabMoreBtn { display: none; }
+
+/* Narrow strip: the four actions fold into one ⋯ menu. */
+@container (max-width: 400px) {
+  .tabActionsFull { display: none; }
+  .tabMoreBtn { display: flex; }
 }
 
 .tabActionBtn:hover {

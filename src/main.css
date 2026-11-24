@@ -201,6 +201,14 @@ body {
   background: transparent;
 }
 
+/* No up/down arrow buttons on any scrollbar (global; component scrollbars
+   must not re-add them). */
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 /* ───────────────────────────────────────────────────────────────────────────
    Shared global classes.
    These are referenced by views/components via plain (non-module) class names
