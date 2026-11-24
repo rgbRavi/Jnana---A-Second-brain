@@ -10,7 +10,7 @@ import { toast } from '../../lib/toast'
 import { plural } from '../../lib/plural'
 import { formatBytes, getDataDir, getStorageStats, revealInFolder, type StorageStats } from '../../core/data'
 import { SettingActionRow, SettingButton, SettingPanel, SettingSection } from './SettingLayout'
-import icon from '../../assets/jnana-icon.png'
+import { JnanaMark } from '../JnanaMark'
 import styles from './AboutPanel.module.css'
 
 // Where the complete corresponding source lives. AGPL §13 requires that users of
@@ -69,7 +69,7 @@ export function AboutPanel() {
     <SettingPanel>
       {/* Identity: what this is, its version, and where to go next. */}
       <div className={styles.identity}>
-        <img className={styles.icon} src={icon} alt="" width={56} height={56} />
+        <JnanaMark size={56} />
         <div className={styles.identityText}>
           <p className={styles.appName}>Jnana</p>
           <p className={styles.meta}>
