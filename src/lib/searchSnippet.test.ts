@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { describe, it, expect } from 'vitest'
-import { snippetAround, splitHighlight } from './searchSnippet'
+import { plainText, snippetAround, splitHighlight } from './searchSnippet'
 
 describe('snippetAround', () => {
   const text = 'a'.repeat(200) + ' needle ' + 'b'.repeat(200)
@@ -37,5 +37,13 @@ describe('splitHighlight', () => {
   })
   it('returns one text node when nothing matches', () => {
     expect(splitHighlight('nothing here', ['zzz'])).toEqual([{ text: 'nothing here', hit: false }])
+  })
+})
+
+describe('plainText fences', () => {
+  it('drops fenced table blocks', () => {
+    const t = plainText('Intro\n```table\n,,,\n,,,\n```\nAfter')
+    expect(t).toBe('Intro After')
+    expect(t).not.toContain('```')
   })
 })
