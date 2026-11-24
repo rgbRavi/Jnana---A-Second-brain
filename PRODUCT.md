@@ -12,7 +12,7 @@ web
 
 Jnana's primary user is a **student** organizing course material, notes, PDFs, and media over a term — studying, quizzing, and connecting ideas. Researchers are a close second: depth-first knowledge workers building a long-lived linked corpus and doing grounded synthesis over their own sources. Beyond those, casual users keep a personal knowledge base at whatever depth suits them.
 
-Rather than guess, Jnana **asks who you are on first run** (student / researcher / casual / prefer-not-to-say) and adapts the interface to match, so the same product can serve a first-year student and a career researcher without forcing either into the other's workflow. The design default optimizes for the student, but no path is second-class.
+Rather than guess, Jnana **asks who you are on first run** (student / researcher / professional / personal notes / just exploring) plus how comfortable you are with note-linking apps (new / used one before / power user). The answers only decide which tour cards you see and how deep the tour goes; nothing is locked in, and you can change your mind by replaying the tour. The same product can serve a first-year student and a career researcher without forcing either into the other's workflow. The design default optimizes for the student, but no path is second-class.
 
 The shared context is someone working alone, on their own machine, with their own material — often for a long focused session (writing, linking notes, marking up a PDF, synthesizing a week of reading). The job to be done: turn a pile of notes and media into connected, retrievable, trustworthy knowledge.
 
@@ -37,11 +37,11 @@ Jnana should explicitly **not** look or feel like:
 - **Cluttered / overwhelming knowledge tools** — Notion/Obsidian at their busiest, with too many panels, chrome, and options competing at once and high cognitive load by default.
 - **Toy-like / gimmicky software** — rounded-everything, oversized playful illustrations, gamified badges that undermine that this is a serious thinking tool.
 
-The default target is **minimum, calm surface**. Personality and intensity are opt-in, not imposed: onboarding also asks *"what do you want Jnana to look like?"* — default, max-power, minimalist, casual, fun, wonky — so the user chooses their register instead of the product picking one loud aesthetic for everyone.
+The default target is **minimum, calm surface**. Personality and intensity stay opt-in, never imposed: the product should not pick one loud aesthetic for everyone.
 
 ## Design Principles
 
-- **Ask, then adapt.** First-run asks who the user is and how they want Jnana to look; the interface meets them there instead of forcing one workflow or aesthetic on everyone. Adaptivity is a first-class product behavior, not a settings afterthought.
+- **Ask, then adapt.** First-run asks who the user is and how experienced they are, and the tour meets them there. Adapting the interface itself (an appearance question, such as default / minimalist / max-power, and role-based defaults for layout and surfaces) is a future roadmap item, not built yet. Adaptivity is a first-class product behavior, not a settings afterthought.
 - **Calm by default, power on demand.** The resting state is quiet and low-chrome so thinking comes forward; density, speed, and advanced controls reveal themselves when the user reaches for them (keyboard, rails, command palette) rather than crowding the default view.
 - **Trust is a design surface.** Local-first ownership, no hidden network calls, portability, and reversible/destructive-action confirmations are things the user should be able to *feel* in the UI — privacy and control are part of the craft, not fine print.
 - **The tool recedes; the knowledge stands forward.** Chrome, panels, and controls stay subordinate to the user's own content — their notes, graph, media, and connections are the interface's subject.

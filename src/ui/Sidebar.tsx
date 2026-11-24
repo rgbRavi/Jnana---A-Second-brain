@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useState } from "react"
+import { JnanaMark } from './JnanaMark'
 import { NavLink, useNavigate, useLocation } from "react-router-dom"
 import { useTranscription } from "../context/TranscriptionContext"
 import { useSidebarPrefs, toggleSidebarCollapsed, setSidebarPrefs } from "../hooks/useSidebarPrefs"
@@ -80,11 +81,8 @@ export function Sidebar() {
       <div className={SidebarStyles.sidebarLogo}>
         <div className={SidebarStyles.logoRow}>
           <span className={SidebarStyles.logoBrand}>
-            <span className={SidebarStyles.logoMark} aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M9.5 4.5A2.5 2.5 0 0 0 7 7a2.5 2.5 0 0 0-1.5 2.3c0 .6.2 1.1.6 1.5A2.5 2.5 0 0 0 6 13c0 1 .6 1.9 1.5 2.3A2 2 0 0 0 9.5 18 2 2 0 0 0 12 16V6a2 2 0 0 0-2.5-1.5Z" />
-                <path d="M14.5 4.5A2.5 2.5 0 0 1 17 7a2.5 2.5 0 0 1 1.5 2.3c0 .6-.2 1.1-.6 1.5A2.5 2.5 0 0 1 18 13c0 1-.6 1.9-1.5 2.3A2 2 0 0 1 14.5 18 2 2 0 0 1 12 16" />
-              </svg>
+            <span className={SidebarStyles.logoMark}>
+              <JnanaMark />
             </span>
             <span className={SidebarStyles.wordmark}>
               <h1>Jnana</h1>

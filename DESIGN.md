@@ -252,6 +252,11 @@ The system is **flat and tonal by default.** Depth comes from stacking four neut
 - **Active state:** Text and icon go to `var(--accent)` over a soft `accent-soft` wash — the Violet Lamp marking "you are here." Never a full-saturation accent fill on the whole item.
 - **Collapsible:** The rail collapses to a thin icon strip (structural responsive behavior, not fluid type); the file-explorer second sidebar and right toolbar rail follow the same collapse pattern.
 
+### Brand Mark
+- **Glyph:** ज्ञ (jña, from *jñāna*, knowledge), outlined from Noto Sans Devanagari Bold (OFL). Height is 60% of the 24-unit tile, centred, nudged 0.2 down.
+- **Tile:** 24x24, radius 6. In-app ([JnanaMark.tsx](src/ui/JnanaMark.tsx)): `--accent` at 18% fill, accent glyph, fill only (no hairline, so it doesn't read as a header button). App icon and favicon ([app-icon.svg](src-tauri/icons/app-icon.svg), [jnana.svg](public/jnana.svg)): solid `#7c6af7`, white glyph, fixed colours.
+- **Rules:** minimum size 16px; don't recolour beyond accent, or violet + white.
+
 ### Signature Component — The Composer Pill
 Jnana's most distinctive control: a collapsed "take a note" **pill** (`border-radius: 999px`, `1px solid var(--border-hover)`, `--text-2`) floating at the bottom of the content area, tracking both sidebars. It casts a real shadow (it floats); on hover its border warms to `var(--accent)` and text to `--text-1`. Clicking expands it into the full docked composer. It embodies the North Star: the writing surface is quietly present, out of the way, one click from ready.
 
