@@ -72,18 +72,25 @@ export const DEFAULT_SUGGEST_SOURCE: SuggestionSource = 'tags'
 
 /** Sensible default heights (grid rows) per widget. */
 const DEFAULT_H: Record<SectionId, number> = {
-  quickActions: 4,
+  quickActions: 9,
   dailySummary: 4,
   continueLearning: 8,
-  favourites: 7,
-  insights: 6,
-  graphSnapshot: 15,
+  favourites: 8,
+  insights: 7,
+  graphSnapshot: 12,
   projects: 7,
-  recentImports: 7,
-  activityHeatmap: 5,
+  recentImports: 9,
+  activityHeatmap: 8,
   backgroundTasks: 4,
 }
-const MIN_H: Partial<Record<SectionId, number>> = { graphSnapshot: 6 }
+const MIN_H: Partial<Record<SectionId, number>> = {
+  quickActions: 6,
+  favourites: 6,
+  insights: 6,
+  activityHeatmap: 6,
+  recentImports: 6,
+  graphSnapshot: 9,
+}
 
 /** Lay all sections out in two half-width columns, packed shortest-column-first. */
 export function defaultGrid(sections: SectionId[] = ALL_SECTIONS): GridItem[] {

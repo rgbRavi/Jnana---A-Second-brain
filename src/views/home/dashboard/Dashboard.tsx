@@ -20,7 +20,7 @@ import { useDashboardData } from './useDashboardData'
 import { useDashboardPrefs } from './useDashboardPrefs'
 import { SECTIONS } from './registry'
 import { DashboardCard } from './components/DashboardCard'
-import { DashboardGrid } from './components/DashboardGrid'
+import { DashboardGrid, compact } from './components/DashboardGrid'
 import { HeroSection, type DashboardActions } from './sections'
 import { CustomizePanel } from './CustomizePanel'
 import { LayoutSwitcher } from './LayoutSwitcher'
@@ -142,9 +142,9 @@ export function Dashboard() {
     !(id === 'continueLearning' && !data.loading && data.continueLearning.length <= 1)
 
   // Visible items, with collapsed ones shrunk to header height.
-  const layout: GridItem[] = prefs.active.grid
+  const layout: GridItem[] = compact(prefs.active.grid
     .filter((g) => isVisible(g.i))
-    .map((g) => (prefs.isCollapsed(g.i) ? { ...g, h: COLLAPSED_H } : g))
+    .map((g) => (prefs.isCollapsed(g.i) ? { ...g, h: COLLAPSED_H } : g)))
 
   const onLayoutChange = (next: GridItem[]) => {
     const byId = new Map(next.map((it) => [it.i, it]))

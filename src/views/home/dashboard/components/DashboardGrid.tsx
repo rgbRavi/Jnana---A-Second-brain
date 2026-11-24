@@ -37,7 +37,7 @@ function stack(items: GridItem[], cols: number): GridItem[] {
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
 
-function collides(a: GridItem, b: GridItem): boolean {
+export function collides(a: GridItem, b: GridItem): boolean {
   if (a.i === b.i) return false
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
 }

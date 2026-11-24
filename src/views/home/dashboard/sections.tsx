@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Bot, File, FileText, FileUp, Film, Image, Link2, Mic, Music, Paperclip, Search, SearchX, SquarePen, Star, Tag, Unlink } from 'lucide-react'
 import styles from './Dashboard.module.css'
 import { preview, relativeTime } from './format'
 import { useWheelHorizontal } from './useWheelHorizontal'
 import type { Note } from '../../../types'
-import type { DashboardData } from './useDashboardData'
+import type { ContinueItem, DashboardData } from './useDashboardData'
+import { noteDisplayTitle } from '../../../lib/noteTypes'
 import { QuickActionButton } from './components/QuickActionButton'
 import { toast } from '../../../lib/toast'
 import { openCommandPalette, PALETTE_SHORTCUT } from '../../../ui/CommandPalette'
@@ -41,10 +42,23 @@ export interface SectionProps {
   actions: DashboardActions
 }
 
+/** Most recent item not yet finished (input is most-recent-first); falls back to the first. */
+export function pickHero(items: ContinueItem[]): ContinueItem | undefined {
+  return items.find((i) => Math.round(i.progress * 100) < 100) ?? items[0]
+}
+
+function ShowAll({ total, open, onToggle }: { total: number; open: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" className={styles.showAll} onClick={onToggle}>
+      {open ? 'Show less' : `Show all (${total})`}
+    </button>
+  )
+}
+
 // ── Hero (always-on): resume row ────────────────────────
 export function HeroSection({ data, actions }: SectionProps) {
   if (data.loading) return <Skeleton height={72} radius={10} />
-  const item = data.continueLearning[0]
+  const item = pickHero(data.continueLearning)
   // No reading history yet: fall back to the most recently touched note.
   const latest = item ? undefined : data.notes.reduce<Note | undefined>((a, n) => (!a || n.updatedAt > a.updatedAt ? n : a), undefined)
   const note = item?.note ?? latest
@@ -62,7 +76,7 @@ export function HeroSection({ data, actions }: SectionProps) {
     <div className={styles.resume}>
       <div className={styles.resumeBody}>
         <span className={styles.resumeKicker}>{item ? 'Pick up where you left off' : 'Latest note'}</span>
-        <span className={styles.resumeTitle}>{note.title || 'Untitled'}</span>
+        <span className={styles.resumeTitle}>{noteDisplayTitle(note)}</span>
         {item ? (
           <>
             <span className={styles.resumeMeta}>
@@ -114,7 +128,8 @@ export function ContinueLearningSection({ data, actions }: SectionProps) {
   useWheelHorizontal(rowRef)
   if (data.loading) return <SkeletonRows rows={2} />
   // The hero already shows the most recent one; this card is the rest.
-  const rest = data.continueLearning.slice(1)
+  const hero = pickHero(data.continueLearning)
+  const rest = data.continueLearning.filter((i) => i !== hero)
   if (rest.length === 0)
     return <p className={styles.empty}>Nothing else in progress. Notes you start reading show up here.</p>
   return (
@@ -123,7 +138,7 @@ export function ContinueLearningSection({ data, actions }: SectionProps) {
         const pct = Math.round(item.progress * 100)
         return (
           <button key={item.note.id} type="button" className={styles.learnCard} onClick={() => actions.openNote(item.note)}>
-            <span className={styles.learnTitle}>{item.note.title || 'Untitled'}</span>
+            <span className={styles.learnTitle}>{noteDisplayTitle(item.note)}</span>
             <span className={styles.learnMeta}>
               {relativeTime(item.lastOpenedAt)} · {item.linkedCount} link{item.linkedCount === 1 ? '' : 's'} ·{' '}
               {item.readingTimeMin} min read
@@ -141,23 +156,28 @@ export function ContinueLearningSection({ data, actions }: SectionProps) {
 
 // ── Favourites ──────────────────────────────────────────
 export function FavouritesSection({ data, actions }: SectionProps) {
+  const [all, setAll] = useState(false)
   if (data.loading) return <SkeletonRows rows={2} />
   if (data.favourites.length === 0)
     return <p className={styles.empty}>Star a note in the editor to pin it here.</p>
+  const favs = all ? data.favourites : data.favourites.slice(0, 4)
   return (
+    <>
     <div className={styles.favGrid}>
-      {data.favourites.map((n) => (
+      {favs.map((n) => (
         <button key={n.id} type="button" className={styles.favCard} onClick={() => actions.openNote(n)}>
           <span className={styles.favStar} aria-hidden="true">
             <Star size={16} fill="currentColor" />
           </span>
           <span className={styles.favBody}>
-            <span className={styles.favTitle}>{n.title || 'Untitled'}</span>
+            <span className={styles.favTitle}>{noteDisplayTitle(n)}</span>
             <span className={styles.favPreview}>{preview(n.content, 64) || 'No content'}</span>
           </span>
         </button>
       ))}
     </div>
+    {data.favourites.length > 4 && <ShowAll total={data.favourites.length} open={all} onToggle={() => setAll(!all)} />}
+    </>
   )
 }
 
@@ -222,11 +242,14 @@ const TYPE_ICON: Record<string, ReactNode> = {
   document: <File size={16} />,
 }
 export function RecentImportsSection({ data, actions }: SectionProps) {
+  const [all, setAll] = useState(false)
   if (data.loading) return <SkeletonRows rows={3} />
   if (data.recentImports.length === 0) return <p className={styles.empty}>No imports yet. Add a PDF, image or recording from the composer and it shows up here.</p>
+  const imports = all ? data.recentImports : data.recentImports.slice(0, 3)
   return (
+    <>
     <div className={styles.importList}>
-      {data.recentImports.map((m) => (
+      {imports.map((m) => (
         <button
           key={m.filename}
           type="button"
@@ -241,7 +264,7 @@ export function RecentImportsSection({ data, actions }: SectionProps) {
             {TYPE_ICON[m.mediaType] ?? <Paperclip size={16} />}
           </span>
           <span className={styles.importMeta}>
-            <span className={styles.importTitle}>{m.noteTitle || 'Untitled'}</span>
+            <span className={styles.importTitle}>{m.noteTitle || m.filename}</span>
             <span className={styles.importSub}>
               {m.mediaType} · {relativeTime(m.createdAt)}
             </span>
@@ -249,6 +272,8 @@ export function RecentImportsSection({ data, actions }: SectionProps) {
         </button>
       ))}
     </div>
+    {data.recentImports.length > 3 && <ShowAll total={data.recentImports.length} open={all} onToggle={() => setAll(!all)} />}
+    </>
   )
 }
 
