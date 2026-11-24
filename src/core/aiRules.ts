@@ -132,7 +132,7 @@ export async function foldLegacyRules(): Promise<{ moved: number }> {
       /* ignore */
     }
     if (moved > 0) {
-      toast.info('Your AI Rules were moved into your instructions (Settings -> AI, and each project). You can edit them there.', 8000)
+      toast.info('Your AI Rules were moved into your instructions (Settings → AI, and each project). You can edit them there.', 8000)
     }
     return { moved }
   } catch (err) {
