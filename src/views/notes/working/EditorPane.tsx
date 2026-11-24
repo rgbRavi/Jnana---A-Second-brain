@@ -177,7 +177,7 @@ export function EditorPane({ noteId }: { noteId: string }) {
     const n = notesRef.current.find((x) => x.id === noteId)
     if (!n || deletedRef.current) return
     const { title: t, content: c, tags: tg } = draftRef.current
-    if (t.trim() === n.title && c.trim() === (n.content || '') && sameUserTags(tg, n.tags)) {
+    if (t.trim() === n.title.trim() && c.trim() === (n.content || '').trim() && sameUserTags(tg, n.tags)) {
       setStatus('saved')
       return
     }
@@ -251,7 +251,7 @@ export function EditorPane({ noteId }: { noteId: string }) {
   // Debounced autosave on any draft change.
   useEffect(() => {
     if (seededFor.current !== noteId || !note) return
-    if (title.trim() === note.title && content.trim() === (note.content || '') && sameUserTags(tags, note.tags)) {
+    if (title.trim() === note.title.trim() && content.trim() === (note.content || '').trim() && sameUserTags(tags, note.tags)) {
       setStatus((st) => (st === 'dirty' ? 'saved' : st))
       return
     }

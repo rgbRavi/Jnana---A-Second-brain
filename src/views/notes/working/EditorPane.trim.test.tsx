@@ -43,4 +43,14 @@ describe('EditorPane trimmed save comparison', () => {
     await new Promise((r) => setTimeout(r, 20))
     expect(update).toHaveBeenCalledTimes(1)
   })
+
+  it('does not save a stored note just because its content ends in whitespace', async () => {
+    update.mockClear()
+    Object.assign(note, { title: 'Imported ', content: 'body\n\n' })
+    const { unmount } = render(<EditorPane noteId="n1" />)
+    await new Promise((r) => setTimeout(r, 1000))
+    unmount()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(update).not.toHaveBeenCalled()
+  })
 })
