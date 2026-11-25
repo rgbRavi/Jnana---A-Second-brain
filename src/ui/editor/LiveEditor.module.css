@@ -187,20 +187,26 @@
   margin: 0;
   accent-color: var(--accent);
 }
-.host :global(.cm-search [name='close']) {
+.host :global(.cm-panel.cm-search [name='close']) {
   top: 50%;
   right: var(--space-sm);
   transform: translateY(-50%);
-  width: 26px;
-  height: 26px;
-  font-size: 1.1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  font-family: var(--font-body);
+  font-size: 1.5rem;
   line-height: 1;
-  color: var(--text-2);
-  background: transparent;
+  color: var(--text-1);
+  background: var(--surface-2);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
-.host :global(.cm-search [name='close']:hover) { color: var(--text-1); background: var(--surface-hover); }
+.host :global(.cm-panel.cm-search [name='close']:hover) { background: var(--surface-hover); border-color: var(--border-control-hover); }
 .host :global(.cm-searchMatch) {
   background: color-mix(in srgb, var(--accent) 22%, transparent);
   outline: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
