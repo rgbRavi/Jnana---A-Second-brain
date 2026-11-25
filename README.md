@@ -59,7 +59,21 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
   title doesn't exist yet, choose **Create** to link a new note (materialized on first click)
 - **Working Notes** — a tabbed, splittable editor "desk" under **Notes → Working Notes** (or
   **Ctrl/⌘+Shift+E**): open notes as tabs, split panes and drag notes between them, edit two notes
-  side by side, and autosave as you type. Tabs and the split layout are restored on relaunch.
+  side by side, and autosave as you type. Tabs and the split layout are restored on relaunch, and
+  switching tabs keeps your cursor and scroll position. **Ctrl+Tab / Ctrl+Shift+Tab** (or
+  Ctrl+PgDn/PgUp) cycle tabs, **Ctrl+Shift+T** reopens a closed tab, **Alt+1…9** jumps to a pane, and
+  double-clicking a divider evens the panes out. Narrow panes fold their header and tab actions so
+  nothing falls off the edge.
+- **Find & replace in a note** — **Ctrl/⌘+F** in the editor (match case, regex, whole word, replace all)
+- **Quick Note** — the "Click to take a note" pill on Home and Notes opens a capture sheet;
+  **Ctrl/⌘+Enter** saves it. An unsaved draft is kept (even across a restart or crash) until you
+  save or discard it
+- **Comfortable reading width** — text is capped to a readable column, centred; **⋮ → Full width**
+  turns it off. Edit mode shows a word count and when the note was last edited.
+- **Right-click menus everywhere** — note cards (bulk actions when several are selected), tabs, the
+  file explorer, the graph and its list view, Links-panel rows, wikilinks and images, Trash and
+  Workspaces all share one note menu (Open · Open in split · Reveal in file explorer · Rename · Delete,
+  plus anything plugins add); **Shift+F10** opens it from the keyboard
 - **Peek modal** — clicking a note anywhere else (Home, Search, AI, Canvas, workspaces) opens a
   quick read view; **Edit in Working Notes ↗** jumps it to the desk. Expand it to fill the content
   area with the ⤢/⤡ toggle.
@@ -106,8 +120,9 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
 - Multiple named canvases per workspace; stored in the portable [JSON Canvas](https://jsoncanvas.org) shape
 
 ### Command palette
-- Global **Ctrl/⌘-`** to fuzzy-jump to any note, switch workspaces, or run a command
-  (including **Open Working Notes**)
+- Global **Ctrl/⌘+K** (Ctrl/⌘-` also works) to jump to any note, switch workspaces, or run a
+  command (including **Open Working Notes**). Opens on your recent notes; title matches rank first,
+  a typo is forgiven, and when nothing matches you can **create a note** from what you typed
 - **Ctrl/⌘+Shift+E** — jump to the Working Notes desk from anywhere (toggles back to the gallery
   when you're already there)
 
@@ -174,11 +189,10 @@ through Rust to only the host you configured.
 - **Hybrid providers** — chat and embeddings are independent: e.g. embed locally with Ollama while
   chatting through a cloud API
 - **Workspace scope** — the sidebar workspace switcher also points AI chat at the whole vault or a single workspace
-- **Adaptive Rules** — write reusable instructions ("Rules"), tick which apply per chat or per project
-  (a project shares its rules with every chat under it), and Jnana keeps re-injecting them so the AI
-  stays on-instruction deep into long conversations. How and when rules refresh — and how they're
-  selected — is configurable in **Settings → How the AI answers**, and all the AI-powered options
-  fall back safely to the cheap defaults when no AI is set up
+- **Instruction reminders** — your system prompt, chat instructions and project instructions are
+  re-sent to the model every few messages (or once a chat gets long), so the AI stays on-instruction
+  deep into long conversations. The cadence is configurable in **Settings → How the AI answers →
+  Reminders**. (Rules from earlier versions were moved into your instructions automatically.)
 - **Index staleness** — flags notes edited since they were last indexed, with a one-click re-index
 - **One chat, grounding on demand** — a normal streaming chat, plus **Analyze / Ask / Quiz** over a
   topic, a time range, or any set of notes you tick. A line above the composer always says what Send
