@@ -6,13 +6,14 @@
 //  - commands: entries surfaced in the command palette
 //  - block panels: a right-rail panel described as data and drawn by the host
 //  - fences: a fenced code language a plugin turns into blocks
+//  - dashboard cards: a Home grid card described as data and drawn by the host
 // Same reactive pattern as noteTypes (version + subscribe) so hosts re-render when a
 // plugin registers/unregisters live. A plugin registers through `ctx.ui`; the
 // registry tears these down when the plugin is unregistered.
 
 import type { ComponentType } from 'react'
 import type { LucideIcon } from 'lucide-react'
-import type { PluginBlockPanel, PluginFence, PluginSettingsDefinition } from './pluginApi'
+import type { PluginBlockPanel, PluginDashboardCard, PluginFence, PluginSettingsDefinition } from './pluginApi'
 import type { PluginBlock } from './pluginBlocks'
 import { sanitizeBlocks } from './pluginBlocks'
 
@@ -148,6 +149,71 @@ export function unregisterBlockPanel(id: string): void {
 
 export function listBlockPanels(): StoredBlockPanel[] {
   return Array.from(blockPanels.values())
+}
+
+// ── Dashboard cards (a Home grid card described as data) ──
+
+export const MAX_DASHBOARD_CARDS = 3
+const MAX_CARD_TITLE = 40
+const SAFE_CARD_ID = /^[\w.:-]{1,64}$/
+
+/** A plugin card's id in the dashboard grid. Namespaced so two plugins can reuse a card id. */
+export type DashboardCardKey = `plugin:${string}`
+export const dashboardCardKey = (pluginId: string, id: string): DashboardCardKey => `plugin:${pluginId}:${id}`
+
+/** A dashboard card as stored: the plugin's declaration, already sanitized. */
+export interface StoredDashboardCard {
+  key: DashboardCardKey
+  pluginId: string
+  id: string
+  title: string
+  blocks: PluginBlock[]
+  onAction?: (actionId: string) => void
+}
+
+const dashboardCards = new Map<DashboardCardKey, StoredDashboardCard>()
+
+/** Declare or replace a dashboard card. Re-registering the same id is how a plugin
+ *  updates it. Returns false (and stores nothing) for an unsafe id or a card past
+ *  the per-plugin limit; the caller logs the refusal. */
+export function registerDashboardCard(pluginId: string, card: PluginDashboardCard): boolean {
+  if (typeof card.id !== 'string' || !SAFE_CARD_ID.test(card.id)) return false
+  const key = dashboardCardKey(pluginId, card.id)
+  if (!dashboardCards.has(key)) {
+    let owned = 0
+    for (const c of dashboardCards.values()) if (c.pluginId === pluginId) owned += 1
+    if (owned >= MAX_DASHBOARD_CARDS) return false
+  }
+  const title = Array.from(typeof card.title === 'string' ? card.title.trim() : '')
+    .slice(0, MAX_CARD_TITLE)
+    .join('')
+  dashboardCards.set(key, {
+    key,
+    pluginId,
+    id: card.id,
+    title: title || pluginId,
+    blocks: sanitizeBlocks(card.blocks),
+    onAction: card.onAction,
+  })
+  changed()
+  return true
+}
+
+/** Drop every card a plugin contributed. */
+export function unregisterDashboardCards(pluginId: string): void {
+  let removed = false
+  for (const [key, c] of dashboardCards) {
+    if (c.pluginId === pluginId) removed = dashboardCards.delete(key) || removed
+  }
+  if (removed) changed()
+}
+
+export function listDashboardCards(): StoredDashboardCard[] {
+  return Array.from(dashboardCards.values())
+}
+
+export function getDashboardCard(key: string): StoredDashboardCard | undefined {
+  return dashboardCards.get(key as DashboardCardKey)
 }
 
 // ── Fences (a plugin renders ```lang blocks) ──

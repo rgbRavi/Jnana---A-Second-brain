@@ -1,8 +1,8 @@
 # Plugin Testbed
 
 A plugin that exists to be **poked at**. It claims every plugin surface at once —
-attachments, a React rail panel, a block panel, a fenced-block renderer, command
-hotkeys and a settings pane — and reports pass/fail for each, so a capability that
+attachments, a React rail panel, a block panel, a dashboard card, a fenced-block
+renderer, command hotkeys and a settings pane — and reports pass/fail for each, so a capability that
 silently stops working shows up instead of merely being absent.
 
 This is **not** a reference sample. Copy
@@ -51,6 +51,11 @@ Press **Run checks** in the blocks panel: it re-registers itself with the new
 table, which is how a block panel updates. The panel deliberately includes an
 unknown `html` block — nothing should render for it, and no `<script>` text should
 appear anywhere.
+
+On **Home**, a **Testbed card** appears below your other cards. **Ping** re-registers
+it with a new count (that is how a card updates). Move or resize it, disable the
+plugin (the card goes, nothing else moves), re-enable it: it comes back where you
+left it. Customize lists it and can hide it.
 
 ### 3. Fenced blocks
 

@@ -29,6 +29,8 @@ export type WorkerToHost =
   /** Declare (or replace) a right-rail panel as data — a worker can't render, so
    *  it describes the panel and the host draws it. */
   | { k: 'panel'; id: string; title: string; blocks: unknown }
+  /** Declare (or replace) a Home dashboard card as data, same idea as `panel`. */
+  | { k: 'card'; id: string; title: string; blocks: unknown }
   /** Claim a fenced code language; the host will ask for a render per fence. */
   | { k: 'fence'; lang: string }
   /** Contribute a theme (validated host-side before it reaches the Theme Studio). */
@@ -66,6 +68,8 @@ export type HostToWorker =
   | { k: 'settingsChanged'; values: Record<string, unknown> }
   /** A button in one of this plugin's block panels was pressed. */
   | { k: 'action'; panelId: string; actionId: string }
+  /** A button in one of this plugin's dashboard cards was pressed. */
+  | { k: 'cardAction'; cardId: string; actionId: string }
   /** Render one fenced block: the host is showing a note that contains it. */
   | { k: 'render'; id: number; lang: string; source: string }
   /** Shut down: run `destroy()`, then reply `bye`. */

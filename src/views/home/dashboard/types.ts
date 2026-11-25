@@ -6,6 +6,7 @@
 // can drag to move and drag any edge/corner to resize; the grid auto-compacts.
 
 import type { SuggestionSource } from '../../../core/graph/suggestedLinks'
+import type { DashboardCardKey } from '../../../lib/pluginContributions'
 
 export type SectionId =
   | 'quickActions'
@@ -18,6 +19,12 @@ export type SectionId =
   | 'recentImports'
   | 'backgroundTasks'
   | 'activityHeatmap'
+
+/** A grid item: a built-in section, or a plugin card (`plugin:<pluginId>:<cardId>`). */
+export type DashboardItemId = SectionId | DashboardCardKey
+export const isPluginItem = (id: unknown): id is DashboardCardKey => typeof id === 'string' && id.startsWith('plugin:')
+/** Starting height (rows) of a plugin card the dashboard hasn't placed before. */
+export const PLUGIN_CARD_H = 8
 
 /** Canonical section set + default order. New widgets are appended here. */
 export const ALL_SECTIONS: SectionId[] = [
@@ -41,7 +48,7 @@ export const COLLAPSED_H = 2
 
 /** One widget's grid placement (units, not pixels — matches RGL LayoutItem). */
 export interface GridItem {
-  i: SectionId
+  i: DashboardItemId
   x: number
   y: number
   w: number
@@ -55,8 +62,8 @@ export interface DashboardLayout {
   name: string
   /** Grid placement for every section (hidden ones keep a position for when shown). */
   grid: GridItem[]
-  hidden: SectionId[]
-  collapsed: SectionId[]
+  hidden: DashboardItemId[]
+  collapsed: DashboardItemId[]
   builtin?: boolean
 }
 
