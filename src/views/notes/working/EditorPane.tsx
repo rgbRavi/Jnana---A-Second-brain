@@ -175,7 +175,8 @@ export function EditorPane({ noteId }: { noteId: string }) {
 
   const flushSave = useCallback(async () => {
     const n = notesRef.current.find((x) => x.id === noteId)
-    if (!n || deletedRef.current) return
+    // Never seeded (the note hadn't loaded yet): the draft is blank, not an edit.
+    if (!n || deletedRef.current || seededFor.current !== noteId) return
     const { title: t, content: c, tags: tg } = draftRef.current
     if (t.trim() === n.title.trim() && c.trim() === (n.content || '').trim() && sameUserTags(tg, n.tags)) {
       setStatus('saved')
@@ -221,8 +222,11 @@ export function EditorPane({ noteId }: { noteId: string }) {
   // Seed drafts when the pane switches to a different note. Deliberately keyed
   // on noteId only (not note identity) so our own autosave — which gives the
   // note a fresh object on every save — doesn't clobber in-flight edits.
+  // `!!note` re-runs it when the note first *arrives*: after a page reload the
+  // pane mounts before notes load, and seeding only on noteId left the draft
+  // empty for good (and the unmount flush then saved that empty draft over the note).
   useEffect(() => {
-    if (!note) return
+    if (!note || seededFor.current === noteId) return
     setTitle(note.title)
     setContent(note.content || '')
     setTags(note.tags)
@@ -233,7 +237,7 @@ export function EditorPane({ noteId }: { noteId: string }) {
     setModeState(modeByNote.get(noteId) ?? 'edit')
     maxProgressRef.current = 0
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [noteId])
+  }, [noteId, !!note])
 
   // Adopt changes made to this note from *elsewhere* (e.g. a rename elsewhere
   // rewriting its [[links]]) while the draft has no unsaved edits — otherwise
