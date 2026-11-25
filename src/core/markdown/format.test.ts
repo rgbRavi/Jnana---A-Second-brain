@@ -174,6 +174,15 @@ describe('minimalChange', () => {
     expect(minimalChange('same', 'same')).toEqual({ from: 4, to: 4, insert: '' })
     expect(minimalChange('aa', 'aaa')).toEqual({ from: 2, to: 2, insert: 'a' })
   })
+
+  it('formatting a selection touches only that span (a whole-doc replace made the editor scroll jump to the top)', () => {
+    const doc = 'line\n'.repeat(200) + 'Hello world\n' + 'tail\n'.repeat(200)
+    const from = doc.indexOf('world')
+    const r = applyFormat(doc, from, from + 5, 'bold')
+    const c = minimalChange(doc, r.text)
+    expect(c.from).toBeGreaterThanOrEqual(from - 2)
+    expect(c.to).toBeLessThanOrEqual(from + 5)
+  })
 })
 
 describe('moveMediaBlock', () => {

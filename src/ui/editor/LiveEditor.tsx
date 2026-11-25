@@ -564,7 +564,7 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     const text = view.state.doc.toString()
     const result = applyFormat(text, from, to, kind)
     view.dispatch({
-      changes: { from: 0, to: text.length, insert: result.text },
+      changes: minimalChange(text, result.text),
       selection: { anchor: result.selStart, head: result.selEnd },
     })
     if (kind.startsWith('align')) clearLegacyMediaAlignment(text, from, to)
@@ -598,7 +598,7 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     const text = view.state.doc.toString()
     const result = applyColor(text, from, to, color)
     view.dispatch({
-      changes: { from: 0, to: text.length, insert: result.text },
+      changes: minimalChange(text, result.text),
       selection: { anchor: result.selStart, head: result.selEnd },
     })
     view.focus()
@@ -611,7 +611,7 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     const text = view.state.doc.toString()
     const result = applyHighlight(text, from, to, color)
     view.dispatch({
-      changes: { from: 0, to: text.length, insert: result.text },
+      changes: minimalChange(text, result.text),
       selection: { anchor: result.selStart, head: result.selEnd },
     })
     view.focus()
