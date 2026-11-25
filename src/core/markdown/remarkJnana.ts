@@ -166,13 +166,16 @@ export function remarkJnana() {
           if (part) lines[lines.length - 1].push({ type: 'text', value: part })
         })
       }
-      // Embeds sharing a line split its width (MarkdownLite reads data-row-size),
-      // matching the editor's countLineMedia — web-page cards don't count.
+      // Embeds sharing a line split its width by saved size: each gets its
+      // row-mates' media keys (data-row-keys, JSON) so MarkdownLite can total
+      // their weights — the editor's row pre-pass, web-page cards excluded.
       for (const line of lines) {
         const row = line.filter((c) => c.type === 'image' && c.alt !== 'webpage')
+        if (row.length < 2) continue
+        const keys = row.map((img) => String(((img.data ?? {}) as HData).hProperties?.['data-media-key'] ?? ''))
         for (const img of row) {
           const data = (img.data ?? {}) as HData
-          img.data = { ...data, hProperties: { ...data.hProperties, 'data-row-size': row.length } } as typeof img.data
+          img.data = { ...data, hProperties: { ...data.hProperties, 'data-row-keys': JSON.stringify(keys) } } as typeof img.data
         }
       }
       const aligns = lines.map((line) => takeMarker(line[0]))

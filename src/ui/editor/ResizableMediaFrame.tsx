@@ -12,7 +12,7 @@
 
 import { useRef, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react'
-import { mediaRowMaxPx, mediaRowStyle, setMediaLayoutDebounced, type MediaLayout } from '../../core/mediaLayout'
+import { mediaRowStyle, mediaWeight, ROW_GAP_PX, rowWidthForDisplay, setMediaLayoutDebounced, type MediaLayout } from '../../core/mediaLayout'
 import styles from './ResizableMediaFrame.module.css'
 
 interface Props {
@@ -20,8 +20,12 @@ interface Props {
   mediaKey: string
   /** The size loaded from note_media_layout, if any. */
   layout: MediaLayout | undefined
-  /** How many embeds share this one's markdown line — they split the row's width. */
+  /** How many embeds share this one's markdown line, and their summed weights
+   *  (saved widths, see mediaWeight) — the row splits the line by weight. */
   rowSize: number
+  rowTotal: number
+  /** Live width during a resize, so row-mates re-share the line as it changes. */
+  onResize?: (mediaKey: string, layout: MediaLayout) => void
   children: (layout: MediaLayout | undefined) => ReactNode
   onMoveUp?: () => void
   onMoveDown?: () => void
@@ -32,7 +36,7 @@ interface Props {
 
 const MIN_WIDTH = 80
 
-export function ResizableMediaFrame({ noteId, mediaKey, layout, rowSize, children, onMoveUp, onMoveDown, onDragStart }: Props) {
+export function ResizableMediaFrame({ noteId, mediaKey, layout, rowSize, rowTotal, onResize, children, onMoveUp, onMoveDown, onDragStart }: Props) {
   const frameRef = useRef<HTMLSpanElement>(null)
   const gestureRef = useRef<{ startX: number; startWidth: number } | null>(null)
   // Once the user resizes this session, that takes precedence over the
@@ -49,38 +53,44 @@ export function ResizableMediaFrame({ noteId, mediaKey, layout, rowSize, childre
   const handleResizeDown = (e: React.PointerEvent) => {
     e.preventDefault()
     e.stopPropagation()
-    // Start from the *rendered* width and clamp to what the line allows: in a
-    // shared row the frame's max-width (mediaRowStyle) caps the embed, so a
-    // saved width above the cap made the handle move an invisible number.
+    // Work in *shown* pixels: the handle follows the pointer, starting from the
+    // rendered width (a saved width can exceed what a shared row shows). In a
+    // row, the shown size maps back to a saved width via rowWidthForDisplay, so
+    // growing one embed past the fit point shrinks its row-mates in proportion.
     const frame = frameRef.current
     const line = frame?.closest('.cm-line')
     const cs = line ? getComputedStyle(line) : null
     const lineWidth = line && cs ? line.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) : Infinity
-    const maxWidth = Math.floor(mediaRowMaxPx(lineWidth, rowSize))
-    const startWidth = Math.min(frame?.getBoundingClientRect().width ?? effective?.width ?? 320, maxWidth)
+    const inRow = rowSize > 1
+    const available = lineWidth - rowSize * ROW_GAP_PX
+    const rest = rowTotal - mediaWeight(effective)
+    const maxShown = inRow ? available - MIN_WIDTH * (rowSize - 1) : lineWidth
+    const startWidth = Math.min(frame?.getBoundingClientRect().width ?? effective?.width ?? 320, maxShown)
     gestureRef.current = { startX: e.clientX, startWidth }
+    let last: MediaLayout | null = null
 
     const onMove = (ev: PointerEvent) => {
       if (!gestureRef.current) return
-      const dragged = Math.round(gestureRef.current.startWidth + (ev.clientX - gestureRef.current.startX))
-      const width = Math.max(MIN_WIDTH, Math.min(maxWidth, dragged))
-      setLiveLayout({ ...effective, width })
+      const shown = Math.max(MIN_WIDTH, Math.min(maxShown, gestureRef.current.startWidth + (ev.clientX - gestureRef.current.startX)))
+      const width = Math.round(inRow ? rowWidthForDisplay(shown, rest, available) : shown)
+      last = { ...effective, width }
+      setLiveLayout(last)
+      // Always report: row-mates re-share live, and a rebuilt widget (after a
+      // move) reads its width from the editor's map, not this frame's state.
+      onResize?.(mediaKey, last)
     }
     const onUp = () => {
       gestureRef.current = null
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
-      setLiveLayout((cur) => {
-        if (cur) persist(cur, true)
-        return cur
-      })
+      if (last) persist(last, true)
     }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
   }
 
   return (
-    <span className={styles.frame} ref={frameRef} style={mediaRowStyle(rowSize)} data-media-key={mediaKey} onClick={(e) => e.stopPropagation()}>
+    <span className={styles.frame} ref={frameRef} style={mediaRowStyle(rowSize, mediaWeight(effective), rowTotal - mediaWeight(layout) + mediaWeight(effective))} data-media-key={mediaKey} onClick={(e) => e.stopPropagation()}>
       <span className={styles.toolbar}>
         {onDragStart && (
           <button

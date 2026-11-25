@@ -13,7 +13,7 @@ import { DocRefChip } from './DocRefChip'
 import { remarkJnana } from '../../core/markdown/remarkJnana'
 import { remarkBreaks } from '../../core/markdown/remarkBreaks'
 import { colorAnyTokenRegex, highlightBackground, resolveColor } from '../../core/markdown/colors'
-import { getMediaLayout, alignmentTextAlign, mediaRowStyle, type MediaLayout } from '../../core/mediaLayout'
+import { getMediaLayout, alignmentTextAlign, mediaRowStyle, mediaWeight, type MediaLayout } from '../../core/mediaLayout'
 import {
   AudioEmbed,
   CodeBlock,
@@ -128,12 +128,15 @@ export function MarkdownLite({ content, noteId = '', lazy = true, fullscreen = f
   }
 
   const components = useMemo(() => {
-    // Embeds sharing a line (data-row-size, from remarkJnana) split its width —
-    // the read-mode twin of the editor's ResizableMediaFrame row sizing.
+    // Embeds sharing a line (data-row-keys, from remarkJnana) split its width by
+    // saved size — the read-mode twin of the editor's ResizableMediaFrame sizing.
     const img: Components['img'] = (props) => {
-      const rowSize = Number(hastProperties(props.node)['data-row-size'] ?? 1)
-      if (rowSize < 2) return embed(props)
-      return <span className={MdStyles.mediaRowItem} style={mediaRowStyle(rowSize)}>{embed(props)}</span>
+      const props_ = hastProperties(props.node)
+      const rowKeys = JSON.parse(String(props_['data-row-keys'] ?? '[]')) as string[]
+      if (rowKeys.length < 2) return embed(props)
+      const total = rowKeys.reduce((sum, k) => sum + mediaWeight(layoutMap.get(k)), 0)
+      const weight = mediaWeight(layoutMap.get(String(props_['data-media-key'] ?? '')))
+      return <span className={MdStyles.mediaRowItem} style={mediaRowStyle(rowKeys.length, weight, total)}>{embed(props)}</span>
     }
 
     const embed = ({ alt, src, node }: { alt?: string; src?: string; node?: HastElement }) => {

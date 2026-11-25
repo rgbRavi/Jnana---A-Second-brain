@@ -24,7 +24,7 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, typ
 import { syntaxTree } from '@codemirror/language'
 import type { SyntaxNode } from '@lezer/common'
 import type { Note } from '../../types'
-import { countLineMedia, type MediaLayout } from '../../core/mediaLayout'
+import { mediaWeight, type MediaLayout } from '../../core/mediaLayout'
 import type { TableEditMode } from '../../hooks/useComposerOptions'
 import type { TableMeta } from '../../core/table'
 import {
@@ -66,6 +66,9 @@ export interface LiveContext {
    *  Owned by LiveEditor (it has the EditorView for hit-testing). Stable ref so
    *  widget eq() checks don't recreate the React root on rebuilds. */
   onMediaDragStart: (mediaKey: string, event: ReactPointerEvent) => void
+  /** Live width while an embed is being resized, so its row-mates re-share the
+   *  line as it grows/shrinks (they read the row total from `mediaLayout`). Stable ref. */
+  onMediaResize: (mediaKey: string, layout: MediaLayout) => void
   /** How ```table blocks appear while editing: 'widget' renders a live grid
    *  (via the table StateField below), 'inline' leaves the raw CSV fence. */
   tableEditMode: TableEditMode
@@ -171,6 +174,8 @@ class VideoWidget extends MediaWidget<{
   moveMedia: LiveContext['moveMedia']
   onMediaDragStart: LiveContext['onMediaDragStart']
   rowSize: number
+  rowTotal: number
+  onMediaResize: LiveContext['onMediaResize']
 }> {
   renderWidget() {
     return (
@@ -182,6 +187,8 @@ class VideoWidget extends MediaWidget<{
         onMoveDown={() => this.props.moveMedia(this.props.mediaKey, 'down')}
         onDragStart={(e) => this.props.onMediaDragStart(this.props.mediaKey, e)}
         rowSize={this.props.rowSize}
+        rowTotal={this.props.rowTotal}
+        onResize={this.props.onMediaResize}
       >
         {(layout) => <VideoEmbed url={this.props.url} videoIndex={this.props.index} lazy={this.props.lazy} layout={layout} />}
       </ResizableMediaFrame>
@@ -199,6 +206,8 @@ class AudioWidget extends MediaWidget<{
   moveMedia: LiveContext['moveMedia']
   onMediaDragStart: LiveContext['onMediaDragStart']
   rowSize: number
+  rowTotal: number
+  onMediaResize: LiveContext['onMediaResize']
 }> {
   renderWidget() {
     return (
@@ -210,6 +219,8 @@ class AudioWidget extends MediaWidget<{
         onMoveDown={() => this.props.moveMedia(this.props.mediaKey, 'down')}
         onDragStart={(e) => this.props.onMediaDragStart(this.props.mediaKey, e)}
         rowSize={this.props.rowSize}
+        rowTotal={this.props.rowTotal}
+        onResize={this.props.onMediaResize}
       >
         {(layout) => (
           <AudioEmbed url={this.props.url} audioIndex={this.props.index} noteId={this.props.noteId} lazy={this.props.lazy} layout={layout} />
@@ -228,6 +239,8 @@ class YouTubeWidget extends MediaWidget<{
   moveMedia: LiveContext['moveMedia']
   onMediaDragStart: LiveContext['onMediaDragStart']
   rowSize: number
+  rowTotal: number
+  onMediaResize: LiveContext['onMediaResize']
 }> {
   renderWidget() {
     return (
@@ -239,6 +252,8 @@ class YouTubeWidget extends MediaWidget<{
         onMoveDown={() => this.props.moveMedia(this.props.mediaKey, 'down')}
         onDragStart={(e) => this.props.onMediaDragStart(this.props.mediaKey, e)}
         rowSize={this.props.rowSize}
+        rowTotal={this.props.rowTotal}
+        onResize={this.props.onMediaResize}
       >
         {(layout) => <YouTubeEmbed url={this.props.url} lazy={this.props.lazy} layout={layout} />}
       </ResizableMediaFrame>
@@ -255,6 +270,8 @@ class PdfWidget extends MediaWidget<{
   moveMedia: LiveContext['moveMedia']
   onMediaDragStart: LiveContext['onMediaDragStart']
   rowSize: number
+  rowTotal: number
+  onMediaResize: LiveContext['onMediaResize']
   view: EditorView
 }> {
   renderWidget() {
@@ -267,6 +284,8 @@ class PdfWidget extends MediaWidget<{
         onMoveDown={() => this.props.moveMedia(this.props.mediaKey, 'down')}
         onDragStart={(e) => this.props.onMediaDragStart(this.props.mediaKey, e)}
         rowSize={this.props.rowSize}
+        rowTotal={this.props.rowTotal}
+        onResize={this.props.onMediaResize}
       >
         {(layout) => (
           <PdfEmbed
@@ -293,6 +312,8 @@ class ImageWidget extends MediaWidget<{
   moveMedia: LiveContext['moveMedia']
   onMediaDragStart: LiveContext['onMediaDragStart']
   rowSize: number
+  rowTotal: number
+  onMediaResize: LiveContext['onMediaResize']
 }> {
   renderWidget() {
     return (
@@ -304,6 +325,8 @@ class ImageWidget extends MediaWidget<{
         onMoveDown={() => this.props.moveMedia(this.props.mediaKey, 'down')}
         onDragStart={(e) => this.props.onMediaDragStart(this.props.mediaKey, e)}
         rowSize={this.props.rowSize}
+        rowTotal={this.props.rowTotal}
+        onResize={this.props.onMediaResize}
       >
         {(layout) => <ImageEmbed url={this.props.url} altText={this.props.alt} lazy={this.props.lazy} fullscreen={false} layout={layout} />}
       </ResizableMediaFrame>
@@ -470,6 +493,30 @@ function buildDecorations(view: EditorView, context: LiveContext): LiveSets {
   // Scanned before the tree walk so an explicit text alignment wins over a
   // media row's saved one in `alignLine`'s one-per-line dedupe.
   const tree = syntaxTree(state)
+
+  // Shared media rows (mediaRowStyle): each line's embed count + summed weight,
+  // in a pre-pass so every widget knows its whole row when it's built. Keys use
+  // the same url#ordinal walk as the main pass below (web-page cards excluded).
+  const rows = new Map<number, { size: number; total: number }>()
+  const rowOrdinals = new Map<string, number>()
+  tree.iterate({
+    enter(ref) {
+      if (ref.name !== 'Image') return undefined
+      const marks = ref.node.getChildren('LinkMark')
+      const urlNode = ref.node.getChild('URL')
+      if (marks.length < 4 || !urlNode) return false
+      const url = text.slice(urlNode.from, urlNode.to)
+      const ordinal = rowOrdinals.get(url) ?? 0
+      rowOrdinals.set(url, ordinal + 1)
+      if (text.slice(marks[0].to, marks[1].from) === 'webpage') return false
+      const line = state.doc.lineAt(ref.from).number
+      const row = rows.get(line) ?? { size: 0, total: 0 }
+      row.size += 1
+      row.total += mediaWeight(context.mediaLayout.get(`${url}#${ordinal}`))
+      rows.set(line, row)
+      return false
+    },
+  })
   const alignRe = lineAlignRegex()
   let am: RegExpExecArray | null
   while ((am = alignRe.exec(text)) !== null) {
@@ -595,37 +642,38 @@ function buildDecorations(view: EditorView, context: LiveContext): LiveSets {
         // the embed onto its own line — only while it's rendered as a widget.
         const applyAlign = () => { if (layout?.alignment) alignLine(from, layout.alignment) }
         const drag = context.onMediaDragStart
-        const rowSize = countLineMedia(state.doc.lineAt(from).text)
+        const { size: rowSize, total: rowTotal } = rows.get(state.doc.lineAt(from).number) ?? { size: 1, total: 0 }
+        const onMediaResize = context.onMediaResize
 
         if (alt === 'video') {
           const idx = videoIndex++
           applyAlign()
           builder.add(from, to, Decoration.replace({
-            widget: new VideoWidget({ url, index: idx, lazy: context.lazy, noteId: context.noteId, mediaKey, layout, moveMedia: context.moveMedia, onMediaDragStart: drag, rowSize }),
+            widget: new VideoWidget({ url, index: idx, lazy: context.lazy, noteId: context.noteId, mediaKey, layout, moveMedia: context.moveMedia, onMediaDragStart: drag, rowSize, rowTotal, onMediaResize }),
           }))
         } else if (alt === 'audio') {
           const idx = audioIndex++
           applyAlign()
           builder.add(from, to, Decoration.replace({
-            widget: new AudioWidget({ url, index: idx, noteId: context.noteId, lazy: context.lazy, mediaKey, layout, moveMedia: context.moveMedia, onMediaDragStart: drag, rowSize }),
+            widget: new AudioWidget({ url, index: idx, noteId: context.noteId, lazy: context.lazy, mediaKey, layout, moveMedia: context.moveMedia, onMediaDragStart: drag, rowSize, rowTotal, onMediaResize }),
           }))
         } else if (alt === 'youtube') {
           applyAlign()
           builder.add(from, to, Decoration.replace({
-            widget: new YouTubeWidget({ url, lazy: context.lazy, noteId: context.noteId, mediaKey, layout, moveMedia: context.moveMedia, onMediaDragStart: drag, rowSize }),
+            widget: new YouTubeWidget({ url, lazy: context.lazy, noteId: context.noteId, mediaKey, layout, moveMedia: context.moveMedia, onMediaDragStart: drag, rowSize, rowTotal, onMediaResize }),
           }))
         } else if (alt === 'pdf') {
           const idx = pdfIndex++
           applyAlign()
           builder.add(from, to, Decoration.replace({
-            widget: new PdfWidget({ url, noteId: context.noteId, pdfIndex: idx, mediaKey, layout, moveMedia: context.moveMedia, onMediaDragStart: drag, rowSize, view }),
+            widget: new PdfWidget({ url, noteId: context.noteId, pdfIndex: idx, mediaKey, layout, moveMedia: context.moveMedia, onMediaDragStart: drag, rowSize, rowTotal, onMediaResize, view }),
           }))
         } else if (alt === 'webpage') {
           builder.add(from, to, Decoration.replace({ widget: new WebpageWidget({ url }) }))
         } else {
           applyAlign()
           builder.add(from, to, Decoration.replace({
-            widget: new ImageWidget({ url, alt, lazy: context.lazy, noteId: context.noteId, mediaKey, layout, moveMedia: context.moveMedia, onMediaDragStart: drag, rowSize }),
+            widget: new ImageWidget({ url, alt, lazy: context.lazy, noteId: context.noteId, mediaKey, layout, moveMedia: context.moveMedia, onMediaDragStart: drag, rowSize, rowTotal, onMediaResize }),
           }))
         }
         return false

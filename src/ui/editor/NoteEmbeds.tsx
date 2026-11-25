@@ -1090,9 +1090,12 @@ export function ImageEmbed({
   const [isFullscreen, setIsFullscreen] = useState(false)
   const handleClick = fullscreen ? (e: React.MouseEvent) => { e.stopPropagation(); setIsFullscreen(true) } : undefined
 
+  // A size the user set wins over the default height cap — otherwise a tall
+  // image stops widening at 400px tall while its frame keeps growing.
+  const imgClass = layout?.width ? `${MdStyles.noteImage} ${MdStyles.noteImageSized}` : MdStyles.noteImage
   const imgEl = url.startsWith('jnana-asset://')
-    ? <AsyncImage filename={url.replace('jnana-asset://', '')} alt={altText} className={MdStyles.noteImage} lazy={lazy} />
-    : <img src={url} alt={altText} className={MdStyles.noteImage} />
+    ? <AsyncImage filename={url.replace('jnana-asset://', '')} alt={altText} className={imgClass} lazy={lazy} />
+    : <img src={url} alt={altText} className={imgClass} />
 
   return (
     <>

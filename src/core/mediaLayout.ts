@@ -41,24 +41,35 @@ export function alignmentTextAlign(alignment: MediaAlignment | undefined): Media
   return alignment
 }
 
-const ROW_GAP_PX = 8
+export const ROW_GAP_PX = 8
+/** Share-weight for an embed with no saved width (its natural size isn't known up front). */
+const DEFAULT_MEDIA_WEIGHT = 480
 
-/** Sizing for one of `rowSize` embeds sharing a markdown line, so the row fits
- *  side by side instead of wrapping each oversized embed onto its own line.
- *  Applied to the editor's frame and read-mode's row wrapper alike. */
-export function mediaRowStyle(rowSize: number): CSSProperties | undefined {
-  if (rowSize < 2) return undefined
-  return { maxWidth: `calc(${100 / rowSize}% - ${ROW_GAP_PX}px)`, marginInlineEnd: ROW_GAP_PX }
+/** An embed's weight in a shared row: its saved width, else a nominal one. */
+export function mediaWeight(layout: MediaLayout | undefined): number {
+  return layout?.width ?? DEFAULT_MEDIA_WEIGHT
 }
 
-/** The pixel width `mediaRowStyle` caps each of `rowSize` embeds to, in a container `width` px wide. */
-export function mediaRowMaxPx(width: number, rowSize: number): number {
-  return rowSize < 2 ? width : width / rowSize - ROW_GAP_PX
+/** Sizing for one of `rowSize` embeds sharing a markdown line (`rowTotal` = the
+ *  row's summed weights). Each is capped at its weight's share of the line, so
+ *  a row that fits shows every embed at its own width, and one that wouldn't
+ *  shrinks them all in proportion — side by side, never wrapping. Applied to
+ *  the editor's frame and read-mode's row wrapper alike. */
+export function mediaRowStyle(rowSize: number, weight: number, rowTotal: number): CSSProperties | undefined {
+  if (rowSize < 2 || rowTotal <= 0) return undefined
+  return {
+    maxWidth: `calc((100% - ${rowSize * ROW_GAP_PX}px) * ${weight / rowTotal})`,
+    marginInlineEnd: ROW_GAP_PX,
+  }
 }
 
-/** Number of row-sharing embeds (`![alt](url)`, web-page cards excluded) on one line of markdown. */
-export function countLineMedia(line: string): number {
-  return [...line.matchAll(/!\[([^\]]*)\]\([^)]+\)/g)].filter((m) => m[1] !== 'webpage').length
+/** The saved width that makes an embed *show* `display` px in a row whose other
+ *  embeds weigh `rest` in total, given `available` px (line minus gaps). While
+ *  the row fits that's `display` itself; past that, every embed shrinks in
+ *  proportion, so the width has to outgrow what's shown — the inverse of
+ *  `available * w / (w + rest) = display`. */
+export function rowWidthForDisplay(display: number, rest: number, available: number): number {
+  return display + rest <= available ? display : (display * rest) / (available - display)
 }
 
 interface MediaLayoutRow {

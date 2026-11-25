@@ -143,9 +143,10 @@ describe('remarkJnana', () => {
 
 describe('remarkJnana media rows', () => {
   const md = '![a](jnana-asset://a.png)![b](jnana-asset://b.png)\ntext under\n\n![c](jnana-asset://c.png)'
-  it('tags embeds sharing a line with the row size', () => {
+  it('tags embeds sharing a line with their row-mates media keys', () => {
     const imgs = findAll(parse(md), 'image')
-    expect(imgs.map((i) => i.data.hProperties['data-row-size'])).toEqual([2, 2, 1])
+    const row = JSON.stringify(['jnana-asset://a.png#0', 'jnana-asset://b.png#0'])
+    expect(imgs.map((i) => i.data.hProperties['data-row-keys'])).toEqual([row, row, undefined])
   })
   it('splits a multi-line media paragraph into line spans so alignment stays on its line', () => {
     const [first] = findAll(parse(md), 'paragraph')

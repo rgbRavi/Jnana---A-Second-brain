@@ -903,3 +903,9 @@
 .mediaRowItem > * {
   max-width: 100%;
 }
+
+/* An image with a saved width fills it (scaled), uncapped in height. */
+.noteImageSized {
+  width: 100%;
+  max-height: none;
+}

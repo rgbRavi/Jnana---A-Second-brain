@@ -338,6 +338,26 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
   // `notes`/`allowNavigate` can change without the doc/selection changing.
   const [mediaLayout, setMediaLayout] = useState<Map<string, MediaLayout>>(new Map())
 
+  // Live widths from an in-progress resize, folded into `mediaLayout` once per
+  // frame so row-mates re-share the line (decorations rebuild from the map).
+  // The batch is taken *outside* the updater, which StrictMode may call twice.
+  const pendingResize = useRef(new Map<string, MediaLayout>())
+  const resizeFrame = useRef(0)
+  const onMediaResize = useCallback((mediaKey: string, layout: MediaLayout) => {
+    pendingResize.current.set(mediaKey, layout)
+    if (resizeFrame.current) return
+    resizeFrame.current = requestAnimationFrame(() => {
+      resizeFrame.current = 0
+      const batch = new Map(pendingResize.current)
+      pendingResize.current.clear()
+      setMediaLayout((prev) => {
+        const next = new Map(prev)
+        batch.forEach((l, k) => next.set(k, l))
+        return next
+      })
+    })
+  }, [])
+
 
   // Rewrite the occurrence-th ```table block's body + meta as a **targeted**
   // range replace (just that block's characters, not the whole doc). Keeping the
@@ -372,8 +392,8 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     view.scrollDOM.scrollTop = st
   }, [])
 
-  const contextRef = useRef<LiveContext>({ notes, noteId, allowNavigate, lazy, mediaLayout, moveMedia, onMediaDragStart, tableEditMode, editTable, deleteTable })
-  contextRef.current = { notes, noteId, allowNavigate, lazy, mediaLayout, moveMedia, onMediaDragStart, tableEditMode, editTable, deleteTable }
+  const contextRef = useRef<LiveContext>({ notes, noteId, allowNavigate, lazy, mediaLayout, moveMedia, onMediaDragStart, onMediaResize, tableEditMode, editTable, deleteTable })
+  contextRef.current = { notes, noteId, allowNavigate, lazy, mediaLayout, moveMedia, onMediaDragStart, onMediaResize, tableEditMode, editTable, deleteTable }
 
   // Loaded async (a local SQLite query, but still after first paint) — nudge
   // the decoration plugin to rebuild once it lands, since loading it doesn't
