@@ -59,7 +59,11 @@
   color: var(--accent);
 }
 
+/* Fills the row so the label sits left whatever precedes it (check slot) and
+   any trailing submenu arrow is pushed right. */
 .itemLabel {
+  flex: 1;
+  text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
 }

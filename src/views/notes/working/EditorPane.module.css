@@ -5,6 +5,9 @@
   min-height: 0;
   min-width: 0;
   --pane-px: 2.5rem;
+  /* The capped column width (≈75ch of the editor's 1.125rem body font), in rem
+     so the title, editor, meta line and reader — each in its own font — share it. */
+  --measure: 47rem;
   padding: 1.75rem 0;
   gap: 1.2rem;
   overflow: hidden;
@@ -196,18 +199,21 @@
   font-size: 0.75rem;
 }
 
-/* Measure cap (~75ch, centred). "Full width" omits .capped. The editor and reading
-   body fill their pane, so auto margins only centre; .meta is a direct pane child
-   and keeps the gutter with a percentage margin. */
+/* Measure cap (--measure, centred). "Full width" omits .capped, and then every
+   part spans the pane. The editor and reader fill their pane (less a --space-lg
+   scrollbar gutter on the right), so auto margins centre their column. */
 .capped .editor :global(.cm-content),
-.capped .readBody > * {
-  max-width: 75ch;
+.capped .readColumn {
+  max-width: var(--measure);
   margin-inline: auto;
 }
 
+/* The title row and meta line are bare pane children: pad them in to that same
+   column. Padding % is the pane's width; mirror the editor's right gutter. */
+.capped .header,
 .capped .meta {
-  max-width: 75ch;
-  margin-inline: max(var(--pane-px), calc((100% - 75ch) / 2));
+  --col-pad: max(0px, calc((100% - 2 * var(--pane-px) - var(--space-lg) - var(--measure)) / 2));
+  padding-inline: var(--col-pad) calc(var(--col-pad) + var(--space-lg));
 }
 
 .recording {

@@ -587,8 +587,11 @@ export function EditorPane({ noteId }: { noteId: string }) {
         )
       ) : (
         <div className={Styles.readBody} ref={bodyRef} onScroll={handleBodyScroll}>
-          <NoteView note={note} content={content} lazy={false} fullscreen />
-          <time className={Styles.time}>{new Date(note.updatedAt).toLocaleString()}</time>
+          {/* A real box for the width cap: NoteView's own wrapper is display:contents. */}
+          <div className={Styles.readColumn}>
+            <NoteView note={note} content={content} lazy={false} fullscreen />
+            <time className={Styles.time}>{new Date(note.updatedAt).toLocaleString()}</time>
+          </div>
         </div>
       )}
     </div>

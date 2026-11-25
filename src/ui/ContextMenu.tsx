@@ -44,6 +44,8 @@ const itemsIn = (root: HTMLElement | null, level: 'top' | 'sub') =>
  *  Generalized from the canvas's CanvasContextMenu for reuse in the note editor. */
 export function ContextMenu({ x, y, items, onClose }: Props) {
   const ref = useRef<HTMLDivElement>(null)
+  // One checkable item gives every item the (blank) check column, so labels line up.
+  const hasChecks = items.some((i) => i.checked !== undefined)
   const subRef = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: x, top: y })
   const [openSubmenu, setOpenSubmenu] = useState<number | null>(null)
@@ -152,6 +154,7 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
         >
           {item.icons ? (
             <div role="group" aria-label={item.label} className={`${styles.iconRow} ${item.separator ? styles.contextSep : ''}`}>
+              {hasChecks && <span className={styles.checkSlot} aria-hidden="true" />}
               <span className={styles.itemLabel}>{item.label}</span>
               {item.icons.map((ic) => (
                 <button
@@ -188,7 +191,7 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
               onClose()
             }}
           >
-            {item.checked !== undefined && (
+            {hasChecks && (
               <span className={styles.checkSlot} aria-hidden="true">{item.checked && <Check size={14} />}</span>
             )}
             <span className={styles.itemLabel}>{item.label}</span>
@@ -207,10 +210,10 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
                   disabled={sub.disabled}
                   onClick={() => { sub.onClick?.(); onClose() }}
                 >
-                  {sub.checked !== undefined && (
+                  {item.children!.some((c) => c.checked !== undefined) && (
                     <span className={styles.checkSlot} aria-hidden="true">{sub.checked && <Check size={14} />}</span>
                   )}
-                  {sub.label}
+                  <span className={styles.itemLabel}>{sub.label}</span>
                 </button>
               ))}
             </div>
