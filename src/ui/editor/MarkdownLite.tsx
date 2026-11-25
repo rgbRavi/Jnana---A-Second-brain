@@ -13,7 +13,7 @@ import { DocRefChip } from './DocRefChip'
 import { remarkJnana } from '../../core/markdown/remarkJnana'
 import { remarkBreaks } from '../../core/markdown/remarkBreaks'
 import { colorAnyTokenRegex, highlightBackground, resolveColor } from '../../core/markdown/colors'
-import { getMediaLayout, alignmentTextAlign, type MediaLayout } from '../../core/mediaLayout'
+import { getMediaLayout, alignmentTextAlign, mediaRowStyle, type MediaLayout } from '../../core/mediaLayout'
 import {
   AudioEmbed,
   CodeBlock,
@@ -128,7 +128,15 @@ export function MarkdownLite({ content, noteId = '', lazy = true, fullscreen = f
   }
 
   const components = useMemo(() => {
-    const img: Components['img'] = ({ alt, src, node }) => {
+    // Embeds sharing a line (data-row-size, from remarkJnana) split its width —
+    // the read-mode twin of the editor's ResizableMediaFrame row sizing.
+    const img: Components['img'] = (props) => {
+      const rowSize = Number(hastProperties(props.node)['data-row-size'] ?? 1)
+      if (rowSize < 2) return embed(props)
+      return <span className={MdStyles.mediaRowItem} style={mediaRowStyle(rowSize)}>{embed(props)}</span>
+    }
+
+    const embed = ({ alt, src, node }: { alt?: string; src?: string; node?: HastElement }) => {
       const url = src ?? ''
       const mediaKey = String(hastProperties(node)['data-media-key'] ?? '')
       const layout = layoutMap.get(mediaKey)
@@ -161,16 +169,26 @@ export function MarkdownLite({ content, noteId = '', lazy = true, fullscreen = f
     // counterpart to the live editor's per-line text-align. Embeds are
     // inline-block (mediaLayoutStyle), so this shifts the whole row without
     // breaking a side-by-side arrangement.
-    const p: Components['p'] = ({ node, children }) => {
-      let textAlign: ReturnType<typeof alignmentTextAlign>
+    // A media paragraph of several lines arrives split into line spans
+    // (remarkJnana), so the alignment lands on the media's own line via `span`.
+    const mediaAlign = (node: HastElement | undefined) => {
       for (const child of node?.children ?? []) {
         if (child.type === 'element' && child.tagName === 'img') {
           const key = String((child.properties ?? {})['data-media-key'] ?? '')
           const aligned = alignmentTextAlign(layoutMap.get(key)?.alignment)
-          if (aligned) { textAlign = aligned; break }
+          if (aligned) return aligned
         }
       }
+      return undefined
+    }
+    const p: Components['p'] = ({ node, children }) => {
+      const textAlign = mediaAlign(node)
       return <p style={textAlign ? { textAlign } : undefined}>{children}</p>
+    }
+    // An explicit `[align:…]` on the line (already in `style`) wins.
+    const span: Components['span'] = ({ node, children, style }) => {
+      const textAlign = style?.textAlign ? undefined : mediaAlign(node)
+      return <span style={textAlign ? { ...style, textAlign } : style}>{children}</span>
     }
 
     const a: Components['a'] = ({ href = '', children }) => {
@@ -260,7 +278,7 @@ export function MarkdownLite({ content, noteId = '', lazy = true, fullscreen = f
     }
 
     return {
-      img, a, p, pre, code,
+      img, a, p, span, pre, code,
       'jnana-wikilink': wikilink,
       'jnana-timestamp': timestamp,
       'jnana-doc-ref': docRef,

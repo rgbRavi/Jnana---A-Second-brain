@@ -23,7 +23,7 @@ import { addWorkspaceNote } from '../../core/workspaces'
 import { TagEditor } from '../TagEditor'
 import { ComposerSuggestions } from '../ai/ComposerSuggestions'
 import { AddContentMenu } from './AddContentMenu'
-import { FormatToolbar } from './FormatToolbar'
+import { AlignToolbar, FormatToolbar } from './FormatToolbar'
 import { LiveEditor, type LiveEditorHandle } from './LiveEditor'
 import Styles from './NoteCreator.module.css'
 import FavStyles from './FavouriteBtn.module.css'
@@ -350,6 +350,7 @@ export function NoteCreator({ onCreate, onUpdate }: Props) {
         <div className={Styles.footer}>
           <AddContentMenu {...toolbarProps} disabled={saving || uploading} />
           <FormatToolbar editorRef={editorRef} disabled={saving || uploading} />
+          <AlignToolbar editorRef={editorRef} disabled={saving || uploading} />
           <span className={Styles.hint}>{formatChord('mod+enter')} to save</span>
           <div className={Styles.footerEnd}>
             {hasDraft && (

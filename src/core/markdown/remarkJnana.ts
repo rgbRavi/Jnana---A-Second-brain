@@ -17,8 +17,8 @@
 
 import { visit } from 'unist-util-visit'
 import { findAndReplace } from 'mdast-util-find-and-replace'
-import type { PhrasingContent, RootContent, Root } from 'mdast'
-import { audioTimestampRegex, docRefRegex, simpleTimestampRegex, videoTimestampRegex, wikilinkRegex } from './tokenPatterns'
+import type { Heading, Paragraph, PhrasingContent, RootContent, Root } from 'mdast'
+import { alignMarkerAnchored, audioTimestampRegex, docRefRegex, simpleTimestampRegex, videoTimestampRegex, wikilinkRegex } from './tokenPatterns'
 import { colorAnyTokenRegex } from './colors'
 
 /** mdast-util-to-hast's `data.hProperties` convention isn't in `@types/mdast`. */
@@ -135,5 +135,55 @@ export function remarkJnana() {
           }),
       ],
     ])
+
+    // Paragraph alignment `[align:…]` (tokenPatterns.ts). Runs after the token
+    // pass so a colour span crossing lines stays one node. Headings take the
+    // style directly; a paragraph's lines (one `\n`-separated line = one
+    // paragraph, as remarkBreaks renders them) become block spans, so each line
+    // aligns on its own. Paragraphs with no marker are left untouched.
+    const markerRe = alignMarkerAnchored()
+    const takeMarker = (first: PhrasingContent | undefined): string | undefined => {
+      if (first?.type !== 'text') return undefined
+      const m = markerRe.exec(first.value)
+      if (m) first.value = first.value.slice(m[0].length)
+      return m?.[1]
+    }
+    visit(tree, 'heading', (node: Heading) => {
+      const align = takeMarker(node.children[0])
+      if (!align) return
+      const data = (node.data ?? {}) as HData
+      node.data = { ...data, hProperties: { ...data.hProperties, style: `text-align:${align}` } } as typeof node.data
+    })
+    visit(tree, 'paragraph', (node: Paragraph) => {
+      const hasMedia = node.children.some((c) => c.type === 'image')
+      if (!hasMedia && !node.children.some((c) => c.type === 'text' && c.value.includes('['))) return
+      const lines: PhrasingContent[][] = [[]]
+      for (const child of node.children) {
+        if (child.type !== 'text') { lines[lines.length - 1].push(child); continue }
+        // ponytail: only top-level text is split; a `\n` inside **bold** etc. stays in its line.
+        child.value.split(/\r?\n/).forEach((part, i) => {
+          if (i > 0) lines.push([])
+          if (part) lines[lines.length - 1].push({ type: 'text', value: part })
+        })
+      }
+      // Embeds sharing a line split its width (MarkdownLite reads data-row-size),
+      // matching the editor's countLineMedia — web-page cards don't count.
+      for (const line of lines) {
+        const row = line.filter((c) => c.type === 'image' && c.alt !== 'webpage')
+        for (const img of row) {
+          const data = (img.data ?? {}) as HData
+          img.data = { ...data, hProperties: { ...data.hProperties, 'data-row-size': row.length } } as typeof img.data
+        }
+      }
+      const aligns = lines.map((line) => takeMarker(line[0]))
+      // A media paragraph is split into lines too, so a media line's saved
+      // alignment (MarkdownLite `span`) justifies that line, not the text under it.
+      if (!aligns.some(Boolean) && !(hasMedia && lines.length > 1)) return
+      node.children = lines.map((line, i) => ({
+        type: 'jnana-line',
+        children: line.length ? line : [{ type: 'break' }],
+        data: { hName: 'span', hProperties: { style: aligns[i] ? `display:block;text-align:${aligns[i]}` : 'display:block' } },
+      })) as unknown as PhrasingContent[]
+    })
   }
 }

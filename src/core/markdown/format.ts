@@ -6,7 +6,18 @@
 // where the selection should land afterward (so the caret/highlight stays
 // sensible instead of jumping to the end). No React, no DOM.
 
-export type FormatKind = 'bold' | 'italic' | 'strike' | 'code' | 'h1' | 'h2' | 'ul' | 'ol' | 'quote' | 'link' | 'codeblock'
+import { alignMarkerAnchored, LINE_PREFIX_SOURCE, type TextAlign } from './tokenPatterns'
+
+export type FormatKind =
+  | 'bold' | 'italic' | 'strike' | 'code' | 'h1' | 'h2' | 'ul' | 'ol' | 'quote' | 'link' | 'codeblock'
+  | 'alignLeft' | 'alignCenter' | 'alignRight' | 'alignJustify'
+
+const ALIGN_KINDS: Record<'alignLeft' | 'alignCenter' | 'alignRight' | 'alignJustify', TextAlign> = {
+  alignLeft: 'left',
+  alignCenter: 'center',
+  alignRight: 'right',
+  alignJustify: 'justify',
+}
 
 export interface FormatResult {
   text: string
@@ -90,6 +101,12 @@ export function applyFormat(text: string, selStart: number, selEnd: number, kind
       return { text: next, selStart: labelStart, selEnd: labelStart }
     }
 
+    case 'alignLeft':
+    case 'alignCenter':
+    case 'alignRight':
+    case 'alignJustify':
+      return applyAlign(text, selStart, selEnd, ALIGN_KINDS[kind])
+
     case 'codeblock': {
       const before = text.slice(0, selStart)
       const selected = text.slice(selStart, selEnd)
@@ -101,6 +118,51 @@ export function applyFormat(text: string, selStart: number, selEnd: number, kind
         : { text: next, selStart: innerStart, selEnd: innerStart }
     }
   }
+}
+
+/** Set the alignment of every line touched by the selection, Word-style: each
+ *  line is a paragraph, its `[align:…]` marker sits after any block prefix
+ *  (see tokenPatterns.ts), and picking the alignment every touched line already
+ *  has toggles them back to left (no marker). Blank lines in a multi-line
+ *  selection are skipped; a lone empty line gets the marker so typing lands
+ *  aligned. The selection is mapped through the edits so it stays put. */
+export function applyAlign(text: string, selStart: number, selEnd: number, align: TextAlign): FormatResult {
+  const lineStart = text.lastIndexOf('\n', selStart - 1) + 1
+  const nextBreak = text.indexOf('\n', selEnd)
+  const lineEnd = nextBreak === -1 ? text.length : nextBreak
+  const prefixRe = new RegExp(LINE_PREFIX_SOURCE)
+  const markerRe = alignMarkerAnchored()
+
+  let pos = lineStart
+  const raw = text.slice(lineStart, lineEnd).split('\n')
+  const lines = raw.map((line) => {
+    const from = pos
+    pos += line.length + 1
+    const prefix = prefixRe.exec(line)?.[0] ?? ''
+    const old = markerRe.exec(line.slice(prefix.length))
+    return { line, from, prefix, old: old?.[0] ?? '', current: (old?.[1] ?? 'left') as TextAlign }
+  }).filter((l) => raw.length === 1 || l.line.trim() !== '')
+
+  const target = align !== 'left' && lines.length > 0 && lines.every((l) => l.current === align) ? 'left' : align
+  const marker = target === 'left' ? '' : `[align:${target}]`
+  const edits = lines.map((l) => ({ at: l.from + l.prefix.length, removed: l.old.length, added: marker.length }))
+
+  let out = text
+  for (const e of [...edits].reverse()) out = out.slice(0, e.at) + marker + out.slice(e.at + e.removed)
+  // A position inside a replaced marker lands just after the new one.
+  const map = (p: number) =>
+    edits.reduce((q, e) => (p < e.at ? q : q + (p >= e.at + e.removed ? e.added - e.removed : e.at + e.added - p)), p)
+  return { text: out, selStart: map(selStart), selEnd: map(selEnd) }
+}
+
+/** The single change turning `a` into `b`, trimmed to the span between their
+ *  common prefix and suffix, so untouched text (and its widgets) is left alone. */
+export function minimalChange(a: string, b: string): { from: number; to: number; insert: string } {
+  let start = 0
+  while (start < a.length && start < b.length && a[start] === b[start]) start++
+  let end = 0
+  while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++
+  return { from: start, to: a.length - end, insert: b.slice(start, b.length - end) }
 }
 
 /** Shared body for the colour/highlight wraps — asymmetric markers, so they
@@ -211,7 +273,7 @@ interface MediaToken {
 }
 
 /** Every `![alt](url)` token with its range and stable media_key. */
-function scanMediaTokens(text: string): MediaToken[] {
+export function scanMediaTokens(text: string): MediaToken[] {
   const re = /!\[[^\]]*\]\(([^)]+)\)/g
   const ordinals = new Map<string, number>()
   const out: MediaToken[] = []
@@ -262,8 +324,11 @@ export function rearrangeMedia(
   if (text.slice(srcLineStart, srcLineEnd).trim() === srcTok) {
     remFrom = srcLineStart
     remTo = srcLineEnd
-    if (text[remTo] === '\n') remTo += 1
-    else if (remFrom > 0 && text[remFrom - 1] === '\n') remFrom -= 1
+    // Take the line breaks *above* it, so the gap that was below it survives:
+    // `A\n\nB\nC` loses B → `A\nC`. Taking the one below instead stranded the
+    // blank line a "below" drop inserted (`A\n\nC`), splitting the paragraph.
+    if (remFrom > 0) while (remFrom > 0 && text[remFrom - 1] === '\n') remFrom -= 1
+    else while (text[remTo] === '\n') remTo += 1
   }
 
   // Insertion point + text, computed against the original offsets.

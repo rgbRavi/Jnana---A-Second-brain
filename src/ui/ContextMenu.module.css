@@ -91,3 +91,37 @@
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
 }
+
+/* A labelled row of icon buttons (e.g. Align: left / centre / right / justify). */
+.iconRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  padding: 0.15rem 0.3rem 0.15rem 0.6rem;
+  color: var(--text-1);
+  font-family: var(--font-body);
+  font-size: 0.82rem;
+}
+
+.iconRow .itemLabel {
+  flex: 1;
+}
+
+.iconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.iconBtn:hover,
+.iconBtn:focus-visible {
+  background: var(--surface-hover);
+  color: var(--text-1);
+}

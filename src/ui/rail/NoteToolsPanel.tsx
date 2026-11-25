@@ -9,7 +9,7 @@ import { useActiveNote } from '../../lib/activeNote'
 import { TagEditor } from '../TagEditor'
 import { ComposerSuggestions } from '../ai/ComposerSuggestions'
 import { ComposerToolbar } from '../editor/ComposerToolbar'
-import { FormatToolbar } from '../editor/FormatToolbar'
+import { AlignToolbar, FormatToolbar } from '../editor/FormatToolbar'
 import { isAutoTag } from '../../core/tags'
 import { Section } from './TableToolPanel'
 import styles from './RightRail.module.css'
@@ -46,6 +46,9 @@ export function NoteToolsPanel() {
           </Section>
           <Section title="Format">
             <FormatToolbar editorRef={editorRef} disabled={uploading} />
+          </Section>
+          <Section title="Alignment">
+            <AlignToolbar editorRef={editorRef} disabled={uploading} />
           </Section>
         </>
       )}

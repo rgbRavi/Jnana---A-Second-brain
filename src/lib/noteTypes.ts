@@ -137,7 +137,7 @@ export function noteDisplayTitle(note: Pick<Note, 'title' | 'content' | 'kind'>,
       .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
       .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
       .replace(/\[\[([^\]|]+)(\|[^\]]*)?\]\]/g, '$1')
-      .replace(/\[([ch]):[^\]]*\]|\[\/[ch]\]/g, '')
+      .replace(/\[([ch]):[^\]]*\]|\[\/[ch]\]|\[align:[a-z]+\]/g, '')
       .replace(/^\s*(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+|>\s*)/, '')
       .replace(/[*_`~|]/g, '')
       .trim()

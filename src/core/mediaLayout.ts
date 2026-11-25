@@ -41,6 +41,26 @@ export function alignmentTextAlign(alignment: MediaAlignment | undefined): Media
   return alignment
 }
 
+const ROW_GAP_PX = 8
+
+/** Sizing for one of `rowSize` embeds sharing a markdown line, so the row fits
+ *  side by side instead of wrapping each oversized embed onto its own line.
+ *  Applied to the editor's frame and read-mode's row wrapper alike. */
+export function mediaRowStyle(rowSize: number): CSSProperties | undefined {
+  if (rowSize < 2) return undefined
+  return { maxWidth: `calc(${100 / rowSize}% - ${ROW_GAP_PX}px)`, marginInlineEnd: ROW_GAP_PX }
+}
+
+/** The pixel width `mediaRowStyle` caps each of `rowSize` embeds to, in a container `width` px wide. */
+export function mediaRowMaxPx(width: number, rowSize: number): number {
+  return rowSize < 2 ? width : width / rowSize - ROW_GAP_PX
+}
+
+/** Number of row-sharing embeds (`![alt](url)`, web-page cards excluded) on one line of markdown. */
+export function countLineMedia(line: string): number {
+  return [...line.matchAll(/!\[([^\]]*)\]\([^)]+\)/g)].filter((m) => m[1] !== 'webpage').length
+}
+
 interface MediaLayoutRow {
   mediaKey: string
   json: string

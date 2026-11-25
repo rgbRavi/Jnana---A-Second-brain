@@ -26,7 +26,7 @@ vi.mock('../../core/workspaces', () => ({ addWorkspaceNote: vi.fn() }))
 vi.mock('../TagEditor', () => ({ TagEditor: () => null }))
 vi.mock('../ai/ComposerSuggestions', () => ({ ComposerSuggestions: () => null }))
 vi.mock('./AddContentMenu', () => ({ AddContentMenu: () => null }))
-vi.mock('./FormatToolbar', () => ({ FormatToolbar: () => null }))
+vi.mock('./FormatToolbar', () => ({ FormatToolbar: () => null, AlignToolbar: () => null, ALIGN_BUTTONS: [] }))
 vi.mock('./LiveEditor', async () => {
   const React = await import('react')
   return {

@@ -140,3 +140,16 @@ describe('remarkJnana', () => {
     })
   })
 })
+
+describe('remarkJnana media rows', () => {
+  const md = '![a](jnana-asset://a.png)![b](jnana-asset://b.png)\ntext under\n\n![c](jnana-asset://c.png)'
+  it('tags embeds sharing a line with the row size', () => {
+    const imgs = findAll(parse(md), 'image')
+    expect(imgs.map((i) => i.data.hProperties['data-row-size'])).toEqual([2, 2, 1])
+  })
+  it('splits a multi-line media paragraph into line spans so alignment stays on its line', () => {
+    const [first] = findAll(parse(md), 'paragraph')
+    expect(first.children.map((c: any) => c.type)).toEqual(['jnana-line', 'jnana-line'])
+    expect(first.children[1].children[0].value).toBe('text under')
+  })
+})

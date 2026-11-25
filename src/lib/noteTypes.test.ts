@@ -75,5 +75,7 @@ describe('noteDisplayTitle', () => {
     expect(noteDisplayTitle(n('Untitled', 'Master, you have been investing'))).toBe('Master, you have been investing'))
   it('strips colour/highlight tokens', () =>
     expect(noteDisplayTitle(n('', '[h:orange]Key[/h] and [c:red]idea[/c]'))).toBe('Key and idea'))
+  it('strips alignment markers', () =>
+    expect(noteDisplayTitle(n('', '## [align:center]Centred title'))).toBe('Centred title'))
   it('is Untitled when nothing has words', () => expect(noteDisplayTitle(n('', '---\n'))).toBe('Untitled'))
 })

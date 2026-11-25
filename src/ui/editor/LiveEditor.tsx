@@ -23,10 +23,10 @@ import { GFM } from '@lezer/markdown'
 import { writeText, readText } from '@tauri-apps/plugin-clipboard-manager'
 import { DEFAULT_VAULT_ID, type Note } from '../../types'
 import { getActiveVaultId } from '../../hooks/useVaults'
-import { applyColor, applyFormat, applyHighlight, escapeMarkdownText, moveMediaBlock, rearrangeMedia, type FormatKind, type MediaPlacement } from '../../core/markdown/format'
+import { applyColor, applyFormat, applyHighlight, escapeMarkdownText, minimalChange, moveMediaBlock, rearrangeMedia, scanMediaTokens, type FormatKind, type MediaPlacement } from '../../core/markdown/format'
 import { COLOR_PALETTE } from '../../core/markdown/colors'
 import { lezerJnana } from '../../core/markdown/lezerJnana'
-import { getMediaLayout, type MediaLayout } from '../../core/mediaLayout'
+import { getMediaLayout, setMediaLayoutDebounced, type MediaLayout } from '../../core/mediaLayout'
 import type { ComposerToolbarProps } from '../../hooks/useComposer'
 import type { AttachmentKind } from '../../hooks/useNoteAttachments'
 import { DOCUMENT_EXTENSIONS, extensionOf } from '../../core/media/classify'
@@ -35,6 +35,7 @@ import type { UnlistenFn } from '@tauri-apps/api/event'
 import { showPromptDialog } from '../../lib/dialog'
 import { toast } from '../../lib/toast'
 import { ContextMenu, type MenuItem } from '../ContextMenu'
+import { ALIGN_BUTTONS } from './FormatToolbar'
 import { TableSizePicker } from './TableSizePicker'
 import { tableBlockRange, buildTableBlock, emptyCsv, type TableMeta } from '../../core/table'
 import { useComposerOptions } from '../../hooks/useComposerOptions'
@@ -320,9 +321,9 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
       if (drag?.target) {
         const doc = view.state.doc.toString()
         const next = rearrangeMedia(doc, drag.sourceKey, drag.target.key, drag.target.placement)
-        if (next != null && next !== doc) {
-          view.dispatch({ changes: { from: 0, to: doc.length, insert: next } })
-        }
+        // Only the span that actually changed — replacing the whole doc would
+        // rebuild every media widget in the note (and re-load each embed).
+        if (next != null && next !== doc) view.dispatch({ changes: minimalChange(doc, next) })
       }
       view.focus()
     }
@@ -337,17 +338,6 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
   // `notes`/`allowNavigate` can change without the doc/selection changing.
   const [mediaLayout, setMediaLayout] = useState<Map<string, MediaLayout>>(new Map())
 
-  // Fold an align change from a media frame back into the layout map so the
-  // decoration plugin rebuilds (via the forceRebuildMediaLayout effect below)
-  // and re-derives the line-level text-align. Other entries keep their object
-  // identity, so only the changed embed's widget can fail eq() / remount.
-  const onLayoutChange = useCallback((mediaKey: string, layout: MediaLayout) => {
-    setMediaLayout((prev) => {
-      const nextMap = new Map(prev)
-      nextMap.set(mediaKey, layout)
-      return nextMap
-    })
-  }, [])
 
   // Rewrite the occurrence-th ```table block's body + meta as a **targeted**
   // range replace (just that block's characters, not the whole doc). Keeping the
@@ -382,8 +372,8 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     view.scrollDOM.scrollTop = st
   }, [])
 
-  const contextRef = useRef<LiveContext>({ notes, noteId, allowNavigate, lazy, mediaLayout, moveMedia, onMediaDragStart, onLayoutChange, tableEditMode, editTable, deleteTable })
-  contextRef.current = { notes, noteId, allowNavigate, lazy, mediaLayout, moveMedia, onMediaDragStart, onLayoutChange, tableEditMode, editTable, deleteTable }
+  const contextRef = useRef<LiveContext>({ notes, noteId, allowNavigate, lazy, mediaLayout, moveMedia, onMediaDragStart, tableEditMode, editTable, deleteTable })
+  contextRef.current = { notes, noteId, allowNavigate, lazy, mediaLayout, moveMedia, onMediaDragStart, tableEditMode, editTable, deleteTable }
 
   // Loaded async (a local SQLite query, but still after first paint) — nudge
   // the decoration plugin to rebuild once it lands, since loading it doesn't
@@ -557,7 +547,28 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
       changes: { from: 0, to: text.length, insert: result.text },
       selection: { anchor: result.selStart, head: result.selEnd },
     })
+    if (kind.startsWith('align')) clearLegacyMediaAlignment(text, from, to)
     view.focus()
+  }
+
+  // Media used to carry its own saved alignment (note_media_layout); line
+  // alignment owns that now, so drop the old value on the embeds in the lines
+  // just aligned — otherwise "Align left" (no marker) would leave them centred.
+  const clearLegacyMediaAlignment = (text: string, from: number, to: number) => {
+    const lineFrom = text.lastIndexOf('\n', from - 1) + 1
+    const nl = text.indexOf('\n', to)
+    const lineTo = nl === -1 ? text.length : nl
+    const { mediaLayout: prev, noteId: id } = contextRef.current
+    let next: Map<string, MediaLayout> | null = null
+    for (const t of scanMediaTokens(text)) {
+      const layout = prev.get(t.key)
+      if (t.from < lineFrom || t.from > lineTo || !layout?.alignment) continue
+      const cleared = { ...layout, alignment: undefined }
+      next ??= new Map(prev)
+      next.set(t.key, cleared)
+      setMediaLayoutDebounced(id, t.key, cleared, 0)
+    }
+    if (next) setMediaLayout(next)
   }
 
   const applyColorAtSelection = (color: string) => {
@@ -818,6 +829,10 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
         })),
       },
       {
+        label: 'Align',
+        icons: ALIGN_BUTTONS.map((b) => ({ label: b.title, icon: b.label, onClick: () => applyFormatAtSelection(b.kind) })),
+      },
+      {
         label: 'Text colour',
         disabled: !hasSelection,
         children: COLOR_PALETTE.map((c) => ({
@@ -883,7 +898,10 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     copy: doCopy,
     paste: () => doPaste(false),
     pastePlain: () => doPaste(true),
-  }), [])
+    // No deps: rebuilt each render so callers never hold a stale closure (a
+    // [] handle kept pre-hot-reload code alive in dev). Callers read
+    // `editorRef.current` at call time, so identity churn costs nothing.
+  }))
 
   // Mount once. Intentionally empty deps — value/placeholder/autoFocus are
   // handled by the sync effects below, not by recreating the view.

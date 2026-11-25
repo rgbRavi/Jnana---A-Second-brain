@@ -30,3 +30,16 @@ export const videoTimestampAnchored = (): RegExp => new RegExp('^' + VIDEO_TIMES
 export const audioTimestampAnchored = (): RegExp => new RegExp('^' + AUDIO_TIMESTAMP_SOURCE)
 export const simpleTimestampAnchored = (): RegExp => new RegExp('^' + SIMPLE_TIMESTAMP_SOURCE)
 export const docRefAnchored = (): RegExp => new RegExp('^' + DOC_REF_SOURCE)
+
+// Paragraph alignment — `[align:center|right|justify|left]` at the start of a
+// line's content (left is the default and normally carries no marker). One line
+// is one paragraph, as in read-mode (remarkBreaks). The marker goes AFTER any
+// heading/list/quote prefix: before `# ` it would stop the line being a heading.
+export type TextAlign = 'left' | 'center' | 'right' | 'justify'
+export const ALIGN_MARKER_SOURCE = '\\[align:(left|center|right|justify)\\]'
+/** Leading block markup of a line (indent, `#`, `>`, list bullet/number, task box) — may be empty. */
+export const LINE_PREFIX_SOURCE =
+  '^(?:[ \\t]*(?:#{1,6}[ \\t]+|>[ \\t]?|(?:[-*+]|\\d{1,9}[.)])[ \\t]+(?:\\[[ xX]\\][ \\t]+)?))*[ \\t]*'
+/** Every aligned line in a document: group 1 = prefix, group 2 = alignment. */
+export const lineAlignRegex = (): RegExp => new RegExp(`(${LINE_PREFIX_SOURCE})${ALIGN_MARKER_SOURCE}`, 'gm')
+export const alignMarkerAnchored = (): RegExp => new RegExp('^' + ALIGN_MARKER_SOURCE)

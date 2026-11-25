@@ -12,8 +12,10 @@
 
 .toolbar {
   position: absolute;
-  top: -28px;
-  left: 0;
+  /* Inside the embed, not above it: above, the editor's scroller clips it
+     for media on the first line, leaving its drag grip unreachable. */
+  top: var(--space-xs);
+  left: var(--space-xs);
   display: flex;
   gap: 0.2rem;
   padding: 0.15rem;

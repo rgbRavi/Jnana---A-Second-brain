@@ -893,3 +893,13 @@
   width: 100%;
 }
 
+
+/* One of several embeds sharing a markdown line (width from mediaRowStyle). */
+.mediaRowItem {
+  display: inline-block;
+  vertical-align: top;
+}
+
+.mediaRowItem > * {
+  max-width: 100%;
+}

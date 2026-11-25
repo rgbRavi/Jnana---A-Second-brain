@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronRight } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import styles from './ContextMenu.module.css'
@@ -19,6 +19,8 @@ export interface MenuItem {
   radio?: boolean
   /** One level of flyout — hovering, clicking or ArrowRight opens it instead of firing onClick. */
   children?: MenuItem[]
+  /** Renders the item as a labelled row of icon buttons (e.g. alignment) instead of one entry. */
+  icons?: { label: string; icon: ReactNode; onClick: () => void }[]
 }
 
 interface Props {
@@ -32,7 +34,7 @@ interface Props {
 /** Enabled menu buttons inside `root`, in DOM order (excluding a nested submenu's). */
 const itemsIn = (root: HTMLElement | null, level: 'top' | 'sub') =>
   Array.from(
-    root?.querySelectorAll<HTMLButtonElement>(level === 'top' ? ':scope > div > button' : ':scope > button') ?? [],
+    root?.querySelectorAll<HTMLButtonElement>(level === 'top' ? ':scope > div > button, :scope > div > [role=group] > button' : ':scope > button') ?? [],
   ).filter((b) => !b.disabled)
 
 /** A small screen-space menu with one level of submenu. Closes on action,
@@ -148,6 +150,24 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
           className={styles.itemWrap}
           onMouseEnter={() => setOpenSubmenu(item.children ? i : null)}
         >
+          {item.icons ? (
+            <div role="group" aria-label={item.label} className={`${styles.iconRow} ${item.separator ? styles.contextSep : ''}`}>
+              <span className={styles.itemLabel}>{item.label}</span>
+              {item.icons.map((ic) => (
+                <button
+                  key={ic.label}
+                  type="button"
+                  role="menuitem"
+                  title={ic.label}
+                  aria-label={ic.label}
+                  className={styles.iconBtn}
+                  onClick={() => { ic.onClick(); onClose() }}
+                >
+                  {ic.icon}
+                </button>
+              ))}
+            </div>
+          ) : (
           <button
             type="button"
             role={item.checked === undefined ? 'menuitem' : item.radio ? 'menuitemradio' : 'menuitemcheckbox'}
@@ -174,6 +194,7 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
             <span className={styles.itemLabel}>{item.label}</span>
             {item.children && <span className={styles.submenuArrow} aria-hidden="true"><ChevronRight size={14} /></span>}
           </button>
+          )}
           {item.children && openSubmenu === i && (
             <div ref={subRef} role="menu" className={styles.submenu}>
               {item.children.map((sub, j) => (

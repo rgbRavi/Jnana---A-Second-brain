@@ -43,6 +43,20 @@ describe('MarkdownLite', () => {
     vi.clearAllMocks()
   })
 
+  it('aligns each marked line and heading, hiding the marker', () => {
+    const { container } = render(
+      <MarkdownLite content={'## [align:right]Head\n\nplain\n[align:center]mid [[Existing Note]]\n\n```\n[align:center]code\n```'} />,
+    )
+    expect(container.querySelector('h2')?.style.textAlign).toBe('right')
+    const lines = container.querySelectorAll('p > span')
+    expect(lines).toHaveLength(2)
+    expect((lines[0] as HTMLElement).style.textAlign).toBe('')
+    expect((lines[1] as HTMLElement).style.textAlign).toBe('center')
+    expect(lines[1].querySelector('button')?.textContent).toBe('Existing Note')
+    expect(container.textContent).not.toContain('[align:center]mid')
+    expect(container.querySelector('code')?.textContent).toContain('[align:center]code')
+  })
+
   it('renders plain text correctly', () => {
     const { container } = render(<MarkdownLite content="Hello World" />)
     expect(container.textContent).toBe('Hello World')

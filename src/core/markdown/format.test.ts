@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { describe, it, expect } from 'vitest'
-import { applyColor, applyFormat, applyHighlight, moveMediaBlock, rearrangeMedia, findMediaTokenPos } from './format'
+import { applyAlign, applyColor, applyFormat, applyHighlight, minimalChange, moveMediaBlock, rearrangeMedia, findMediaTokenPos } from './format'
 
 describe('applyColor', () => {
   it('wraps a selection in a colour token and keeps it selected', () => {
@@ -145,6 +145,37 @@ describe('applyFormat', () => {
   })
 })
 
+describe('applyAlign', () => {
+  it('puts the marker after a heading/list prefix and keeps the caret on the text', () => {
+    expect(applyAlign('# Title', 4, 4, 'center')).toEqual({ text: '# [align:center]Title', selStart: 18, selEnd: 18 })
+    expect(applyAlign('- [ ] task', 0, 0, 'right').text).toBe('- [ ] [align:right]task')
+  })
+
+  it('replaces an existing alignment, and toggles back to left when repeated', () => {
+    expect(applyAlign('[align:center]x', 15, 15, 'right').text).toBe('[align:right]x')
+    expect(applyAlign('[align:center]x', 15, 15, 'center')).toEqual({ text: 'x', selStart: 1, selEnd: 1 })
+    expect(applyAlign('[align:justify]x', 0, 0, 'left').text).toBe('x')
+  })
+
+  it('aligns every touched line, skipping blank ones, and maps the selection', () => {
+    const r = applyAlign('a\n\nb\nc', 0, 6, 'justify')
+    expect(r.text).toBe('[align:justify]a\n\n[align:justify]b\n[align:justify]c')
+    expect(r).toMatchObject({ selStart: 15, selEnd: 51 })
+  })
+
+  it('marks a lone empty line so typing lands aligned', () => {
+    expect(applyFormat('', 0, 0, 'alignCenter')).toEqual({ text: '[align:center]', selStart: 14, selEnd: 14 })
+  })
+})
+
+describe('minimalChange', () => {
+  it('replaces only the span between the common prefix and suffix', () => {
+    expect(minimalChange('A B C', 'A C B')).toEqual({ from: 2, to: 5, insert: 'C B' })
+    expect(minimalChange('same', 'same')).toEqual({ from: 4, to: 4, insert: '' })
+    expect(minimalChange('aa', 'aaa')).toEqual({ from: 2, to: 2, insert: 'a' })
+  })
+})
+
 describe('moveMediaBlock', () => {
   const doc = 'Some text.\n\n![video](a.mp4)\n\n![audio](b.mp3)\n\nMore text.'
 
@@ -237,6 +268,12 @@ describe('rearrangeMedia', () => {
     expect(out).toBeNull()
     const out2 = rearrangeMedia(row, 'y.png#0', 'x.png#0', 'below')
     expect(out2).toBe('![a](x.png)\n\n![b](y.png)')
+  })
+
+  it('stacking an embed and putting it back restores the original text', () => {
+    const doc = '![a](x.png)![b](y.png)\ntext under'
+    const stacked = rearrangeMedia(doc, 'y.png#0', 'x.png#0', 'below')!
+    expect(rearrangeMedia(stacked, 'y.png#0', 'x.png#0', 'right')).toBe(doc)
   })
 
   it('moves media out of a row of three, preserving the rest', () => {
