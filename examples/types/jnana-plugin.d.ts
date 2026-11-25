@@ -354,7 +354,8 @@ declare namespace Jnana {
     listen(anchor: MotionAnchor | string, type: string, handler: (el: HTMLElement, event: Event) => void): () => void
     /** min 250ms */
     every(ms: number, fn: () => void): () => void
-    idle(ms: number, fn: () => void): () => void
+    /** `fn` after `ms` with no input; `onWake`: first input after `fn` fired — use it to dismiss an idle effect (runs even under reduced motion). */
+    idle(ms: number, fn: () => void, onWake?: () => void): () => void
     /**
      * Claim an app moment — an event such as `note:trashing`, `note:created`,
      * `note:restored`, `note:favourited`, `note:tagged`, `note:moved`,
