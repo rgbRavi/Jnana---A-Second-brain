@@ -7,7 +7,9 @@
 // Folder/note names are edited INLINE (no dialogs) — double-click or the
 // right-click menu swaps the label for an input. Everything draggable is POINTER
 // events (the Tauri webview swallows native HTML5 DnD — same as Canvas / TabStrip),
-// hit-testing rows via elementFromPoint + `data-folder-drop`.
+// hit-testing rows via elementFromPoint + `data-folder-drop`. A folder's drop
+// target is its whole BLOCK (header row + everything listed inside it), so
+// dropping onto one of its notes files the note into that folder.
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
@@ -46,9 +48,9 @@ interface DragState {
   y: number
   /** The `data-folder-drop` value under the pointer ('root' | folder id). */
   over: string | null
-  /** A note over a Working Notes pane (tab index resolved) … */
+  /** A note over a Desk pane (tab index resolved) … */
   pane?: TabDropTarget | null
-  /** … or over the empty Working Notes desk. */
+  /** … or over the empty Desk. */
   desk?: boolean
   /** … or over a workspace page. */
   ws?: WorkspaceDrop | null
@@ -88,6 +90,9 @@ async function dropIntoWorkspace(noteId: string, drop: WorkspaceDrop): Promise<v
     toast.error('Could not add the note to the workspace.')
   }
 }
+
+/** Per-level indent (px) — wide enough for the folder thread's branch ticks. */
+const INDENT = 16
 
 interface MenuState {
   x: number
@@ -363,7 +368,7 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
         }
         const el = document.elementFromPoint(ev.clientX, ev.clientY)
         const dropEl = el?.closest('[data-folder-drop]') as HTMLElement | null
-        // A note can also be dropped onto a Working Notes pane (or its empty desk).
+        // A note can also be dropped onto a Desk pane (or its empty desk).
         const pane = kind === 'note' && !dropEl ? hitTestDrop(ev.clientX, ev.clientY) : null
         const desk = kind === 'note' && !dropEl && !pane && !!el?.closest('[data-working-drop]')
         if (pane || getTabDrag()) {
@@ -444,13 +449,17 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
     const isOpen = expanded.has(node.id)
     const childNotes = notesByFolder.get(node.id) ?? []
     return (
-      <div key={node.id}>
+      <div
+        key={node.id}
+        // The whole block is the drop target (closest() picks the innermost folder).
+        data-folder-drop={node.id}
+        className={`${styles.folderBlock} ${drag?.over === node.id ? styles.dropTarget : ''}`}
+      >
         <div
           data-anchor="folder"
           data-anchor-key={node.id}
-          className={`${styles.row} ${styles.folderRow} ${drag?.over === node.id ? styles.dropTarget : ''}`}
-          style={{ paddingLeft: 8 + depth * 12 }}
-          data-folder-drop={node.id}
+          className={`${styles.row} ${styles.folderRow}`}
+          style={{ paddingLeft: 8 + depth * INDENT }}
           onPointerDown={(e) => startDrag('folder', node.id, node.name, e)}
           onClick={() => toggleFolderExpanded(node.id)}
           onDoubleClick={(e) => {
@@ -471,11 +480,16 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
           </span>
           {nameCell('folder', node.id, node.name)}
         </div>
-        {isOpen && (
-          <>
-            {node.children.map((c) => renderFolder(c, depth + 1))}
-            {childNotes.map((n) => renderNote(n, depth + 1))}
-          </>
+        {isOpen && (node.children.length > 0 || childNotes.length > 0) && (
+          // Thread: a guide line under this folder's chevron, branching to each child.
+          <div className={styles.children} style={{ '--guide-x': `${8 + depth * INDENT + 6}px` } as React.CSSProperties}>
+            {node.children.map((c) => (
+              <div key={c.id} className={styles.branch}>{renderFolder(c, depth + 1)}</div>
+            ))}
+            {childNotes.map((n) => (
+              <div key={n.id} className={styles.branch}>{renderNote(n, depth + 1)}</div>
+            ))}
+          </div>
         )}
       </div>
     )
@@ -488,7 +502,7 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
       data-anchor="note"
       data-anchor-key={note.id}
       className={`${styles.row} ${styles.noteRow} ${flashId === note.id ? styles.revealFlash : ''}`}
-      style={{ paddingLeft: 8 + depth * 12 }}
+      style={{ paddingLeft: 8 + depth * INDENT }}
       onPointerDown={(e) => startDrag('note', note.id, note.title || 'Untitled', e)}
       onClick={() => openNote(note)}
       onContextMenu={(e) => {

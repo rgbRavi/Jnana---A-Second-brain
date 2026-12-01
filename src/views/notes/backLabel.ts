@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-/** Human name for a route the Working Notes "back" control returns to. */
+/** Human name for a route the Desk's "back" control returns to. */
 export function routeName(path: string): string {
   if (path === '/') return 'Home'
   if (path === '/graph') return 'Graph'

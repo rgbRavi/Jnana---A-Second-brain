@@ -61,7 +61,7 @@ function ShowAll({ total, open, onToggle }: { total: number; open: boolean; onTo
   )
 }
 
-/** Open in the Working Notes desk: the note:navigate handler in AppLayout also switches to /notes. */
+/** Open in the Desk: the note:navigate handler in AppLayout also switches to /notes. */
 function openInWorking(note: Note) {
   openNoteInWorking(note.id, note.vaultId ?? undefined)
   eventBus.emit('note:navigate', note)
@@ -73,7 +73,7 @@ function useNoteCardMenu() {
   const close = useCallback(() => setMenu(null), [])
   const bind = (note: Note, extra: MenuItem[] = []) => {
     const build = () =>
-      noteMenuItems(note, { open: true, extra: [{ label: 'Open in Working Notes', onClick: () => openInWorking(note) }, ...extra] })
+      noteMenuItems(note, { open: true, extra: [{ label: 'Open on Desk', onClick: () => openInWorking(note) }, ...extra] })
     return {
       onContextMenu: (e: MouseEvent) => {
         e.preventDefault()

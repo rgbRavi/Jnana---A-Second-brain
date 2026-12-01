@@ -63,11 +63,11 @@ Jnana is a local-first desktop second brain for students, researchers, and indep
 
 **User:** Press Ctrl/Command-K and go anywhere without hunting through sidebars.
 
-**Workflow example:** Type "graph" to open the graph, type a workspace name to switch projects, or search a note title and open it straight into Working Notes.
+**Workflow example:** Type "graph" to open the graph, type a workspace name to switch projects, or search a note title and open it straight onto the Desk.
 
-### Keyboard Shortcut for Working Notes
+### Keyboard Shortcut for the Desk
 
-**Built:** Ctrl/Command+Shift+E toggles the Working Notes desk from anywhere.
+**Built:** Ctrl/Command+Shift+E toggles the Desk from anywhere.
 
 **User:** One shortcut turns Jnana into a focused writing desk.
 
@@ -81,7 +81,7 @@ Jnana is a local-first desktop second brain for students, researchers, and indep
 
 ### Floating Composer
 
-**Built:** `NoteCreator` appears on capture-oriented surfaces and is suppressed on Working Notes and Canvas where those surfaces own their editor experience.
+**Built:** `NoteCreator` appears on capture-oriented surfaces and is suppressed on the Desk and Canvas where those surfaces own their editor experience.
 
 **User:** A quick note is always nearby without covering specialized work areas.
 
@@ -93,7 +93,7 @@ Jnana is a local-first desktop second brain for students, researchers, and indep
 
 ### Peek Modal
 
-**Built:** `NoteModal` opens a read-focused view from Home, Search, AI, Canvas, Graph, and Workspaces, with an expand toggle and "Edit in Working Notes" handoff.
+**Built:** `NoteModal` opens a read-focused view from Home, Search, AI, Canvas, Graph, and Workspaces, with an expand toggle and "Edit on Desk" handoff.
 
 **User:** Quickly inspect a note from anywhere, then jump into the editor only when you need to change it.
 
@@ -253,11 +253,11 @@ Jnana is a local-first desktop second brain for students, researchers, and indep
 
 **Workflow example:** Build a "paper comparison" table with columns for method, dataset, limitation, and next action; sort it by priority, export CSV for sharing, and keep the richer version in your research note.
 
-## 8. Working Notes Desk
+## 8. Desk Desk
 
 ### Tabbed Editor Desk
 
-**Built:** Working Notes stores a recursive layout tree of tab groups and split panes in `views/notes/working/layout.ts`, with localStorage persistence and reconciliation.
+**Built:** Desk stores a recursive layout tree of tab groups and split panes in `views/notes/working/layout.ts`, with localStorage persistence and reconciliation.
 
 **User:** Open several notes like a real writing desk instead of bouncing between cards.
 
@@ -981,7 +981,7 @@ Jnana is a local-first desktop second brain for students, researchers, and indep
 
 ### Writing Workflow
 
-1. Open source notes in split Working Notes panes.
+1. Open source notes in split Desk panes.
 2. Keep an outline note beside research notes.
 3. Use backlinks and graph focus to navigate context.
 4. Ask grounded AI for weak spots or open questions.

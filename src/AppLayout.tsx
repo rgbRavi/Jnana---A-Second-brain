@@ -46,8 +46,8 @@ import AppStyles from "./App.module.css"
 
 // HashRouter always boots at "/", so the app forgets which view you were on.
 // Persist the last route and restore it on launch (the Notes sub-view —
-// gallery vs Working Notes — already persists separately, so restoring /notes
-// lands you back in Working Notes). Captured at module load, *before* any effect
+// gallery vs the Desk — already persists separately, so restoring /notes
+// lands you back on the Desk). Captured at module load, *before* any effect
 // can overwrite it with the initial "/".
 const LAST_ROUTE_KEY = "jnana.lastRoute.v1"
 const initialRoute = (() => {
@@ -186,7 +186,7 @@ function AppInner() {
         }
         prevPathRef.current = pathname
     }, [pathname])
-    // Ctrl/⌘+Shift+E — jump to the Working Notes desk from anywhere; when already
+    // Ctrl/⌘+Shift+E — jump to the Desk from anywhere; when already
     // on /notes it toggles back to the gallery. Non-intrusive (no existing binding)
     // and intuitive ("E" for the editor desk).
     useEffect(() => {
@@ -210,7 +210,7 @@ function AppInner() {
     useEffect(() => {
         const handler = (note: Note) => {
             // Remember where the jump came from (a workspace, search, home, …) so
-            // Working Notes can offer a "← Back" that returns there. Only capture
+            // Desk can offer a "← Back" that returns there. Only capture
             // real origins — opening another note while already on /notes must not
             // overwrite the original origin with '/notes'.
             if (pathname !== "/notes") setViewState<string | null>('notes.returnTo', pathname)
@@ -244,7 +244,7 @@ function AppInner() {
     // and a workspace page — where new notes auto-add to the active workspace).
     const notesSubView = useNotesSubView()
     const onCanvasTab = pathname.startsWith("/workspaces/") && wsTab === 'canvas'
-    // Suppress it on the Working Notes desk (its tab-strip ＋ creates notes, and a
+    // Suppress it on the Desk (its tab-strip ＋ creates notes, and a
     // floating composer would overlap the editor) and on the Canvas.
     const onWorkingDesk = pathname === "/notes" && notesSubView === 'working'
     const showComposer =

@@ -194,14 +194,14 @@ export function Sidebar() {
                 e.stopPropagation()
                 setNotesSubView("working")
               }}
-              title={collapsed ? `Working Notes${openCount > 0 ? ` (${openCount} open)` : ""}` : undefined}
+              title={collapsed ? `Desk${openCount > 0 ? ` (${openCount} open)` : ""}` : undefined}
             >
               <span className={`${SidebarStyles.navIcon} ${SidebarStyles.navIconBadged}`} aria-hidden="true">
                 <PanelsTopLeft size={16} />
                 {collapsed && openCount > 0 && <span className={SidebarStyles.railBadge}>{openCount}</span>}
               </span>
               <span className={`${SidebarStyles.label} ${SidebarStyles.workingLabel}`}>
-                Working Notes
+                Desk
                 {openCount > 0 && (
                   <span className={SidebarStyles.workingBadge}>
                     {openCount}

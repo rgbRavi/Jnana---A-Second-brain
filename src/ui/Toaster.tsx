@@ -2,13 +2,27 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useSyncExternalStore } from 'react'
-import { subscribeToasts, getToasts, dismissToast, type ToastVariant } from '../lib/toast'
+import { subscribeToasts, getToasts, dismissToast, type Toast, type ToastVariant } from '../lib/toast'
 import styles from './Toaster.module.css'
 
 const ICON: Record<ToastVariant, string> = {
   info: 'ℹ',
   success: '✓',
   error: '⚠',
+}
+
+/** The message with its action link: in place where the message contains the
+ *  link's label ("…from the Tags & tools button"), else appended at the end. */
+function renderMessage(t: Toast) {
+  if (!t.action) return t.message
+  const link = (
+    <button className={styles.actionLink} onClick={t.action.onClick}>
+      {t.action.label}
+    </button>
+  )
+  const at = t.message.indexOf(t.action.label)
+  if (at < 0) return <>{t.message} {link}</>
+  return <>{t.message.slice(0, at)}{link}{t.message.slice(at + t.action.label.length)}</>
 }
 
 /** Renders the app-wide toast stack. Mount once near the app root. */
@@ -24,17 +38,7 @@ export function Toaster() {
             <span className={styles.icon} aria-hidden="true">
               {ICON[t.variant]}
             </span>
-            <span className={styles.message}>
-              {t.message}
-              {t.action && (
-                <>
-                  {' '}
-                  <button className={styles.actionLink} onClick={t.action.onClick}>
-                    {t.action.label}
-                  </button>
-                </>
-              )}
-            </span>
+            <span className={styles.message}>{renderMessage(t)}</span>
             <button className={styles.close} onClick={() => dismissToast(t.id)} aria-label="Dismiss notification">
               ×
             </button>

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 // Closing the window kills the WebView without unmounting React, so a debounced
-// autosave still waiting on its timer (Working Notes waits 800 ms) never runs and
+// autosave still waiting on its timer (Desk waits 800 ms) never runs and
 // the last edits are lost. Editors register a flush here; on close-requested the
 // window waits for every flush (bounded, so a hung save can't trap the user in a
 // window that won't close), then destroys itself.

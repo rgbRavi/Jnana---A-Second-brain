@@ -18,6 +18,14 @@ export function normalizeTitle(title: string): string {
   return title.trim().toLowerCase()
 }
 
+/** The title every new note gets until it's named (useNotes.create). Many notes
+ *  share it, so it's never a link target — or every new note would gain the
+ *  backlinks of each `[[Untitled]]` (canvas card, typed text) and prompt to
+ *  "update links" when renamed. */
+export function isPlaceholderTitle(title: string): boolean {
+  return normalizeTitle(title) === 'untitled'
+}
+
 /** All `[[Title]]` targets in a note's content, trimmed, empties dropped. */
 export function extractWikilinkTitles(content: string): string[] {
   return [...content.matchAll(/\[\[(.*?)\]\]/g)].map((m) => m[1].trim()).filter(Boolean)

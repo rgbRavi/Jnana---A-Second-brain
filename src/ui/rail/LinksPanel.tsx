@@ -3,7 +3,7 @@
 
 // The right-rail "Links" panel — backlinks (notes pointing here), outgoing
 // links (this note's [[links]], canvas cards included) and the media the note
-// embeds, for the focused Working Notes pane. Derived live from the draft via
+// embeds, for the focused Desk pane. Derived live from the draft via
 // lib/noteLinks + core/markdown/noteMedia, so it updates as you type. Clicking a
 // link opens the note (an unresolved one creates it); clicking media opens it.
 
@@ -40,11 +40,14 @@ function LinkList({
   empty,
   rows,
   onMenu,
+  outgoing,
 }: {
   title: string
   empty: string
   rows: { key: string; label: string; note?: Note }[]
   onMenu: OpenMenu
+  /** Mark resolved rows as the `links.out` motion anchor (key = note id). */
+  outgoing?: boolean
 }) {
   return (
     <Section title={title} count={rows.length}>
@@ -54,8 +57,7 @@ function LinkList({
         <ul className={styles.linkList}>
           {rows.map((r) => {
             const note = r.note
-            return (
-              <li key={r.key}>
+            const row = (
                 <button
                   className={note ? styles.linkRow : `${styles.linkRow} ${styles.linkRowMissing}`}
                   title={note ? `Open “${r.label}”` : `Create “${r.label}”`}
@@ -85,7 +87,13 @@ function LinkList({
                 >
                   {note ? noteDisplayTitle(note) : r.label || 'Untitled'}
                 </button>
+            )
+            return outgoing && note ? (
+              <li key={r.key} data-anchor="links.out" data-anchor-key={note.id}>
+                {row}
               </li>
+            ) : (
+              <li key={r.key}>{row}</li>
             )
           })}
         </ul>
@@ -164,7 +172,7 @@ export function LinksPanel() {
     [note?.id, note?.title, note?.content, note?.kind, note?.vaultId, allNotes],
   )
 
-  if (!note || !data) return <div className={styles.empty}>Open a note in Working Notes to see its links.</div>
+  if (!note || !data) return <div className={styles.empty}>Open a note on the Desk to see its links.</div>
 
   return (
     <div className={styles.panelBody}>
@@ -174,12 +182,15 @@ export function LinksPanel() {
         rows={data.back.map((n) => ({ key: n.id, label: n.title, note: n }))}
         onMenu={openMenu}
       />
-      <LinkList
-        title="Outgoing links"
-        empty="No [[links]] in this note."
-        rows={data.out.map((l) => ({ key: l.note?.id ?? `missing:${l.title}`, label: l.title, note: l.note }))}
-        onMenu={openMenu}
-      />
+      <div data-anchor="links.outgoing">
+        <LinkList
+          title="Outgoing links"
+          empty="No [[links]] in this note."
+          rows={data.out.map((l) => ({ key: l.note?.id ?? `missing:${l.title}`, label: l.title, note: l.note }))}
+          onMenu={openMenu}
+          outgoing
+        />
+      </div>
       <MediaList media={data.media} noteId={note.id} />
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
     </div>

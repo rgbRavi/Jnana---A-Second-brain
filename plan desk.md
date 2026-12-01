@@ -1,7 +1,7 @@
-## Working Notes (tabs + split-pane editor)
+## Desk (tabs + split-pane editor)
 
 **Status:** planned · replaces the NoteModal-as-editor pattern · pairs with
-[folders/vault](plan%20folders%20vault.md) (the folder tree opens notes into Working Notes tabs)
+[folders/vault](plan%20folders%20vault.md) (the folder tree opens notes onto the Desk tabs)
 
 ### Why
 
@@ -17,9 +17,9 @@ Two sub-views live under **Notes** (segmented control at the top of the `/notes`
 sidebar entry):
 
 - **Notes** — the existing browse/gallery (filter, sort, search, cards). The *library*.
-- **Working Notes** — a tabbed editor with arbitrary split panes. The *desk*.
+- **Desk** — a tabbed editor with arbitrary split panes. The *desk*.
 
-Clicking a gallery card (today: opens the modal) **opens the note as a tab in Working Notes** and
+Clicking a gallery card (today: opens the modal) **opens the note as a tab on the Desk** and
 switches the segmented control there.
 
 ### Design decisions (deliberate — don't drift)
@@ -38,8 +38,8 @@ switches the segmented control there.
 - **The modal survives as a peek, not an editor.** `NoteModal` has **9 consumers** (Home dashboard,
   Search, AI citations, Command palette, Canvas board, Workspace Notes/Dashboard/Insights, and Notes).
   Yanking every one of those into `/notes` would rip users out of Canvas/Search mid-flow. Instead the
-  modal becomes **read-focused** with an **"Edit in Working Notes ↗"** button that navigates to
-  `/notes` → Working Notes and opens the note as a tab. Editing moves to the desk; the peek stays put.
+  modal becomes **read-focused** with an **"Edit on Desk ↗"** button that navigates to
+  `/notes` → Desk and opens the note as a tab. Editing moves to the desk; the peek stays put.
 - **Persist across restart.** Open tabs + the split layout restore on launch (localStorage module
   store, the `useComposerOptions` / `useNotesViewPrefs` pattern). On load, **reconcile against
   `NotesContext`**: drop any tab whose note id no longer exists, prune groups left empty, collapse
@@ -124,12 +124,12 @@ creates a new note and opens it as a tab.
 **Phase 1 — Foundation & single-group tabs** ✅ done
 - [x] `layout.ts` tree model + pure ops + `layout.test.ts` (dedupe-open, close-prunes, reconcile-dead)
 - [x] `useWorkingLayout` module store + localStorage persistence + restore-on-launch reconcile
-- [x] Segmented **Notes / Working Notes** shell (new `NotesView.tsx`; `/notes` route points at it;
+- [x] Segmented **Notes / Desk** shell (new `NotesView.tsx`; `/notes` route points at it;
       today's `Notes.tsx` gallery becomes one branch) + persisted sub-view
 - [x] `EditorPane` extracted from `NoteModal` edit mode; read/edit toggle; reading-progress preserved
 - [x] `TabStrip` + single `EditorGroup`; open/close/reorder/activate tabs; ＋ new note
 - [x] Wire gallery card + `note:navigate` (global handler in AppLayout) + command palette → `openNoteInWorking`
-- [x] `NoteModal` → read-focused peek + "Edit in Working Notes ↗"; all 9 consumers compile & keep peeking
+- [x] `NoteModal` → read-focused peek + "Edit on Desk ↗"; all 9 consumers compile & keep peeking
 
 **Phase 2 — Splits** ✅ done
 - [x] Recursive `SplitContainer` rendering of the tree; per-child flex `sizes`
@@ -151,7 +151,7 @@ creates a new note and opens it as a tab.
 **Phase 4 — Polish**
 - [x] Keyboard: Ctrl/⌘-W close tab, Ctrl/⌘-\ split (Shift = down). (Ctrl+Tab cycle / Ctrl+1..9 still TODO)
 - [ ] Tab overflow menu; [x] middle-click close; [ ] unsaved-dirty guard on close (autosave largely moots it)
-- [x] Autosave finalized — **debounced (800 ms) autosave in `EditorPane`**, scoped to Working Notes;
+- [x] Autosave finalized — **debounced (800 ms) autosave in `EditorPane`**, scoped to the Desk;
       status pill (Saved / Unsaved / Saving…); flush on tab close/unmount. Same-note-twice is prevented
       by the open-once rule, so no dual-edit conflict.
 - [ ] **Folder-tree hook**: [folders/vault](plan%20folders%20vault.md) tree click → `openNoteInWorking`
@@ -165,13 +165,13 @@ creates a new note and opens it as a tab.
 ### Interactions to keep in mind
 
 - **Folders/Vault** — the folder sidebar tree from [plan folders vault.md](plan%20folders%20vault.md)
-  is the natural *source* that opens notes into Working Notes tabs. Build tabs first so the tree has a
+  is the natural *source* that opens notes onto the Desk tabs. Build tabs first so the tree has a
   destination; together they are the familiar Obsidian layout that plan is chasing.
 - **Same note in two panes** — disallowed in v1 (open focuses the existing tab). If ever allowed,
   panes need a shared editing model, not two `EditorPane` drafts racing on `update`.
 - **Workspace Notes tab** ([WorkspaceNotes.tsx](src/views/workspaces/WorkspaceNotes.tsx)) also opens
   `NoteModal` — it inherits the read-focused peek automatically; decide later whether a workspace
-  should get its own scoped Working Notes surface or route into the global one.
+  should get its own scoped Desk surface or route into the global one.
 - **StrictMode double-invoke** — the layout store's subscribe/persist must be idempotent; keep
   reconcile pure and re-runnable.
 - **Perf** — an `EditorPane` is a full CM6 `EditorView`; only the *active* tab per group mounts one

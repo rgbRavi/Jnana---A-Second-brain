@@ -21,7 +21,7 @@ Jnana is a local-first desktop knowledge app for students and researchers, built
 - Hybrid markdown support: headings, bold/italic, lists, blockquotes, code, tables, strikethrough, task lists.
 - Live editor with formatting toolbar, context menu, and inline slash-command menu.
 - `[[wikilink]]` autocomplete with live note search and create-on-demand.
-- Working Notes desk with tabs, split panes, autosave, and restored layout on relaunch.
+- Desk with tabs, split panes, autosave, and restored layout on relaunch.
 - Peek modal for quick note reading, with full-screen expansion and jump-to-edit support.
 
 #### Media & Documents

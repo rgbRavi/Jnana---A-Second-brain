@@ -7,6 +7,7 @@
 
 import { useSyncExternalStore } from 'react'
 import type { Workspace } from '../types'
+import { eventBus } from '../lib/eventBus'
 
 const STORAGE_KEY = 'jnana.workspace.scope.v1'
 
@@ -37,6 +38,8 @@ export function setWorkspaceScope(id: string | null): void {
     /* storage unavailable */
   }
   listeners.forEach((l) => l())
+  // `workspace:changed` means a workspace was edited; this is the switch (a motion moment).
+  eventBus.emit('workspace:scoped', { id })
 }
 
 function subscribe(listener: () => void): () => void {

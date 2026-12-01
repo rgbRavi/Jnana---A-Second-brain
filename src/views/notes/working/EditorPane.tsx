@@ -83,7 +83,7 @@ function sameUserTags(a: string[], b: string[]): boolean {
  * The full editing surface for one open note — the edit-mode half of the old
  * NoteModal lifted out of the overlay and given a full-height layout, a
  * read/edit toggle, and *debounced autosave* (the whole point of leaving the
- * click-Save modal behind). Autosave is scoped to Working Notes; NoteModal /
+ * click-Save modal behind). Autosave is scoped to the Desk; NoteModal /
  * NoteItem keep their explicit-save behaviour. Only the *active* tab of a group
  * mounts an EditorPane, so N open tabs never means N live CM6 editors.
  */

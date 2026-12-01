@@ -884,7 +884,7 @@ export function CanvasBoardCore({
       const active = document.activeElement as HTMLElement | null
       const tag = (active?.tagName ?? '').toLowerCase()
       // Never hijack keys while typing — including a CM6 editor (contenteditable)
-      // in an adjacent Working Notes split.
+      // in an adjacent Desk split.
       if (tag === 'input' || tag === 'textarea' || active?.isContentEditable) return
       const mod = e.ctrlKey || e.metaKey
       if (mod && e.key.toLowerCase() === 'z') {

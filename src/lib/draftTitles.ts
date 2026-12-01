@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-// Live draft titles of the open Working Notes panes. The saved title lags the
+// Live draft titles of the open Desk panes. The saved title lags the
 // editor by the autosave debounce, so the tab strip reads what is being typed
 // from here. Same shape as activeNote.ts: a module value + useSyncExternalStore.
 

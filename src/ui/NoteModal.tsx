@@ -25,7 +25,7 @@ interface Props {
   note: Note
   isOpen: boolean
   onClose: () => void
-  /** Kept for the inline "add link" suggestion; editing itself moves to Working Notes. */
+  /** Kept for the inline "add link" suggestion; editing itself moves to the Desk. */
   onUpdate?: (id: string, title: string, content: string, tags?: string[]) => Promise<Note | undefined>
   onUpdateTags?: (id: string, userTags: string[]) => Promise<void>
   /**
@@ -42,8 +42,8 @@ interface Props {
 /**
  * A lightweight, read-focused **peek** of a note — used from Home, Search, AI,
  * the Canvas board, and the workspace views where clicking a note shouldn't rip
- * you out of that context. Editing lives on the Notes → Working Notes desk;
- * "Edit in Working Notes ↗" emits `note:navigate`, which the global handler in
+ * you out of that context. Editing lives on the Notes → Desk;
+ * "Edit on Desk ↗" emits `note:navigate`, which the global handler in
  * AppLayout turns into an open tab (routing to /notes as needed).
  */
 export function NoteModal({ note, isOpen, onClose, onUpdate, onUpdateTags, trashActions }: Props) {
@@ -204,8 +204,14 @@ export function NoteModal({ note, isOpen, onClose, onUpdate, onUpdateTags, trash
             <h2 id={titleId} className={NoteModalStyles.noteModalTitle}>{note.title || 'Untitled'}</h2>
             <div className={NoteModalStyles.noteModalHeaderActions}>
               {!trashActions && (
-                <button className={NoteModalStyles.noteModalEditBtn} onClick={editInWorking} data-autofocus>
-                  <SquarePen size={14} /> Edit in Working Notes
+                <button
+                  className={NoteModalStyles.noteModalEditBtn}
+                  onClick={editInWorking}
+                  data-autofocus
+                  title="Edit on Desk"
+                  aria-label="Edit on Desk"
+                >
+                  <SquarePen size={16} />
                 </button>
               )}
               <button

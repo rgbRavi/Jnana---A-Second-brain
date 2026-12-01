@@ -188,8 +188,7 @@ export function PdfEmbed({ url, noteId, lazy = true, layout, preview = false, pd
       {isFullscreen && createPortal(
         <div className={MdStyles.fullscreenOverlay} onClick={() => setIsFullscreen(false)}>
           <div className={MdStyles.fullscreenContent} onClick={(e) => e.stopPropagation()}>
-            <button className={MdStyles.fullscreenClose} onClick={() => setIsFullscreen(false)} aria-label="Close"><X size={18} /></button>
-            <PdfViewer filename={filename} noteId={noteId} pdfIndex={pdfIndex} onAppendRef={onAppendRef} />
+            <PdfViewer filename={filename} noteId={noteId} pdfIndex={pdfIndex} onAppendRef={onAppendRef} onClose={() => setIsFullscreen(false)} />
           </div>
         </div>,
         document.body

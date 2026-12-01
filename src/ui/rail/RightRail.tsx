@@ -31,7 +31,7 @@ import { FocusedScopePanel } from './FocusedScopePanel'
 import { NoteToolsPanel } from './NoteToolsPanel'
 import { LinksPanel } from './LinksPanel'
 import { useActiveNote } from '../../lib/activeNote'
-import { toast } from '../../lib/toast'
+import { dismissToast, toast } from '../../lib/toast'
 import styles from './RightRail.module.css'
 
 // ── Which panel is open (persisted module store; '' = collapsed to icon strip) ──
@@ -253,13 +253,21 @@ export function RightRail() {
         <div className={styles.strip}>
           <button
             className={styles.iconBtn}
-            title="Hide the right rail (bring it back from the command palette)"
+            title="Hide the right rail (the Tags & tools button brings it back)"
             aria-label="Hide the right rail"
             onClick={() => {
               setRailHidden(true)
               // Hiding removes the only control that was on screen, so say where
-              // it went rather than letting it feel like a disappearance.
-              toast('Right rail hidden — bring it back from the command palette.')
+              // it went — and make the button's name a link that does the same.
+              const id = toast('Right rail hidden — bring it back from the Tags & tools button.', {
+                action: {
+                  label: 'Tags & tools',
+                  onClick: () => {
+                    openRailPanel('note-tools')
+                    dismissToast(id)
+                  },
+                },
+              })
             }}
           >
             <ChevronsRight size={16} />
@@ -274,7 +282,15 @@ export function RightRail() {
               aria-pressed={p.id === openPanelId}
               onClick={() => setOpenPanel(openPanelId === p.id ? '' : p.id)}
             >
-              <p.icon size={18} />
+              {p.id === 'note-links' ? (
+                // Motion target for "your new link is in Links" (link thread). A
+                // flex box, so the anchor has a real box and can be transformed.
+                <span data-anchor="rail.links" style={{ display: 'flex' }}>
+                  <p.icon size={18} />
+                </span>
+              ) : (
+                <p.icon size={18} />
+              )}
             </button>
           ))}
         </div>

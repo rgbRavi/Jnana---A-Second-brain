@@ -18,7 +18,7 @@ export interface SidebarPrefs {
   explorerAutoHide: boolean
   /** Nav sidebar rests as the icon-only rail and expands over the page on hover. */
   autoHide: boolean
-  /** Notes sub-tree (Working Notes) disclosure. */
+  /** Notes sub-tree (Desk) disclosure. */
   notesExpanded: boolean
   /** Open-workspaces sub-tree disclosure. */
   wsExpanded: boolean

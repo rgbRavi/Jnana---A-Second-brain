@@ -4,6 +4,7 @@
 import { invoke } from './ipc'
 import type { Note, NoteProgress } from '../types'
 import { eventBus } from '../lib/eventBus'
+import { isPlaceholderTitle } from './markdown/wikilinks'
 
 export async function getAllNotes(): Promise<Note[]> {
   return invoke<Note[]>('get_all_notes')
@@ -188,6 +189,7 @@ export function createNote(title: string = 'Untitled'): Note {
 export async function syncLinksForNote(noteId: string, content: string): Promise<void> {
   const linkMatches = content.match(/\[\[(.*?)\]\]/g) ?? []
   const titles = [...new Set(linkMatches.map((m) => m.slice(2, -2).trim().toLowerCase()))]
+    .filter((t) => !isPlaceholderTitle(t))
 
   const { added, removed } = await invoke<{ added: string[]; removed: string[] }>(
     'sync_links',

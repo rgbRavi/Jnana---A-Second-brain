@@ -2,10 +2,11 @@
 // Copyright (c) 2026 Jnana Project
 
 // The right-rail "Note tools" panel — tags, AI tag/link suggestions, media
-// attachments and formatting for the focused Working Notes pane, moved off the
+// attachments and formatting for the focused Desk pane, moved off the
 // editor surface to keep it quiet. Reads the pane's context from activeNote.
 
 import { useActiveNote } from '../../lib/activeNote'
+import { useAiEnabled } from '../../hooks/useAiEnabled'
 import { TagEditor } from '../TagEditor'
 import { ComposerSuggestions } from '../ai/ComposerSuggestions'
 import { ComposerToolbar } from '../editor/ComposerToolbar'
@@ -16,7 +17,8 @@ import styles from './RightRail.module.css'
 
 export function NoteToolsPanel() {
   const active = useActiveNote()
-  if (!active) return <div className={styles.empty}>Open a note in Working Notes to use these tools.</div>
+  const aiEnabled = useAiEnabled()
+  if (!active) return <div className={styles.empty}>Open a note on the Desk to use these tools.</div>
 
   const { note, allNotes, setUserTags, addTag, addLink, typed, editing, editorRef, toolbarProps, uploading } = active
 
@@ -27,7 +29,8 @@ export function NoteToolsPanel() {
         <TagEditor tags={note.tags} onChange={setUserTags} />
       </div>
 
-      {!typed && (
+      {/* AI-only: drop the whole section (heading too) while AI is off. */}
+      {!typed && aiEnabled && (
         <Section title="Suggest">
           <ComposerSuggestions
             note={note}

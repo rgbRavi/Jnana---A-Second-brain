@@ -5,6 +5,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createMotionApi, __resetMotionForTests } from '../../lib/motion/runtime'
 import { resetPluginBudget } from '../../core/plugins/guard'
 import type { PluginContext, PluginSettingsDefinition } from '../../lib/pluginApi'
+import { eventBus } from '../../lib/eventBus'
+import { __resetMomentsForTests } from '../../lib/motion/moments'
 import { motionPlugin } from './index'
 
 const PID = 'jnana.motion'
@@ -22,6 +24,7 @@ beforeEach(async () => {
 })
 afterEach(() => {
   __resetMotionForTests()
+  __resetMomentsForTests()
   resetPluginBudget(PID)
   document.body.innerHTML = ''
   vi.useRealTimers()
@@ -85,6 +88,56 @@ describe('idle constellation setting', () => {
     settings.onChange!({ constellation: true, constellationAfter: '1' })
     vi.advanceTimersByTime(MIN)
     expect(layers()).toHaveLength(0)
+  })
+
+  it('link thread: a burst of links (rename, boot re-sync) draws one thread, not dozens', () => {
+    document.body.innerHTML =
+      '<div data-anchor="editor" data-anchor-key="a"></div><div data-anchor="note" data-anchor-key="b"></div>'
+    for (const [sel, left] of [['editor', 400], ['note', 20]] as const) {
+      ;(document.querySelector(`[data-anchor="${sel}"]`) as HTMLElement).getBoundingClientRect = () =>
+        ({ left, top: 100, width: 200, height: 40, right: left + 200, bottom: 140, x: left, y: 100 }) as DOMRect
+    }
+    settings.onChange!({ linkThread: true })
+    for (let i = 0; i < 10; i++) eventBus.emit('link:created', { fromId: 'a', toId: 'b' })
+    expect(layers()).toHaveLength(1)
+  })
+
+  it.each([
+    ['folderCatch', 'note:moved', { noteId: 'n1', folderId: 'f1' }, '<div data-anchor="folder" data-anchor-key="f1"></div>'],
+    ['newNoteBeacon', 'note:created', { id: 'n1' }, '<div data-anchor="note" data-anchor-key="n1"></div>'],
+    ['starPop', 'note:favourited', { noteId: 'n1', on: true }, '<div data-anchor="note" data-anchor-key="n1"></div>'],
+    ['tagTick', 'note:tagged', { id: 'n1', tags: [] }, '<div data-anchor="note" data-anchor-key="n1"></div>'],
+    ['paneArrive', 'pane:opened', { noteId: 'n1' }, '<div data-anchor="editor" data-anchor-key="n1"></div>'],
+    ['backFromTrash', 'note:restored', { id: 'n1' }, '<main data-anchor="main"></main><a data-anchor="sidebar.notes"></a>'],
+    ['contextSwitch', 'vault:switched', { id: 'v1' }, '<main data-anchor="main"></main>'],
+    ['contextSwitch', 'workspace:scoped', { id: null }, '<main data-anchor="main"></main>'],
+    ['folderSlide', 'folder:moved', { id: 'f1', parentId: null }, '<div data-anchor="folder" data-anchor-key="f1"></div>'],
+    ['quizSparkle', 'quiz:completed', { total: 3, max: 4 }, '<main data-anchor="main"></main>'],
+    ['snappedThread', 'link:removed', { fromId: 'n1', toId: 'n2' }, '<div data-anchor="editor" data-anchor-key="n1"></div>'],
+  ])('%s plays on %s once switched on, and not before', (key, moment, payload, html) => {
+    document.body.innerHTML = html
+    document.querySelectorAll('[data-anchor]').forEach((el, i) => {
+      ;(el as HTMLElement).getBoundingClientRect = () =>
+        ({ left: 100 + i * 300, top: 100, width: 200, height: 40, right: 300 + i * 300, bottom: 140, x: 100, y: 100 }) as DOMRect
+    })
+    const spy = Element.prototype.animate as unknown as ReturnType<typeof vi.fn>
+    eventBus.emit(moment, payload)
+    vi.advanceTimersByTime(200)
+    expect(spy).not.toHaveBeenCalled()
+    settings.onChange!({ [key]: true })
+    eventBus.emit(moment, payload)
+    vi.advanceTimersByTime(200)
+    expect(spy).toHaveBeenCalled()
+  })
+
+  it('bulk events (tagging 20 notes at once) play a few, not all — under the budget', () => {
+    document.body.innerHTML = '<div data-anchor="note" data-anchor-key="n1"></div>'
+    ;(document.querySelector('[data-anchor]') as HTMLElement).getBoundingClientRect = () =>
+      ({ left: 100, top: 100, width: 200, height: 40, right: 300, bottom: 140, x: 100, y: 100 }) as DOMRect
+    const spy = Element.prototype.animate as unknown as ReturnType<typeof vi.fn>
+    settings.onChange!({ tagTick: true })
+    for (let i = 0; i < 20; i++) eventBus.emit('note:tagged', { id: 'n1', tags: [] })
+    expect(spy.mock.calls.length).toBe(1)
   })
 
   it('registers the toggle and the start-after choice', () => {

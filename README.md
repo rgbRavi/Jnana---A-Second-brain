@@ -36,7 +36,7 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
   strikethrough, task lists) alongside the app's own embed/wikilink/timestamp/colour tokens
 - **Live editor** (Obsidian/Typora-style) — syntax markers hidden while you type; bold appears
   bold, headings are styled, media embeds render inline; raw markdown revealed near the cursor for
-  quick edits; used everywhere you write (new note, card edit, and the Working Notes editor)
+  quick edits; used everywhere you write (new note, card edit, and the Desk editor)
 - A **formatting toolbar** and **right-click context menu** in the editor — bold/italic/headings/
   lists/quote/code-block/link from the toolbar; formatting, cut/copy/paste/paste-as-plain-text, and
   import-at-cursor from the right-click menu
@@ -57,7 +57,7 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
   Obsidian/Bear), while code blocks stay literal
 - **`[[` autocomplete** — start a wikilink and pick from a live, searchable list of notes; if the
   title doesn't exist yet, choose **Create** to link a new note (materialized on first click)
-- **Working Notes** — a tabbed, splittable editor "desk" under **Notes → Working Notes** (or
+- **Desk** — a tabbed, splittable editor "desk" under **Notes → Desk** (or
   **Ctrl/⌘+Shift+E**): open notes as tabs, split panes and drag notes between them, edit two notes
   side by side, and autosave as you type. Tabs and the split layout are restored on relaunch, and
   switching tabs keeps your cursor and scroll position. **Ctrl+Tab / Ctrl+Shift+Tab** (or
@@ -75,7 +75,7 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
   Workspaces all share one note menu (Open · Open in split · Reveal in file explorer · Rename · Delete,
   plus anything plugins add); **Shift+F10** opens it from the keyboard
 - **Peek modal** — clicking a note anywhere else (Home, Search, AI, Canvas, workspaces) opens a
-  quick read view; **Edit in Working Notes ↗** jumps it to the desk. Expand it to fill the content
+  quick read view; **Edit on Desk ↗** jumps it to the desk. Expand it to fill the content
   area with the ⤢/⤡ toggle.
 - **Wikilinks** (`[[Title]]`) that become graph edges, kept in sync efficiently on the Rust side
 - **Search, two ways** — a **Keyword** mode (MiniSearch across titles, tags, and content, with
@@ -121,9 +121,9 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
 
 ### Command palette
 - Global **Ctrl/⌘+K** (Ctrl/⌘-` also works) to jump to any note, switch workspaces, or run a
-  command (including **Open Working Notes**). Opens on your recent notes; title matches rank first,
+  command (including **Open Desk**). Opens on your recent notes; title matches rank first,
   a typo is forgiven, and when nothing matches you can **create a note** from what you typed
-- **Ctrl/⌘+Shift+E** — jump to the Working Notes desk from anywhere (toggles back to the gallery
+- **Ctrl/⌘+Shift+E** — jump to the Desk from anywhere (toggles back to the gallery
   when you're already there)
 
 ### Media

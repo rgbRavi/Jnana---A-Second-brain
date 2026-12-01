@@ -294,6 +294,26 @@ export function findMediaTokenPos(text: string, key: string): number | null {
 }
 
 /**
+ * The span to cut so a media token disappears cleanly (moving it, or deleting
+ * it from the editor's right-click menu). Inside a line of other content → just
+ * the token. Alone on its line → the whole line plus the line breaks *above*
+ * it, so the gap that was below survives: `A\n\nB\nC` loses B → `A\nC`. (Taking
+ * the one below instead stranded the blank line a "below" drop inserted —
+ * `A\n\nC` — splitting the paragraph.) At the very top, the breaks below go.
+ */
+export function mediaRemovalRange(text: string, tok: { from: number; to: number }): { from: number; to: number } {
+  const lineStart = text.lastIndexOf('\n', tok.from - 1) + 1
+  const lineEndRaw = text.indexOf('\n', tok.to)
+  const lineEnd = lineEndRaw === -1 ? text.length : lineEndRaw
+  if (text.slice(lineStart, lineEnd).trim() !== text.slice(tok.from, tok.to)) return { from: tok.from, to: tok.to }
+  let from = lineStart
+  let to = lineEnd
+  if (from > 0) while (from > 0 && text[from - 1] === '\n') from -= 1
+  else while (text[to] === '\n') to += 1
+  return { from, to }
+}
+
+/**
  * Move the media embed identified by `sourceKey` next to the embed identified
  * by `targetKey`. `left`/`right` place it on the **same markdown line** (a
  * side-by-side row); `above`/`below` place it in its **own blank-line-separated
@@ -313,23 +333,7 @@ export function rearrangeMedia(
   const tgt = tokens.find((t) => t.key === targetKey)
   if (!src || !tgt) return null
   const srcTok = text.slice(src.from, src.to)
-
-  // Removal range for the source. When it's alone on its line, take the whole
-  // line plus one adjacent newline so no blank line is left behind.
-  const srcLineStart = text.lastIndexOf('\n', src.from - 1) + 1
-  const srcLineEndRaw = text.indexOf('\n', src.to)
-  const srcLineEnd = srcLineEndRaw === -1 ? text.length : srcLineEndRaw
-  let remFrom = src.from
-  let remTo = src.to
-  if (text.slice(srcLineStart, srcLineEnd).trim() === srcTok) {
-    remFrom = srcLineStart
-    remTo = srcLineEnd
-    // Take the line breaks *above* it, so the gap that was below it survives:
-    // `A\n\nB\nC` loses B → `A\nC`. Taking the one below instead stranded the
-    // blank line a "below" drop inserted (`A\n\nC`), splitting the paragraph.
-    if (remFrom > 0) while (remFrom > 0 && text[remFrom - 1] === '\n') remFrom -= 1
-    else while (text[remTo] === '\n') remTo += 1
-  }
+  const { from: remFrom, to: remTo } = mediaRemovalRange(text, src)
 
   // Insertion point + text, computed against the original offsets.
   let insPos: number

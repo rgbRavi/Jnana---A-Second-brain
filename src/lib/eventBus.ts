@@ -70,6 +70,7 @@ const PLUGIN_BLOCKED_EVENTS = new Set([
   // the app's own moments should mean the app did something.
   'note:trashing', 'composer:saving', 'route:changed',
   'note:created', 'note:restored', 'note:favourited', 'note:tagged', 'quiz:completed',
+  'vault:switched', 'workspace:scoped', 'pane:opened',
 ])
 
 /**

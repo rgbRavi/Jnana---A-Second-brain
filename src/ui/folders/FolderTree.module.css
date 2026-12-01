@@ -124,6 +124,57 @@
   min-width: 0;
 }
 
+/* A folder = its header row + its children, as one drop target. */
+.folderBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border-radius: var(--radius-sm, 6px);
+}
+
+/* Folder thread. --guide-x (inline) = the parent folder's chevron centre; each
+   child draws its own vertical segment + a branch tick to its row, and the last
+   child's segment stops at its row's middle (so the line ends at the last item,
+   even when that item is an expanded sub-folder). */
+.children {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  --row-mid: 14px;
+}
+
+.branch {
+  position: relative;
+}
+
+.branch::before,
+.branch::after {
+  content: '';
+  position: absolute;
+  left: var(--guide-x);
+  background: var(--border);
+  pointer-events: none;
+}
+
+/* Vertical segment (bridges the 1px gap above it too). */
+.branch::before {
+  top: -1px;
+  bottom: 0;
+  width: 1px;
+}
+
+.branch:last-child::before {
+  bottom: auto;
+  height: calc(var(--row-mid) + 1px);
+}
+
+/* Branch tick into the child's row. */
+.branch::after {
+  top: var(--row-mid);
+  width: 8px;
+  height: 1px;
+}
+
 .dropTarget {
   outline: 2px solid var(--accent);
   outline-offset: -2px;

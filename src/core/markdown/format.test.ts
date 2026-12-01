@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { describe, it, expect } from 'vitest'
-import { applyAlign, applyColor, applyFormat, applyHighlight, minimalChange, moveMediaBlock, rearrangeMedia, findMediaTokenPos } from './format'
+import { applyAlign, applyColor, applyFormat, applyHighlight, minimalChange, moveMediaBlock, rearrangeMedia, findMediaTokenPos, mediaRemovalRange, scanMediaTokens } from './format'
 
 describe('applyColor', () => {
   it('wraps a selection in a colour token and keeps it selected', () => {
@@ -306,5 +306,20 @@ describe('rearrangeMedia', () => {
   it('findMediaTokenPos locates a token by media_key', () => {
     expect(findMediaTokenPos(stacked, 'y.png#0')).toBe('![a](x.png)\n\n'.length)
     expect(findMediaTokenPos(stacked, 'nope#0')).toBeNull()
+  })
+})
+
+describe('mediaRemovalRange (right-click Delete on an embed)', () => {
+  const cut = (text: string, i = 0) => {
+    const r = mediaRemovalRange(text, scanMediaTokens(text)[i])
+    return text.slice(0, r.from) + text.slice(r.to)
+  }
+  it('removes a solo embed line without leaving a blank line', () => {
+    expect(cut('Intro\n\n![video](jnana-asset://a.mp4)\n\nOutro')).toBe('Intro\n\nOutro')
+    expect(cut('![pdf](jnana-asset://a.pdf)\n\nOutro')).toBe('Outro')
+    expect(cut('Intro\n\n![](jnana-asset://a.png)')).toBe('Intro')
+  })
+  it('removes only the token when it shares its line (a media row)', () => {
+    expect(cut('![](jnana-asset://a.png)![](jnana-asset://b.png)', 1)).toBe('![](jnana-asset://a.png)')
   })
 })

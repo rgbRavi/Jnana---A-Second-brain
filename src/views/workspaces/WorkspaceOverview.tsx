@@ -26,7 +26,7 @@ import panel from './WorkspacePanels.module.css'
 
 const wsLog = scopedLog('workspaces')
 
-/** Open in the Working Notes desk: the note:navigate handler in AppLayout also switches to /notes. */
+/** Open in the Desk: the note:navigate handler in AppLayout also switches to /notes. */
 function openInWorking(note: Note) {
   openNoteInWorking(note.id, note.vaultId ?? undefined)
   eventBus.emit('note:navigate', note)
@@ -73,7 +73,7 @@ export function WorkspaceOverview({ workspaceId, onGotoNotes }: Props) {
   /** Right-click, or ContextMenu / Shift+F10 on the row itself, opens the note menu. */
   const cardMenu = (note: Note) => {
     const build = () =>
-      noteMenuItems(note, { open: true, extra: [{ label: 'Open in Working Notes', onClick: () => openInWorking(note) }] })
+      noteMenuItems(note, { open: true, extra: [{ label: 'Open on Desk', onClick: () => openInWorking(note) }] })
     return {
       onContextMenu: (e: MouseEvent) => {
         e.preventDefault()

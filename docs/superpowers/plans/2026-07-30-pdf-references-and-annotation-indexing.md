@@ -1268,7 +1268,7 @@ For this you must thread `pdfIndex` and `view` onto the PDF widget's props where
 - [ ] **Step 4: Typecheck + manual verify**
 
 Run: `npx tsc --noEmit`
-Ask the user to test both: **(a)** in a read-mode note (gallery modal), open PDF → pin → Append → the token appears in the note; **(b)** while editing a note in Working Notes, open its PDF widget → pin → Append → the token lands at the cursor.
+Ask the user to test both: **(a)** in a read-mode note (gallery modal), open PDF → pin → Append → the token appears in the note; **(b)** while editing a note on the Desk, open its PDF widget → pin → Append → the token lands at the cursor.
 
 - [ ] **Step 5: Commit**
 

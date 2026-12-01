@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-// Session-only stack of recently closed Working Notes tabs, for Ctrl+Shift+T.
+// Session-only stack of recently closed Desk tabs, for Ctrl+Shift+T.
 // Pure module state (no React); the caller decides which entries still exist.
 
 export interface ClosedTab {

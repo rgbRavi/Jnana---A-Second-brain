@@ -259,7 +259,7 @@ export function CommandPalette() {
       })),
       { key: 'cmd:home', Icon: House, label: 'Go to Home', keywords: 'dashboard start', run: () => goto('/') },
       { key: 'cmd:notes', Icon: StickyNote, label: 'Go to All Notes', keywords: 'library gallery', run: () => { setNotesSubView('gallery'); goto('/notes') } },
-      { key: 'cmd:working', Icon: Layers, label: 'Open Working Notes', keywords: 'desk tabs editor', hint: WORKING_NOTES_SHORTCUT, run: () => { setNotesSubView('working'); goto('/notes') } },
+      { key: 'cmd:working', Icon: Layers, label: 'Open Desk', keywords: 'desk tabs editor working notes', hint: WORKING_NOTES_SHORTCUT, run: () => { setNotesSubView('working'); goto('/notes') } },
       { key: 'cmd:workspaces', Icon: Folder, label: 'Go to Workspaces', keywords: 'projects folders', run: () => goto('/workspaces') },
       { key: 'cmd:graph', Icon: Network, label: 'Open Graph', keywords: 'network map links', run: () => goto('/graph') },
       { key: 'cmd:ai', Icon: Bot, label: 'Open AI Chat', keywords: 'assistant chatbot', run: () => goto('/ai') },

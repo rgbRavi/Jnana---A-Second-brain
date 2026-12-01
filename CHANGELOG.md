@@ -32,7 +32,7 @@ All notable changes to Jnana are documented here. The format is based on
     excluded from the prompt and filtered again after the model replies.
   - **Save a quiz as a note.** A finished quiz becomes a `kind='quiz'` note that rides folders,
     vaults, search, export and trash like any other, and can be retaken from edit mode. In read mode
-    (the note modal and the Working Notes reader) a **Practice retake** runs the quiz without
+    (the note modal and the Desk reader) a **Practice retake** runs the quiz without
     touching the saved answers.
   - Empty semantic index with a topic scope now offers **Index now** instead of silently reporting
     that there isn't enough material.
@@ -111,7 +111,7 @@ All notable changes to Jnana are documented here. The format is based on
   dropdown offers the curated palette **and a custom-colour picker**; the two tokens **nest** (a
   highlight inside a text colour, or vice-versa) and render as nested spans. Values are sanitised
   (palette name, `#hex`, or a bare CSS colour word only).
-- **"← Back" button in Working Notes.** Opening a note for editing from a workspace (or search/home)
+- **"← Back" button on the Desk.** Opening a note for editing from a workspace (or search/home)
   remembers the origin; a back button in the Notes header returns you there in one click instead of
   re-navigating manually.
 - **"Open workspaces" in the sidebar.** Visiting a workspace adds it to the sidebar's workspaces
@@ -163,7 +163,7 @@ Initial release. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for the full feature l
   backup/restore.
 - Real markdown rendering (`react-markdown` + `remark-gfm`) with app-specific embeds, plus a CodeMirror 6
   live editor with inline rendering, a formatting toolbar, slash commands, and `[[wikilink]]` autocomplete.
-- Working Notes desk with tabs, split panes, autosave, and layout restored on relaunch.
+- Desk with tabs, split panes, autosave, and layout restored on relaunch.
 - Interactive `[[wikilink]]` knowledge graph, including faded pseudo-nodes for unresolved links.
 - Workspaces (notes stay global; membership is many-to-many) with per-workspace dashboard, notes, graph,
   canvas, collections, and insights.

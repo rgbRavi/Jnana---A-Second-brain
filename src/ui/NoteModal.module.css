@@ -174,23 +174,22 @@
   flex-shrink: 0;
 }
 
-/* Primary action: labelled, accent-filled. */
+/* Primary action: icon-only like its neighbours, but accent-filled so it
+   still reads as the main thing to do here. */
 .noteModalEditBtn {
   background: var(--accent);
   border: none;
   color: var(--on-accent);
-  font-family: var(--font-body);
-  font-size: 0.8125rem;
-  font-weight: 600;
   cursor: pointer;
+  width: 32px;
   height: 32px;
-  padding: 0 var(--space-md);
+  padding: 0;
   margin-right: var(--space-xs);
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
+  justify-content: center;
+  flex-shrink: 0;
   border-radius: var(--radius-sm);
-  white-space: nowrap;
   transition: background var(--dur-fast) var(--motion-ease);
 }
 

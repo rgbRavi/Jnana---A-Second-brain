@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-// Working Notes — the editor layout tree (pure, no React / no IO).
+// Desk — the editor layout tree (pure, no React / no IO).
 //
 // A `group` is a stack of tabs (note ids) with one active. A `split` arranges
 // children (groups or nested splits) left↔right (`row`) or top↔bottom (`col`)

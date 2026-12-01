@@ -278,7 +278,7 @@ describe('LiveEditor', () => {
 
   // Pasting a screenshot or an OS-copied media file is the same gesture as the
   // toolbar's import, so it belongs to the editor itself — not to whichever
-  // parent happened to pass an onPaste prop. EditorPane (Working Notes) and
+  // parent happened to pass an onPaste prop. EditorPane (Desk) and
   // NoteItem both mount LiveEditor without one, which is why paste silently
   // did nothing there.
   describe('file paste', () => {

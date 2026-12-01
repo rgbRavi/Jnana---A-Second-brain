@@ -347,6 +347,7 @@ declare namespace Jnana {
   type MotionAnchor =
     | 'sidebar' | 'sidebar.notes' | 'main' | 'composer' | 'composer.pill' | 'trash'
     | 'note' | 'notes.list' | 'editor' | 'folder' | 'graph' | 'rail'
+    | 'rail.links' | 'links.outgoing' | 'links.out'
 
   /**
    * `ctx.motion` — needs the `motion` permission, main-thread runtime only.
@@ -375,7 +376,8 @@ declare namespace Jnana {
     /**
      * Claim an app moment — an event such as `note:trashing`, `note:created`,
      * `note:restored`, `note:favourited`, `note:tagged`, `note:moved`,
-     * `quiz:completed`, `composer:saving`, `route:changed` (list: lib/motion/moments.ts).
+     * `quiz:completed`, `composer:saving`, `route:changed`, `link:created`, `link:removed`,
+     * `vault:switched`, `workspace:scoped`, `pane:opened` (list: lib/motion/moments.ts).
      * Only ONE claimant plays per moment: the user's pick in Settings → Appearance →
      * Motion, else a third-party plugin over a built-in, else plugin-id order.
      * Use this, not `ctx.bus.on`, for anything you animate. Returns an unclaim. (v2)

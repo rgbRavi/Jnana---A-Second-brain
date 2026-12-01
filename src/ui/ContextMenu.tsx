@@ -19,8 +19,11 @@ export interface MenuItem {
   radio?: boolean
   /** One level of flyout — hovering, clicking or ArrowRight opens it instead of firing onClick. */
   children?: MenuItem[]
-  /** Renders the item as a labelled row of icon buttons (e.g. alignment) instead of one entry. */
-  icons?: { label: string; icon: ReactNode; onClick: () => void }[]
+  /** Renders the item as a labelled row of icon buttons (e.g. alignment) instead of one entry.
+   *  `active` marks the current choice (a one-of-many icon picker). */
+  icons?: { label: string; icon: ReactNode; onClick: () => void; active?: boolean }[]
+  /** With `icons`: show only the icons (the label stays as the group's accessible name). */
+  hideLabel?: boolean
 }
 
 interface Props {
@@ -155,15 +158,16 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
           {item.icons ? (
             <div role="group" aria-label={item.label} className={`${styles.iconRow} ${item.separator ? styles.contextSep : ''}`}>
               {hasChecks && <span className={styles.checkSlot} aria-hidden="true" />}
-              <span className={styles.itemLabel}>{item.label}</span>
+              {!item.hideLabel && <span className={styles.itemLabel}>{item.label}</span>}
               {item.icons.map((ic) => (
                 <button
                   key={ic.label}
                   type="button"
-                  role="menuitem"
+                  role={ic.active === undefined ? 'menuitem' : 'menuitemradio'}
+                  aria-checked={ic.active}
                   title={ic.label}
                   aria-label={ic.label}
-                  className={styles.iconBtn}
+                  className={`${styles.iconBtn} ${ic.active ? styles.iconBtnActive : ''}`}
                   onClick={() => { ic.onClick(); onClose() }}
                 >
                   {ic.icon}

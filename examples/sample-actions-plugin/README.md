@@ -3,8 +3,8 @@
 Load it: Settings → Plugins → Developer → Load Local Plugin → pick **this folder**.
 It runs sandboxed and asks only for `notes`.
 
-- **🔢 Word count** — right-click a note in the explorer or a Working Notes tab, or the editor's ⋮ menu.
-- **⏱ Reading time** — button in the Working Notes editor header.
+- **🔢 Word count** — right-click a note in the explorer or a Desk tab, or the editor's ⋮ menu.
+- **⏱ Reading time** — button in the Desk editor header.
 - **🎲 Random note** — entry at the bottom of the sidebar nav.
 
 ## The API

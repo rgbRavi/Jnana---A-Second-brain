@@ -24,7 +24,7 @@ export interface TabDragState {
   x: number // current pointer position (for the floating ghost)
   y: number
   target: TabDropTarget | null
-  /** A note dragged in from outside Working Notes (the file explorer): it draws
+  /** A note dragged in from outside the Desk (the file explorer): it draws
    *  its own ghost, so only the pane highlight uses this state. */
   external?: boolean
 }

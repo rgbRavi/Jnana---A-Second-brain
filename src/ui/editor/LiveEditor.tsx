@@ -23,7 +23,7 @@ import { GFM } from '@lezer/markdown'
 import { writeText, readText } from '@tauri-apps/plugin-clipboard-manager'
 import { DEFAULT_VAULT_ID, type Note } from '../../types'
 import { getActiveVaultId } from '../../hooks/useVaults'
-import { applyColor, applyFormat, applyHighlight, escapeMarkdownText, minimalChange, moveMediaBlock, rearrangeMedia, scanMediaTokens, type FormatKind, type MediaPlacement } from '../../core/markdown/format'
+import { applyColor, applyFormat, applyHighlight, escapeMarkdownText, mediaRemovalRange, minimalChange, moveMediaBlock, rearrangeMedia, scanMediaTokens, type FormatKind, type MediaPlacement } from '../../core/markdown/format'
 import { COLOR_PALETTE } from '../../core/markdown/colors'
 import { lezerJnana } from '../../core/markdown/lezerJnana'
 import { getMediaLayout, setMediaLayoutDebounced, type MediaLayout } from '../../core/mediaLayout'
@@ -150,19 +150,30 @@ const jnanaTheme = EditorView.theme({
   '&': { backgroundColor: 'transparent' },
 })
 
-/** What the context-menu click landed on, if anything actionable. */
-type MenuTarget = { kind: 'wikilink'; title: string } | { kind: 'image'; url: string; alt: string }
+/** What the context-menu click landed on, if anything actionable. Media
+ *  targets carry their token's doc span (`from`/`to`) for "Delete". */
+type MenuTarget =
+  | { kind: 'wikilink'; title: string }
+  | { kind: 'image'; url: string; alt: string; from: number; to: number }
+  | { kind: 'media'; type: string; from: number; to: number }
 
-/** Wikilink / image embed whose source span contains `pos`, found on its line's text. */
+/** Embed alt-markers → what "Delete …" calls them (anything else is an image). */
+const MEDIA_NAMES: Record<string, string> = { video: 'video', audio: 'audio', youtube: 'YouTube video', pdf: 'PDF', webpage: 'web page' }
+
+/** Wikilink / media embed whose source span contains `pos`, found on its line's text. */
 function menuTargetAt(doc: Text, pos: number): MenuTarget | null {
   const line = doc.lineAt(Math.min(Math.max(pos, 0), doc.length))
   const rel = pos - line.from
   const hit = (re: RegExp) => [...line.text.matchAll(re)].find((m) => rel >= m.index! && rel <= m.index! + m[0].length)
   const wl = hit(wikilinkRegex())
   if (wl) return { kind: 'wikilink', title: wl[1].trim() }
-  const img = hit(/!\[(.*?)\]\((.*?)\)/g)
-  if (img && !['video', 'audio', 'youtube', 'pdf', 'webpage'].includes(img[1])) return { kind: 'image', alt: img[1], url: img[2] }
-  return null
+  const emb = hit(/!\[(.*?)\]\((.*?)\)/g)
+  if (!emb) return null
+  const from = line.from + emb.index!
+  const to = from + emb[0].length
+  return MEDIA_NAMES[emb[1]]
+    ? { kind: 'media', type: emb[1], from, to }
+    : { kind: 'image', alt: emb[1], url: emb[2], from, to }
 }
 
 async function copyImage(url: string) {
@@ -830,10 +841,31 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
       const name = target.title.trim()
       return name ? [{ label: `Create note “${name}”`, onClick: () => eventBus.emit('wikilink:create', { title: name }) }] : []
     }
+    const del: MenuItem = {
+      label: `Delete ${target.kind === 'image' ? 'image' : MEDIA_NAMES[target.type]}`,
+      danger: true,
+      separator: target.kind === 'image',
+      onClick: () => deleteEmbedAt(target.from, target.to),
+    }
+    if (target.kind === 'media') return [del]
     return [
       { label: 'Open in lightbox', onClick: () => setLightbox({ url: target.url, alt: target.alt }) },
       { label: 'Copy image', onClick: () => void copyImage(target.url) },
+      del,
     ]
+  }
+
+  // Remove an embed from the note (the asset file is untouched). A plain CM
+  // change, so Ctrl+Z brings it back. Re-checks the span against the current
+  // doc in case it moved since the menu opened.
+  const deleteEmbedAt = (from: number, to: number) => {
+    const view = viewRef.current
+    if (!view) return
+    const text = view.state.doc.toString()
+    const tok = scanMediaTokens(text).find((t) => t.from === from && t.to === to)
+    if (!tok) return
+    view.dispatch({ changes: { ...mediaRemovalRange(text, tok), insert: '' } })
+    view.focus()
   }
 
   const buildMenuItems = (hasSelection: boolean, target: MenuTarget | null = null): MenuItem[] => {
@@ -971,7 +1003,7 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
             // the same gesture as the toolbar's import, so the editor owns it.
             // This used to hang off an optional `onPaste` prop that only
             // NoteCreator passed — which is why paste silently did nothing in
-            // Working Notes and the inline note editor. Every mount site
+            // Desk and the inline note editor. Every mount site
             // already passes `importHandlers`.
             const handlers = importHandlersRef.current
             if (!handlers) return false

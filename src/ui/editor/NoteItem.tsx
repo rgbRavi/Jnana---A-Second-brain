@@ -217,8 +217,8 @@ function NoteItemImpl({
           <button
             className={Styles.noteCardAction}
             onClick={() => eventBus.emit('note:navigate', note)}
-            aria-label="Edit in Working Notes"
-            title="Edit in Working Notes"
+            aria-label="Edit on Desk"
+            title="Edit on Desk"
           >
             <PenLine size={14} />
           </button>

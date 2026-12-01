@@ -196,6 +196,11 @@
 }
 
 /* Neutralize the suggestion blocks' own top margin inside the row. */
+/* AI off → no suggestion buttons: keep the divider line, drop the gap. */
+.suggestRow:empty {
+  padding-bottom: 0;
+}
+
 .suggestRow > div {
   margin-top: 0;
 }
