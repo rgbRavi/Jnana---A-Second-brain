@@ -133,7 +133,8 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
   file itself is untouched). Compact **thumbnail preview** in note cards (click to open the full viewer);
   PDF embeds are resizable/draggable in the editor like images
 - **Local video** — imported and streamed through a custom asset protocol (with range/seek support)
-- **Audio** — import or **record from your mic**, with a clean player
+- **Audio** — import or **record from your mic**, with a themed player: 15-second skips, speed,
+  volume, and **Copy timestamp**
 - **Images** — upload + embed, with a lightbox
 - **YouTube** — privacy-enhanced (`youtube-nocookie`) embeds
 - **Paste or drop anything in** — a screenshot, or a video/audio/PDF/document copied *or dragged* from
@@ -144,7 +145,8 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
 - **Web pages** — `![webpage](url)` embeds a link-preview card (title/description/image/favicon,
   fetched + cached on the Rust side) with a best-effort in-app **Live view**
 - **Timestamps** — clickable `[V0::HH:MM:SS]` (video) and `[A0::HH:MM:SS]` (audio) markers that
-  seek the matching player, indexed in document order
+  seek the matching player, indexed in document order. **Copy timestamp** on an audio player copies
+  the marker for the current moment, ready to paste into the note
 - **Resize & align media** — hover any embedded image, video, audio, or YouTube in the live editor
   to reveal a resize handle (drag to size); align a media line like any other line (Note tools →
   Alignment, or right-click → Align), which justifies the whole row without knocking a side-by-side
@@ -163,7 +165,8 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
 
 ### Voice transcription
 - Transcribe any audio clip to searchable, AI-analyzable text — **in the background**, with a
-  progress tray in the sidebar
+  progress tray in the sidebar. Until it's set up, the player's Transcribe icon is struck through and
+  links to the setting
 - Choose **cloud** (OpenAI Whisper) or a **local Whisper server** (OpenAI-compatible, e.g.
   faster-whisper — a ready-to-run Docker setup is included in [`whisper-server/`](whisper-server/))
 
@@ -334,8 +337,9 @@ See [PLAN.md](PLAN.md) for the live roadmap. Highlights:
 
 ### Platforms
 - **Windows 10/11** — tested.
-- **Linux** and **macOS 12+** — build in CI and carry the platform fixes (asset URLs, recording
-  format, microphone access), but haven't been run on real hardware yet; treat them as experimental.
+- **Linux** and **macOS 12+** — experimental. Both build in CI and carry the platform fixes (asset
+  URLs, recording format, microphone access). Linux has been run under WSL (Ubuntu 24.04) but not on
+  real hardware, and needs Ubuntu 22.04 / Debian 12 or newer (glibc 2.35); macOS hasn't been run yet.
   On Linux, video/audio playback uses GStreamer: the `.deb` pulls in the plugins it needs and the
   AppImage bundles them; on Fedora, H.264/AAC also need `gstreamer1-libav` from RPM Fusion. macOS
   builds are unsigned for now, so Gatekeeper asks you to allow them (Settings → Privacy & Security
@@ -343,7 +347,7 @@ See [PLAN.md](PLAN.md) for the live roadmap. Highlights:
   address); a **Watch on YouTube** link under each video opens it in your browser.
 
 ### Prerequisites
-- Node.js 18+
+- Node.js 20.19+ or 22.12+ (required by Vite 7)
 - Rust + Cargo
 - Microsoft C++ Build Tools (on Windows)
 - On Linux: the [Tauri v2 system packages](https://v2.tauri.app/start/prerequisites/#linux)
@@ -413,7 +417,9 @@ whisper-server/  optional local transcription server (FastAPI + faster-whisper, 
   `hooks/useTheme.ts`), persisted to SQLite (`themes` table) with a localStorage mirror for a
   flash-free boot; `theme:changed` lets the graph re-theme its accent-derived node colors.
 - Local assets are served via a custom `jnana-asset://` protocol; filenames are validated to
-  prevent path traversal, and external opens go through a scoped `open_asset` command.
+  prevent path traversal, and external opens go through a scoped `open_asset` command. On Linux,
+  video and audio come from a loopback-only HTTP server with a per-launch token instead
+  (`src-tauri/src/media_server.rs`), because WebKitGTK can't play media from a custom protocol.
 - AI settings and keys live in a Rust-side config file; provider requests are proxied through Rust
   and constrained to the configured host (chat / embedding / transcription each independent).
 - One structured, redacted logging pipeline (`lib/logger.ts`) feeds the rotating log file and the

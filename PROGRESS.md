@@ -251,7 +251,9 @@ partially-registered notes keep working. `update_annotation` mutates only `conte
 
 ### Asset protocol
 
-The custom `jnana-asset://` scheme is served by Tauri and supports byte ranges for local video seeking. Responses include `Access-Control-Allow-Origin: *` for WebView compatibility.
+The custom `jnana-asset://` scheme is served by Tauri and supports byte ranges for local video seeking. `Access-Control-Allow-Origin` reflects the app's own origins only.
+
+On Linux, `<video>`/`<audio>` use `media_server.rs` instead: an HTTP server on a random `127.0.0.1` port, with a per-launch token and byte ranges, because WebKitGTK can't play media from a custom scheme. `mediaUrl()` picks the right URL.
 
 ---
 
@@ -741,7 +743,7 @@ Notes:
 
 ### Phase 2 remaining
 - [x] In-memory full-text search (MiniSearch)
-- [x] Audio player and audio rendering (`![audio]` + `[A0::HH:MM:SS]` timestamps)
+- [x] Audio player and audio rendering (`![audio]` + `[A0::HH:MM:SS]` timestamps); themed controls, Copy timestamp
 - [x] Voice recording from the mic (`VoiceRecorder`; Save blocked while recording)
 - [x] Voice transcription (record → text; cloud OpenAI or local Whisper server; background jobs)
 - [x] Markdown file mirror/export (per-note + bulk, with copied assets)
@@ -790,11 +792,11 @@ Notes:
 - [x] PDF viewer with annotations
 - [x] Document conversion and import
 - [x] In-memory search (MiniSearch)
-- [x] Audio player + `[A0::…]` timestamps
+- [x] Audio player + `[A0::…]` timestamps, with Copy timestamp in the player
 - [x] Voice recording from the mic
 - [x] Voice transcription (cloud OpenAI or local Whisper server; background jobs + sidebar tray)
 - [x] Markdown mirror/export (per-note + bulk, assets copied)
-- [ ] Player-assisted timestamp writing
+- [ ] Player-assisted timestamp writing for video (audio has Copy timestamp)
 - [ ] HEVC transcoding support
 
 ### Phase 3 - AI (complete)

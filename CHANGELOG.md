@@ -53,6 +53,8 @@ All notable changes to Jnana are documented here. The format is based on
   only the app's own WebView origins (deny others with `null`); media and pdf.js are unaffected.
 
 ### Fixed
+- **New notes no longer link themselves.** "Untitled" is never a link target, so a new note doesn't pick
+  up links from `[[Untitled]]`, play the link animation, or ask to update links when you name it.
 - **The audio player matches Jnana.** Notes and canvases use a themed player (15-second skips, speed,
   volume) that looks the same on every platform, instead of each system's built-in controls.
   **Copy timestamp** copies a link to the current moment to paste into the note. Transcribe is now an
