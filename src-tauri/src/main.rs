@@ -5,6 +5,10 @@
 
 mod commands;
 mod db;
+// Used on Linux only; also built for tests, so every platform checks it.
+#[cfg(any(target_os = "linux", test))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod media_server;
 
 use commands::ai::*;
 use commands::ai_presets::*;
@@ -145,7 +149,17 @@ fn main() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // WebKitGTK can't play media from `jnana-asset://` — see media_server.rs. If the
+    // server can't start, the app still runs, without playback; that is logged in
+    // `setup`, once the logger exists.
+    #[cfg(target_os = "linux")]
+    let (builder, media_error) = match media_server::start(db::safe_asset_file) {
+        Ok(base) => (builder.plugin(media_server::plugin(&base)), None),
+        Err(e) => (builder, Some(e)),
+    };
+
+    builder
         // Logging first so the database init/migrations below are captured. Writes
         // to stdout, a rotating file in the OS log dir, and the devtools console.
         .plugin(
@@ -177,7 +191,7 @@ fn main() {
         .manage(StreamCancels::default())
         // Initialize the database after the logger is installed so migrations and
         // any staged restore-swap are logged. Shared with all commands via state.
-        .setup(|app| {
+        .setup(move |app| {
             log::info!(
                 "Jnana starting — v{} ({} {}, {} build)",
                 env!("CARGO_PKG_VERSION"),
@@ -225,7 +239,12 @@ fn main() {
                 }
             }
             #[cfg(target_os = "linux")]
-            enable_linux_microphone(app);
+            {
+                if let Some(e) = &media_error {
+                    log::error!("media server failed to start; video and audio won't play: {e}");
+                }
+                enable_linux_microphone(app);
+            }
             Ok(())
         })
         .register_uri_scheme_protocol("jnana-asset", |_app, request| {

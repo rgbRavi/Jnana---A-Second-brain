@@ -53,6 +53,10 @@ All notable changes to Jnana are documented here. The format is based on
   only the app's own WebView origins (deny others with `null`); media and pdf.js are unaffected.
 
 ### Fixed
+- **Video and audio play on Linux.** WebKitGTK can't play media from the app's own URL scheme, so on
+  Linux Jnana now serves it from a token-protected server that only this computer can reach.
+- **Pasted images, recordings and chat attachments save in installed builds.** The content policy
+  blocked Tauri's IPC channel, so uploads failed with "save_asset expects a raw byte body".
 - **Imported media lands at the cursor.** The composer toolbar / **+** menu inserted images and embeds
   at the *end* of the note (e.g. below a table); they now insert at the caret, matching the right-click
   import.
