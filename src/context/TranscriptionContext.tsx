@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { transcribeAudio } from '../core/ai'
 import { useNotesContext } from './NotesContext'
 
@@ -19,10 +19,24 @@ export interface TranscriptionJob {
 interface TranscriptionContextValue {
   jobs: TranscriptionJob[]
   /** Queue a background transcription for an audio asset already in a note. */
-  transcribe: (noteId: string, noteTitle: string, filename: string) => void
+  transcribe: (noteId: string, filename: string) => void
 }
 
-const TranscriptionContext = createContext<TranscriptionContextValue | null>(null)
+// A module store, not a React context: an audio embed in the live editor is its own
+// React root (LiveEditor.decorations.tsx), which a context above the editor can't reach.
+const IDLE: TranscriptionContextValue = { jobs: [], transcribe: () => {} }
+let current = IDLE
+const listeners = new Set<() => void>()
+const publish = (next: TranscriptionContextValue) => {
+  current = next
+  listeners.forEach((l) => l())
+}
+const subscribe = (l: () => void) => {
+  listeners.add(l)
+  return () => {
+    listeners.delete(l)
+  }
+}
 
 // How long finished jobs linger in the tray before disappearing.
 const DONE_TTL = 4000
@@ -57,11 +71,12 @@ export function TranscriptionProvider({ children }: { children: ReactNode }) {
     window.setTimeout(() => setJobs((prev) => prev.filter((j) => j.id !== id)), ms)
 
   const transcribe = useCallback(
-    (noteId: string, noteTitle: string, filename: string) => {
+    (noteId: string, filename: string) => {
       // Don't double-queue the same file.
       if (jobsRef.current.some((j) => j.filename === filename && j.status === 'running')) return
 
       const id = crypto.randomUUID()
+      const noteTitle = notesRef.current.find((n) => n.id === noteId)?.title?.trim() || 'Untitled'
       setJobs((prev) => [...prev, { id, noteId, noteTitle, filename, status: 'running' }])
 
       void (async () => {
@@ -88,15 +103,12 @@ export function TranscriptionProvider({ children }: { children: ReactNode }) {
     [update],
   )
 
-  return (
-    <TranscriptionContext.Provider value={{ jobs, transcribe }}>
-      {children}
-    </TranscriptionContext.Provider>
-  )
+  useLayoutEffect(() => publish({ jobs, transcribe }), [jobs, transcribe])
+  useLayoutEffect(() => () => publish(IDLE), [])
+
+  return <>{children}</>
 }
 
 export function useTranscription(): TranscriptionContextValue {
-  const ctx = useContext(TranscriptionContext)
-  if (!ctx) throw new Error('useTranscription must be used inside TranscriptionProvider')
-  return ctx
+  return useSyncExternalStore(subscribe, () => current)
 }

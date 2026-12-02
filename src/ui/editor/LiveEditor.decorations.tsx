@@ -428,7 +428,7 @@ function seekInView(view: EditorView, kind: 'video' | 'audio', index: number, se
   if (!media) return
   media.currentTime = seconds
   media.play()
-  media.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  wrapper.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
 }
 
 /** A value only ever fed to `EditorView.atomicRanges`, which reads from/to. */

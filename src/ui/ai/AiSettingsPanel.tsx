@@ -671,7 +671,7 @@ export function AiSettingsPanel({ config, onChange, stats, indexing, notes, stal
           <ProviderSection
             title="Transcription"
             keyTarget="transcription"
-            hint="Used by the Transcribe button under an audio clip; runs in the background."
+            hint="Used by the Transcribe button on an audio player; runs in the background."
             provider={config.transcriptionProvider}
             options={[
               { value: 'openai', label: 'OpenAI Whisper (cloud)' },

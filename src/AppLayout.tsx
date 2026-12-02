@@ -21,6 +21,7 @@ import { PdfRefViewerHost } from "./ui/PdfRefViewerHost";
 import { PluginWidgetHost } from "./ui/PluginWidgetHost";
 import { AppBackdrop } from "./ui/AppBackdrop"
 import { Tooltip } from "./ui/Tooltip";
+import { revealSetting, type SettingEntry } from "./ui/settings/settingsIndex";
 import { NoteCreator } from "./ui/editor/NoteCreator";
 import { ThemeStudioOverlay } from "./ui/settings/appearance/ThemeStudioOverlay";
 import { NotesProvider, useNotesContext } from "./context/NotesContext";
@@ -222,6 +223,15 @@ function AppInner() {
         eventBus.on('note:navigate', handler)
         return () => eventBus.off('note:navigate', handler)
     }, [navigate, pathname])
+    // Jump to one setting from somewhere with no router (a live-editor widget).
+    useEffect(() => {
+        const handler = (e: Pick<SettingEntry, 'tab' | 'anchor' | 'label'>) => {
+            navigate('/settings/' + e.tab)
+            revealSetting(e.anchor, e)
+        }
+        eventBus.on('settings:reveal', handler)
+        return () => eventBus.off('settings:reveal', handler)
+    }, [navigate])
     // Materialize a pseudo-note when a missing `[[wikilink]]` is clicked (read/
     // edit mode). The graph handles its own pseudo-node clicks locally.
     useEffect(() => {

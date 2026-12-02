@@ -124,7 +124,7 @@ export function MarkdownLite({ content, noteId = '', lazy = true, fullscreen = f
     if (!media) return
     media.currentTime = seconds
     media.play()
-    media.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    wrapper.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }
 
   const components = useMemo(() => {

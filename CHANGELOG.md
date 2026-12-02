@@ -53,6 +53,12 @@ All notable changes to Jnana are documented here. The format is based on
   only the app's own WebView origins (deny others with `null`); media and pdf.js are unaffected.
 
 ### Fixed
+- **The audio player matches Jnana.** Notes and canvases use a themed player (15-second skips, speed,
+  volume) that looks the same on every platform, instead of each system's built-in controls.
+  **Copy timestamp** copies a link to the current moment to paste into the note. Transcribe is now an
+  icon; until transcription is set up it is struck through and links to its setting.
+- **Audio shows up while editing a note.** The audio player crashed in the live editor on every
+  platform, so an attached file or recording looked like it hadn't been added.
 - **Video and audio play on Linux.** WebKitGTK can't play media from the app's own URL scheme, so on
   Linux Jnana now serves it from a token-protected server that only this computer can reach.
 - **Pasted images, recordings and chat attachments save in installed builds.** The content policy

@@ -24,8 +24,6 @@ import { createPortal } from 'react-dom'
 import { invoke } from '../../core/ipc'
 import type { Note } from '../../types'
 import { useInView } from '../../hooks/useInView'
-import { useNotesContext } from '../../context/NotesContext'
-import { useTranscription } from '../../context/TranscriptionContext'
 import { eventBus } from '../../lib/eventBus'
 import { getActiveVaultId } from '../../hooks/useVaults'
 import { resolveNoteByTitle } from '../../core/markdown/wikilinks'
@@ -62,6 +60,7 @@ import { TableStickyScrollbar } from './TableStickyScrollbar'
 import { AsyncImage } from '../AsyncImage'
 import { AsyncVideo } from '../AsyncVideo'
 import { AsyncAudio } from '../AsyncAudio'
+import { TranscribeButton } from './TranscribeButton'
 import { AsyncYouTube } from '../AsyncYouTube'
 import { PdfViewer } from '../media/PdfViewer'
 import { PdfThumbnail } from '../media/PdfThumbnail'
@@ -126,11 +125,6 @@ export function AudioEmbed({
   preview?: boolean
 }) {
   const filename = url.replace('jnana-asset://', '')
-  const { notes } = useNotesContext()
-  const { jobs, transcribe } = useTranscription()
-  const busy = jobs.some((j) => j.filename === filename && j.status === 'running')
-  const title = notes.find((n) => n.id === noteId)?.title?.trim() || 'Untitled'
-
   return (
     <div
       className={MdStyles.noteAudioWrapper}
@@ -138,20 +132,9 @@ export function AudioEmbed({
       style={{ ...mediaLayoutStyle(layout), ...passthroughStyle(preview) }}
       onClick={(e) => e.stopPropagation()}
     >
-      <AsyncAudio filename={filename} className={MdStyles.noteAudio} controls preload="metadata" lazy={lazy} />
-      {noteId && (
-        <button
-          className={MdStyles.noteAudioTranscribe}
-          disabled={busy}
-          onClick={(e) => {
-            e.stopPropagation()
-            transcribe(noteId, title, filename)
-          }}
-          title="Transcribe this audio to text in the background"
-        >
-          {busy ? 'Transcribing…' : '📝 Transcribe'}
-        </button>
-      )}
+      <AsyncAudio filename={filename} lazy={lazy} timestampIndex={noteId ? audioIndex : undefined}>
+        {noteId && <TranscribeButton noteId={noteId} filename={filename} />}
+      </AsyncAudio>
     </div>
   )
 }

@@ -108,6 +108,14 @@ export function hasWebSearch(config: AiConfig): boolean {
     : !!config.hasWebSearchApiKey
 }
 
+/** Whether transcription is set up: AI on, and a saved key or a server other than
+ *  OpenAI's. Says nothing about whether that server is running. */
+export function hasTranscription(config: AiConfig): boolean {
+  const url = config.transcriptionBaseUrl.trim()
+  const ownServer = url !== '' && url !== TRANSCRIPTION_DEFAULTS.openai.transcriptionBaseUrl
+  return config.enabled && (ownServer || !!config.hasTranscriptionApiKey)
+}
+
 /** Old localStorage config (incl. keys) is obsolete — the Rust store + its
  * file migration own the config now; just clear the stale browser copy. */
 function clearLegacyConfig(): void {
