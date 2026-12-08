@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { openUrl } from '@tauri-apps/plugin-opener'
+import { openLink } from '../../lib/openLink'
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { Components } from 'react-markdown'
@@ -205,7 +205,7 @@ export function MarkdownLite({ content, noteId = '', lazy = true, fullscreen = f
           className={MdStyles.link}
           onClick={(e) => {
             e.preventDefault()
-            void openUrl(href)
+            void openLink(href, e.currentTarget.textContent ?? '')
           }}
         >
           {children}

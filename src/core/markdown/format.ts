@@ -91,6 +91,10 @@ export function applyFormat(text: string, selStart: number, selEnd: number, kind
       const before = text.slice(0, selStart)
       const selected = text.slice(selStart, selEnd)
       const after = text.slice(selEnd)
+      // A selected address is the target, not the label: select the label to rename it.
+      if (/^https?:\/\/\S+$/i.test(selected)) {
+        return { text: `${before}[${selected}](${selected})${after}`, selStart: selStart + 1, selEnd: selEnd + 1 }
+      }
       if (selected) {
         const next = `${before}[${selected}](url)${after}`
         const urlStart = selStart + selected.length + 3 // "[" + selected + "]("

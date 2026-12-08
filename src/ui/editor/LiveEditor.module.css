@@ -44,8 +44,10 @@
 
 /* ── Live-preview decoration classes (applied via Decoration.mark) ───────── */
 
+/* 700, not the reader's 600: editor body text is already --text-1 (the reader's is
+   dimmer --text-2), so weight alone has to make bold stand out. */
 .cmStrong {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text-1);
 }
 

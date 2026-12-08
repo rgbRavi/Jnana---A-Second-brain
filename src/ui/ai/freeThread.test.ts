@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Jnana Project
 
 import { describe, it, expect, vi } from 'vitest'
-import { settleVersions, showVersion, threadScrollKey, versionsToKeep, nextPageNumber, priorWebSources, cycleWebMode, webModeAfterAgent, agentAfterWebMode, effectiveWebMode, markWebProposals, isToolUnsupportedError, TOOLS_UNSUPPORTED_NOTICE, toChatHistory, withWebResult, earlierPagesList, compactWebStep, splitThinkTags, settleReasoning, setInflightPrompt, commitConvPromptEdit, type FreeMessage } from './freeThread'
-import type { ProposedAction } from '../../core/ai'
+import { attachedNotesBlock, settleAgentOffer, stripAgentOffer, settleVersions, showVersion, threadScrollKey, isNearBottom, versionsToKeep, nextPageNumber, priorWebSources, cycleWebMode, webModeAfterAgent, agentAfterWebMode, effectiveWebMode, markWebProposals, isToolUnsupportedError, TOOLS_UNSUPPORTED_NOTICE, toChatHistory, withWebResult, earlierPagesList, compactWebStep, splitThinkTags, settleReasoning, setInflightPrompt, commitConvPromptEdit, type FreeMessage } from './freeThread'
+import type { ChatAttachment, ProposedAction } from '../../core/ai'
+import type { Note } from '../../types'
 import { emptyAttempt } from '../../core/ai/quizGrade'
 
 const reply = (content: string, extra: Partial<FreeMessage> = {}): FreeMessage => ({ role: 'assistant', content, ...extra })
@@ -312,5 +313,51 @@ describe('commitConvPromptEdit', () => {
     expect(persist).not.toHaveBeenCalled()
     commitConvPromptEdit(m, 'a', 'y', 2, persist)
     expect(persist).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('isNearBottom', () => {
+  it('is true at the bottom and just above it, false once scrolled up', () => {
+    expect(isNearBottom({ scrollHeight: 1000, clientHeight: 400, scrollTop: 600 })).toBe(true)
+    expect(isNearBottom({ scrollHeight: 1000, clientHeight: 400, scrollTop: 570 })).toBe(true)
+    expect(isNearBottom({ scrollHeight: 1000, clientHeight: 400, scrollTop: 450 })).toBe(false)
+  })
+})
+
+describe('agent offer', () => {
+  const reply = (content: string): FreeMessage => ({ role: 'assistant', content })
+
+  it('turns the marker into an offer and takes it out of the text', () => {
+    const m = settleAgentOffer(reply('Turn on Agent mode and ask again.\n{{offer_agent_mode}}'), 'hello')
+    expect(m.agentOffer).toBe(true)
+    expect(m.content).toBe('Turn on Agent mode and ask again.')
+  })
+
+  it('offers when the user plainly asked to change notes, even without the marker', () => {
+    expect(settleAgentOffer(reply('I cannot save.'), 'can you save this synthesis as a note?').agentOffer).toBe(true)
+    expect(settleAgentOffer(reply('Paris.'), 'what is the capital of France?').agentOffer).toBeUndefined()
+  })
+
+  it('hides a half-written marker while streaming', () => {
+    expect(stripAgentOffer('Done.\n{{offer_age', true)).toBe('Done.')
+    expect(stripAgentOffer('a {{ b }} c')).toBe('a {{ b }} c')
+  })
+})
+
+describe('attachedNotesBlock', () => {
+  it('lists each note attached in the chat once, with its id', () => {
+    const notes = [{ id: 'n1', title: 'Paper notes', content: '' }, { id: 'n2', title: '', content: '' }] as Note[]
+    const atts: ChatAttachment[] = [
+      { id: 'note:n1', kind: 'note', name: 'Paper notes', noteId: 'n1' },
+      { id: 'f.pdf', kind: 'document', name: 'f.pdf', filename: 'f.pdf' },
+      { id: 'note:n1', kind: 'note', name: 'Paper notes', noteId: 'n1' },
+      { id: 'note:n2', kind: 'note', name: 'x', noteId: 'n2' },
+      { id: 'note:gone', kind: 'note', name: 'gone', noteId: 'gone' },
+    ]
+    const block = attachedNotesBlock(atts, notes)
+    expect(block).toContain('- "Paper notes" (id: n1)\n- "Untitled" (id: n2)')
+    expect(block.match(/id: n1/g)).toHaveLength(1)
+    expect(block).not.toContain('gone')
+    expect(attachedNotesBlock([], notes)).toBe('')
   })
 })

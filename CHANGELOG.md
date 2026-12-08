@@ -53,6 +53,17 @@ All notable changes to Jnana are documented here. The format is based on
   only the app's own WebView origins (deny others with `null`); media and pdf.js are unaffected.
 
 ### Fixed
+- **AI chat reads PDFs.** An attached PDF, or one inside an attached note, reaches the AI as text
+  (it used to fail asking for Pandoc, which can't read PDFs). With a vision model, the pages your
+  question needs go as images too, so figures and tables come through: pages you name ("page 4",
+  "Figure 3") first, then the best matches. Settings → How the AI answers → *PDF pages sent as
+  images* sets the cap (default 10, 0 for text only).
+- **Text from Word and ODT files needs no extra software.** `.docx` and `.odt` are read by Jnana itself
+  instead of Pandoc. Converting to PDF still needs LibreOffice, and the error now says so.
+- **Links that can't open say why.** A link to a bare address (`example.com`) opens, and so does one
+  whose address was typed as its text; one with no address at all shows a message. Turning a selected web address into a link uses it as the target.
+- **Pasting images.** Right-click → Paste inserts a copied image, Ctrl+V handles images on Linux, and
+  copying a JPG from the editor converts it to PNG first.
 - **New notes no longer link themselves.** "Untitled" is never a link target, so a new note doesn't pick
   up links from `[[Untitled]]`, play the link animation, or ask to update links when you name it.
 - **The audio player matches Jnana.** Notes and canvases use a themed player (15-second skips, speed,

@@ -56,9 +56,15 @@ export function describeAiLayers(input: AiLayerInput): AiLayer[] {
 
   return [
     {
+      key: 'app',
+      label: "Jnana's note",
+      description: focused ? NA_FOCUSED : agent ? NA_AGENT : 'Tells the AI it is inside Jnana and that notes are created or changed in Agent mode, so it can point you there.',
+      active: mode === 'chat',
+    },
+    {
       key: 'system',
       label: 'Your system prompt',
-      description: focused ? NA_FOCUSED : 'Standing instructions you set in AI settings; sent first and repeated now and then in long chats.',
+      description: focused ? NA_FOCUSED : 'Standing instructions you set in AI settings; sent before the conversation and repeated now and then in long chats.',
       active: sys,
       detail: sys ? (src === 'chat' ? 'Chat system prompt' : 'Global system prompt') : undefined,
     },

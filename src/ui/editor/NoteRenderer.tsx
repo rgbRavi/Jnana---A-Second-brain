@@ -9,6 +9,7 @@ import { pluginRegistry } from '../../lib/pluginRegistry'
 import { setNoteKind, saveNote } from '../../core/notes'
 import { resolveNoteByTitle } from '../../core/markdown/wikilinks'
 import { useNotesContext } from '../../context/NotesContext'
+import { copyImage } from '../../lib/clipboardImage'
 import { getActiveVaultId } from '../../lib/activeVault'
 import { eventBus } from '../../lib/eventBus'
 import { showConfirmDialog } from '../../lib/dialog'
@@ -85,29 +86,6 @@ function MissingNoteType({ note, content }: { note: Note; content: string }) {
       </button>
     </div>
   )
-}
-
-/** Re-encode a non-PNG image so the clipboard (which takes image/png) accepts it. */
-async function toPng(blob: Blob): Promise<Blob> {
-  const bitmap = await createImageBitmap(blob)
-  const canvas = document.createElement('canvas')
-  canvas.width = bitmap.width
-  canvas.height = bitmap.height
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('canvas unavailable')
-  ctx.drawImage(bitmap, 0, 0)
-  bitmap.close()
-  return new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((out) => (out ? resolve(out) : reject(new Error('could not encode PNG'))), 'image/png'),
-  )
-}
-
-async function copyImage(src: string): Promise<void> {
-  const res = await fetch(src)
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  const blob = await res.blob()
-  const png = blob.type === 'image/png' ? blob : await toPng(blob)
-  await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
 }
 
 async function copyText(text: string): Promise<void> {

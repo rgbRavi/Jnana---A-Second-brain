@@ -16,7 +16,7 @@ const by = (l: ReturnType<typeof describeAiLayers>, k: string) => l.find((x) => 
 describe('describeAiLayers', () => {
   it('lists layers in send order', () => {
     expect(describeAiLayers({ mode: 'chat', ...full }).map((l) => l.key)).toEqual([
-      'system', 'conversation', 'project', 'style', 'skills',
+      'app', 'system', 'conversation', 'project', 'style', 'skills',
     ])
   })
 
@@ -27,10 +27,10 @@ describe('describeAiLayers', () => {
     expect(by(l, 'style').detail).toBe('Concise')
   })
 
-  it('agent: project, style and skills are not used', () => {
+  it("agent: Jnana's note, project, style and skills are not used", () => {
     const l = describeAiLayers({ mode: 'agent', ...full })
     expect(by(l, 'system').active).toBe(true)
-    for (const k of ['project', 'style', 'skills']) {
+    for (const k of ['app', 'project', 'style', 'skills']) {
       expect(by(l, k).active).toBe(false)
       expect(by(l, k).description).toMatch(/Not used in Agent mode/)
     }
@@ -38,14 +38,14 @@ describe('describeAiLayers', () => {
 
   it('focused: nothing is used', () => {
     const l = describeAiLayers({ mode: 'focused', ...full })
-    expect(l).toHaveLength(5)
+    expect(l).toHaveLength(6)
     expect(l.every((x) => !x.active && /Not used/.test(x.description))).toBe(true)
   })
 
-  it('keeps inactive layers when nothing is set', () => {
+  it("keeps inactive layers when nothing is set; only Jnana's note is on", () => {
     const l = describeAiLayers({ mode: 'chat' })
-    expect(l).toHaveLength(5)
-    expect(l.every((x) => !x.active)).toBe(true)
+    expect(l).toHaveLength(6)
+    expect(l.filter((x) => x.active).map((x) => x.key)).toEqual(['app'])
   })
 
   it('project without instructions is inactive', () => {

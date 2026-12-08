@@ -31,6 +31,8 @@ vi.mock('../../context/NotesContext', () => ({
 vi.mock('../../context/TranscriptionContext', () => ({
   useTranscription: () => ({ jobs: [], transcribe: vi.fn() }),
 }))
+const clipboardPng = vi.hoisted(() => vi.fn())
+vi.mock('../../lib/clipboardImage', () => ({ readClipboardImage: clipboardPng, copyImage: vi.fn() }))
 vi.mock('../AsyncImage', () => ({ AsyncImage: () => <img data-testid="async-image" /> }))
 vi.mock('../AsyncVideo', () => ({ AsyncVideo: () => <video data-testid="async-video" /> }))
 vi.mock('../AsyncAudio', () => ({ AsyncAudio: () => <audio data-testid="async-audio" /> }))
@@ -50,6 +52,19 @@ describe('LiveEditor', () => {
     const { container } = render(<LiveEditor value="Hello world" onChange={vi.fn()} notes={NOTES} />)
     expect(container.querySelector('.cm-editor')).toBeTruthy()
     expect(container.textContent).toContain('Hello world')
+  })
+
+  it('pastes a clipboard image the paste event does not list (WebKitGTK)', async () => {
+    clipboardPng.mockResolvedValue(new Uint8Array([1, 2, 3]))
+    const onFileUpload = vi.fn()
+    const { container } = render(
+      <LiveEditor value="" onChange={vi.fn()} notes={NOTES} importHandlers={{ onFileUpload } as any} />,
+    )
+    const content = container.querySelector('.cm-content')!
+    fireEvent.paste(content, { clipboardData: { items: [], types: ['text/plain'], getData: () => 'words' } })
+    expect(clipboardPng).not.toHaveBeenCalled()
+    fireEvent.paste(content, { clipboardData: { items: [], types: [], getData: () => '' } })
+    await waitFor(() => expect(onFileUpload).toHaveBeenCalledWith(expect.objectContaining({ type: 'image/png' }), 'image'))
   })
 
   it('hides bold markers and styles the content', () => {

@@ -363,6 +363,7 @@ fn main() {
             import_media,
             convert_to_pdf,
             extract_text,
+            read_document_xml,
             read_table_file,
             register_media_ref,
             get_media_refs,

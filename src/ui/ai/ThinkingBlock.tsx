@@ -34,7 +34,7 @@ export function ThinkingBlock({ reasoning, live, thoughtMs }: {
         onClick={() => setOpen((o) => !o)}
       >
         <Brain size={13} aria-hidden />
-        <span>{label}</span>
+        <span className={live ? styles.liveLabel : undefined}>{label}</span>
         {!live && <ChevronDown size={13} aria-hidden className={open ? styles.thinkingChevronOpen : undefined} />}
       </button>
       {shown && <div className={styles.thinkingBody}>{reasoning}</div>}

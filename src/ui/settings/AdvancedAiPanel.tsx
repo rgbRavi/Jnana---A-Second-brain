@@ -161,6 +161,23 @@ export function AdvancedAiPanel({ config, updateConfig }: { config: AiConfig; up
             aria-describedby={hintId(id('note-context'))}
           />}
         </SettingField>
+        <SettingField
+          label="PDF pages sent as images (chat)"
+          htmlFor={id('pdf-pages')}
+          value={cfg.pdfPageImages === 0 ? 'Off' : cfg.pdfPageImages}
+          hintVisible
+          hint="Lets a vision model see figures, tables and layout the text misses. Pages your question names (“page 4”, “Figure 3”) go first, then the best matches. Each page costs about 1,000+ tokens. 0 sends text only."
+        >
+          <SettingSlider
+            id={id('pdf-pages')}
+            min={0}
+            max={50}
+            step={1}
+            value={cfg.pdfPageImages}
+            ariaLabel="PDF pages sent as images"
+            onChange={(pdfPageImages) => setAdvancedAiSettings({ pdfPageImages })}
+          />
+        </SettingField>
       </SettingSection>
 
       <SettingSection

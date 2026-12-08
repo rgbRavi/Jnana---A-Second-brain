@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useState, useEffect, useRef } from 'react'
-import { openUrl } from '@tauri-apps/plugin-opener'
+import { openLink } from '../lib/openLink'
 import Styles from './AsyncYouTube.module.css'
 
 /**
@@ -129,7 +129,7 @@ export function AsyncYouTube({ videoId, title = 'YouTube Video', className, lazy
         <button
           type="button"
           className={Styles.watchExternal}
-          onClick={() => void openUrl(`https://www.youtube.com/watch?v=${videoId}`)}
+          onClick={() => void openLink(`https://www.youtube.com/watch?v=${videoId}`)}
         >
           Not playing? Watch on YouTube ↗
         </button>

@@ -29,6 +29,7 @@ import Styles from './EditorPane.module.css'
 import { registerCloseFlush } from '../../../core/closeGuard'
 import { useFullWidth } from '../../../lib/editorWidth'
 import { countWords } from './wordCount'
+import { noteMode, setNoteMode, type NoteMode as Mode } from './noteModes'
 
 const AUTOSAVE_MS = 800
 /** A change unsaved this long means a save is overdue — only then do we warn. */
@@ -36,39 +37,6 @@ const OVERDUE_MS = 3000
 const TOOLS_AUTO_KEY = 'jnana.noteTools.autoOpened.v1'
 /** Wait before the nth automatic retry of a failed save (last value repeats). */
 const RETRY_MS = [5000, 15000, 60000]
-
-type Mode = 'edit' | 'read'
-/** Read/Edit per note, so a tab switch (which unmounts the pane) doesn't reset it.
- *  Persisted (oldest entries pruned past the cap) so it survives a restart. */
-const MODES_KEY = 'jnana.working.modes.v1'
-const MODES_CAP = 200
-const modeByNote = new Map<string, Mode>(loadModes())
-
-function loadModes(): [string, Mode][] {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(MODES_KEY) ?? '[]') as unknown
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(
-      (e): e is [string, Mode] => Array.isArray(e) && typeof e[0] === 'string' && (e[1] === 'edit' || e[1] === 'read'),
-    )
-  } catch {
-    return []
-  }
-}
-
-function rememberMode(id: string, m: Mode) {
-  modeByNote.delete(id)
-  modeByNote.set(id, m)
-  for (const k of modeByNote.keys()) {
-    if (modeByNote.size <= MODES_CAP) break
-    modeByNote.delete(k)
-  }
-  try {
-    localStorage.setItem(MODES_KEY, JSON.stringify([...modeByNote]))
-  } catch {
-    /* storage unavailable: keep the in-memory value */
-  }
-}
 
 /** Caret + scroll per note, so a tab switch (which unmounts the CM6 view) keeps your place. */
 const viewStateByNote = new Map<string, EditorViewState>()
@@ -104,11 +72,35 @@ export function EditorPane({ noteId }: { noteId: string }) {
   const titleAtFocusRef = useRef('')
   const offerLinkRename = useLinkRename()
 
-  const [mode, setModeState] = useState<Mode>(() => modeByNote.get(noteId) ?? 'edit')
+  const [mode, setModeState] = useState<Mode>(() => noteMode(noteId))
+  const paneRef = useRef<HTMLDivElement>(null)
+  // Where the reader was (0–1 of the scroll range) when the mode flipped. The two modes
+  // scroll different elements, so without this every toggle lands at the top.
+  // ponytail: proportional, not line-exact (rendered images/headings shift it a little).
+  const scrollFracRef = useRef<number | null>(null)
+  const scroller = (): HTMLElement | null =>
+    paneRef.current?.querySelector<HTMLElement>(`.${Styles.readBody}, .cm-scroller`) ?? null
   const setMode = (m: Mode) => {
-    rememberMode(noteId, m)
+    const el = scroller()
+    const range = el ? el.scrollHeight - el.clientHeight : 0
+    scrollFracRef.current = el && range > 0 ? el.scrollTop / range : null
+    setNoteMode(noteId, m)
     setModeState(m)
   }
+  // Passive, not layout: the live editor builds its view in its own passive effect.
+  useEffect(() => {
+    const frac = scrollFracRef.current
+    scrollFracRef.current = null
+    if (frac === null) return
+    const restore = () => {
+      const el = scroller()
+      if (el) el.scrollTop = frac * (el.scrollHeight - el.clientHeight)
+    }
+    restore()
+    const raf = requestAnimationFrame(restore) // again once the editor has measured its lines
+    return () => cancelAnimationFrame(raf)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode])
   const [fullWidth, setFullWidthOn] = useFullWidth()
   const failsRef = useRef(0)
   const [title, setTitle] = useState(note?.title ?? '')
@@ -234,7 +226,7 @@ export function EditorPane({ noteId }: { noteId: string }) {
     lastSavedRef.current = { title: note.title, content: note.content || '' }
     setStatus('saved')
     failsRef.current = 0
-    setModeState(modeByNote.get(noteId) ?? 'edit')
+    setModeState(noteMode(noteId))
     maxProgressRef.current = 0
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noteId, !!note])
@@ -456,6 +448,7 @@ export function EditorPane({ noteId }: { noteId: string }) {
 
   return (
     <div
+      ref={paneRef}
       data-anchor="editor"
       data-anchor-key={noteId}
       className={fullWidth ? Styles.pane : `${Styles.pane} ${Styles.capped}`}

@@ -81,6 +81,25 @@ const obj = (props: Record<string, unknown>, required: string[] = []) => ({
 
 // ── Read tools ──────────────────────────────────────────
 
+type SearchHit = { noteId: string; title: string; snippet: string; inTitle?: boolean }
+
+/** Notes whose title + text hold every word of `query`, title matches first.
+ *  Exported for testing. */
+export function textMatches(notes: Note[], query: string, k: number): SearchHit[] {
+  const words = query.toLowerCase().split(/\s+/).filter((w) => w.length > 1)
+  if (words.length === 0) return []
+  const hits: { note: Note; inTitle: boolean }[] = []
+  for (const n of notes) {
+    const title = (n.title ?? '').toLowerCase()
+    const all = `${title}\n${n.content.toLowerCase()}`
+    if (words.every((w) => all.includes(w))) hits.push({ note: n, inTitle: words.every((w) => title.includes(w)) })
+  }
+  return hits
+    .sort((a, b) => Number(b.inTitle) - Number(a.inTitle))
+    .slice(0, k)
+    .map(({ note, inTitle }) => ({ noteId: note.id, title: note.title?.trim() || 'Untitled', snippet: note.content.slice(0, 200), inTitle }))
+}
+
 const searchNotesTool: AgentTool = {
   def: {
     name: 'search_notes',
@@ -91,20 +110,22 @@ const searchNotesTool: AgentTool = {
     const query = String(args.query ?? '').trim()
     const k = Math.max(1, Math.min(20, Number(args.k ?? 6)))
     if (!query) return '[]'
-    let results: { noteId: string; title: string; snippet: string }[] = []
+    // Title/text matches always count: semantic search nearly always returns *something*,
+    // so using text only as a fallback hid notes found by name.
+    const text = textMatches(ctx.notes, query, k)
+    let semantic: SearchHit[] = []
     try {
       const hits = await retrieve(query, ctx.config, k)
-      results = hits.map((h) => ({ noteId: h.noteId, title: titleOf(ctx.notes, h.noteId), snippet: h.chunkText.slice(0, 200) }))
+      semantic = hits.map((h) => ({ noteId: h.noteId, title: titleOf(ctx.notes, h.noteId), snippet: h.chunkText.slice(0, 200) }))
     } catch {
-      /* embeddings unavailable — fall back below */
+      /* embeddings unavailable — text matches only */
     }
-    if (results.length === 0) {
-      const q = query.toLowerCase()
-      results = ctx.notes
-        .filter((n) => (n.title ?? '').toLowerCase().includes(q) || n.content.toLowerCase().includes(q))
-        .slice(0, k)
-        .map((n) => ({ noteId: n.id, title: n.title?.trim() || 'Untitled', snippet: n.content.slice(0, 200) }))
-    }
+    const seen = new Set<string>()
+    const ranked = [...text.filter((t) => t.inTitle), ...semantic, ...text.filter((t) => !t.inTitle)]
+    const results = ranked
+      .filter((r) => !seen.has(r.noteId) && seen.add(r.noteId))
+      .slice(0, k)
+      .map(({ noteId, title, snippet }) => ({ noteId, title, snippet }))
     return JSON.stringify(results)
   },
 }

@@ -1315,6 +1315,10 @@
   align-items: center;
   gap: var(--space-2xs);
 }
+/* A reply's actions sit at its right edge (the reply row is left-aligned). */
+.msgActionsEnd {
+  align-self: flex-end;
+}
 .msgMoreBtn {
   display: inline-flex;
   align-items: center;
@@ -1397,6 +1401,55 @@
 .thinkingChevronOpen {
   transform: rotate(180deg);
 }
+/* Agent steps, folded under the same toggle as thinking. */
+.stepsBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin-top: var(--space-2xs);
+  padding: var(--space-xs) var(--space-sm);
+  border-left: 2px solid var(--border-strong);
+  max-height: 320px;
+  overflow-y: auto;
+}
+.stepThought {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-3);
+  white-space: pre-wrap;
+}
+.stepChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  max-width: 320px;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-3);
+  font-size: 0.7rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* "Thinking…" / "Working…" while the model is busy: a light sweeps across the
+   text so a long wait doesn't look frozen. Stops under reduced motion. */
+.liveLabel {
+  background: linear-gradient(90deg, var(--text-3) 30%, var(--text-1) 50%, var(--text-3) 70%);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: liveSweep calc(1.8s * var(--motion-scale)) linear infinite;
+}
+@keyframes liveSweep {
+  from { background-position: 100% 0; }
+  to { background-position: 0% 0; }
+}
+
 .thinkingBody {
   margin-top: var(--space-2xs);
   padding: var(--space-xs) var(--space-sm);
@@ -1537,3 +1590,33 @@
   cursor: pointer;
 }
 .historyScopeClear:hover { color: var(--text-1); background: var(--surface-hover); }
+
+/* Free chat: the thread's scroller plus its floating "Jump to end" button. */
+.threadArea {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.jumpToEnd {
+  position: absolute;
+  bottom: var(--space-md);
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-1);
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--motion-ease), border-color var(--dur-fast) var(--motion-ease);
+}
+
+.jumpToEnd:hover {
+  background: var(--surface-hover-strong);
+  border-color: var(--border-hover);
+}

@@ -21,6 +21,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { commonmarkLanguage, markdown } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
 import { writeText, readText } from '@tauri-apps/plugin-clipboard-manager'
+import { copyImage, readClipboardImage } from '../../lib/clipboardImage'
 import { DEFAULT_VAULT_ID, type Note } from '../../types'
 import { getActiveVaultId } from '../../hooks/useVaults'
 import { applyColor, applyFormat, applyHighlight, escapeMarkdownText, mediaRemovalRange, minimalChange, moveMediaBlock, rearrangeMedia, scanMediaTokens, type FormatKind, type MediaPlacement } from '../../core/markdown/format'
@@ -176,11 +177,9 @@ function menuTargetAt(doc: Text, pos: number): MenuTarget | null {
     : { kind: 'image', alt: emb[1], url: emb[2], from, to }
 }
 
-async function copyImage(url: string) {
+async function copyEmbeddedImage(url: string) {
   try {
-    const src = url.startsWith('jnana-asset://') ? assetUrl(url.replace('jnana-asset://', '')) : url
-    const blob = await (await fetch(src)).blob()
-    await navigator.clipboard.write([new ClipboardItem({ [blob.type || 'image/png']: blob })])
+    await copyImage(url.startsWith('jnana-asset://') ? assetUrl(url.replace('jnana-asset://', '')) : url)
     toast.success('Image copied')
   } catch {
     toast.error('Could not copy the image')
@@ -658,11 +657,20 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     view.focus()
   }
 
+  /** Paste an image the paste event (or `readText`) can't show us. */
+  const pasteClipboardImage = async () => {
+    const handlers = importHandlersRef.current
+    const png = handlers && (await readClipboardImage())
+    if (png) await handlers.onFileUpload(new File([png as BlobPart], 'pasted.png', { type: 'image/png' }), 'image')
+  }
+  const pasteClipboardImageRef = useRef(pasteClipboardImage)
+  pasteClipboardImageRef.current = pasteClipboardImage
+
   const doPaste = async (plain: boolean) => {
-    let text: string
-    try {
-      text = await readText()
-    } catch {
+    // Rejects when the clipboard holds no text, e.g. an image.
+    const text = await readText().catch(() => '')
+    if (!text) {
+      if (!plain) await pasteClipboardImage()
       return
     }
     insertAtCursor(plain ? escapeMarkdownText(text) : text)
@@ -850,7 +858,7 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     if (target.kind === 'media') return [del]
     return [
       { label: 'Open in lightbox', onClick: () => setLightbox({ url: target.url, alt: target.alt }) },
-      { label: 'Copy image', onClick: () => void copyImage(target.url) },
+      { label: 'Copy image', onClick: () => void copyEmbeddedImage(target.url) },
       del,
     ]
   }
@@ -1012,7 +1020,13 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
             const file = Array.from(event.clipboardData?.items ?? [])
               .find((item) => item.kind === 'file')
               ?.getAsFile()
-            if (!file) return false
+            if (!file) {
+              // WebKitGTK reports an image on the clipboard as no items at all.
+              if (event.clipboardData?.types.length) return false
+              event.preventDefault()
+              void pasteClipboardImageRef.current()
+              return true
+            }
 
             // Media goes straight in as an embed; a document first asks how to
             // import it (convert / extract text / link), exactly as the

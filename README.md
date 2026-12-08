@@ -157,7 +157,8 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
   metadata follows independently)
 
 ### Documents
-- Import PDFs directly, convert `doc`/`docx`/`odt` → PDF (LibreOffice/Pandoc), or extract text
+- Import PDFs directly, extract the text of `docx`/`odt` files (built in), or convert `doc`/`docx`/`odt`
+  → PDF (needs LibreOffice)
 - Import **spreadsheets/data files** (`csv`/`xlsx`/`xls`) either as an **editable table** (parsed into
   a `table` block — the dialog shows the size; `.xlsx`/`.xls` convert via LibreOffice, first sheet) or
   as an **"open externally" chip** that opens the file in your default app (Excel/Numbers/LibreOffice)
@@ -354,7 +355,8 @@ See [PLAN.md](PLAN.md) for the live roadmap. Highlights:
   (`libwebkit2gtk-4.1-dev` and friends)
 
 Optional, per feature:
-- **LibreOffice** / **Pandoc** — document conversion & text extraction
+- **LibreOffice** — converting documents to PDF and reading `.xlsx`/`.xls`
+- **Pandoc** — text from other formats (`rtf`, `epub`, …) attached to AI chats; `docx`/`odt` need nothing
 - **Ollama** — local chat and/or embedding models (fully offline AI)
 - A **local Whisper server** — offline transcription (see [`whisper-server/`](whisper-server/))
 

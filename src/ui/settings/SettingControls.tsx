@@ -7,11 +7,72 @@
 // app's conventions (no UI library — see CLAUDE.md React-19 / pointer-event
 // notes). Low-chrome and thin-stroked to sit alongside the lucide iconography.
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown } from 'lucide-react'
 import styles from './SettingControls.module.css'
 import { HintText, InfoButton, normalizeHint, useHintToggle } from './SettingLayout'
+
+// ─── Anchored menu ───────────────────────────────────────────────────────────
+
+/** Where a body-portal menu sits: under its anchor, or above it when there isn't room. */
+export interface MenuRect {
+  top: number
+  left: number
+  width: number
+  drop: 'down' | 'up'
+}
+
+/**
+ * Place a body-portal menu at `anchorRef` while `open` (flipping up when the
+ * ~280px menu won't fit below), and call `close` on a pointerdown outside the
+ * anchor and menu, a scroll outside the menu, or a resize. Shared by the select
+ * and the model combobox so both menus look and behave the same.
+ */
+export function useAnchoredMenu(
+  open: boolean,
+  close: () => void,
+  anchorRef: RefObject<HTMLElement | null>,
+  menuRef: RefObject<HTMLElement | null>,
+): MenuRect | null {
+  const [rect, setRect] = useState<MenuRect | null>(null)
+  const closeRef = useRef(close)
+  closeRef.current = close
+
+  useLayoutEffect(() => {
+    if (!open) return
+    const el = anchorRef.current
+    if (!el) return
+    const r = el.getBoundingClientRect()
+    const drop = window.innerHeight - r.bottom < 280 && r.top > window.innerHeight - r.bottom ? 'up' : 'down'
+    setRect({ top: drop === 'down' ? r.bottom + 4 : r.top - 4, left: r.left, width: r.width, drop })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node
+      if (!anchorRef.current?.contains(t) && !menuRef.current?.contains(t)) closeRef.current()
+    }
+    // Scrolling the menu itself (arrowing to an off-screen row) must not close it.
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Node && menuRef.current?.contains(e.target)) return
+      closeRef.current()
+    }
+    document.addEventListener('pointerdown', onDown, true)
+    window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', onScroll)
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true)
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', onScroll)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+
+  return rect
+}
 
 // ─── Select ──────────────────────────────────────────────────────────────────
 
@@ -77,46 +138,15 @@ export function SettingSelect({
   const seedActive = useRef<number | null>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
-  const [rect, setRect] = useState<{ top: number; left: number; width: number; drop: 'down' | 'up' } | null>(null)
+  // Positioned under the trigger; closes on an outside pointerdown, any scroll, or resize.
+  const rect = useAnchoredMenu(open, () => setOpen(false), triggerRef, menuRef)
 
-  const place = useCallback(() => {
-    const el = triggerRef.current
-    if (!el) return
-    const r = el.getBoundingClientRect()
-    // Flip upward when there isn't room below (menu is capped at ~280px).
-    const drop = window.innerHeight - r.bottom < 280 && r.top > window.innerHeight - r.bottom ? 'up' : 'down'
-    setRect({ top: drop === 'down' ? r.bottom + 4 : r.top - 4, left: r.left, width: r.width, drop })
-  }, [])
-
-  // Open: seed the active row (a typeahead match, else the current selection) and position the menu.
+  // Open: seed the active row (a typeahead match, else the current selection).
   useLayoutEffect(() => {
     if (!open) return
     setActive(seedActive.current ?? Math.max(0, flat.findIndex((o) => o.value === value)))
     seedActive.current = null
-    place()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
-
-  // While open: close on outside pointerdown, any scroll, or resize.
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as Node
-      if (!triggerRef.current?.contains(t) && !menuRef.current?.contains(t)) setOpen(false)
-    }
-    // Scrolling the menu itself (arrowing to an off-screen row) must not close it.
-    const onScroll = (e: Event) => {
-      if (e.target instanceof Node && menuRef.current?.contains(e.target)) return
-      setOpen(false)
-    }
-    document.addEventListener('pointerdown', onDown, true)
-    window.addEventListener('scroll', onScroll, true)
-    window.addEventListener('resize', onScroll)
-    return () => {
-      document.removeEventListener('pointerdown', onDown, true)
-      window.removeEventListener('scroll', onScroll, true)
-      window.removeEventListener('resize', onScroll)
-    }
   }, [open])
 
   // Keep the active row visible while arrowing.
