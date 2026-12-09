@@ -165,19 +165,31 @@ pub(crate) fn public_client(timeout_secs: u64) -> Result<reqwest::Client, String
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageText {
+pub struct PageHtml {
     pub url: String,
-    pub title: String,
-    pub text: String,
+    pub content_type: String,
+    pub body: String,
 }
 
 const PAGE_MAX_BYTES: usize = 3 * 1024 * 1024;
-const PAGE_MAX_CHARS: usize = 200_000;
 
-/// Fetch a public web page and return its readable text (used for quiz generation
-/// from the web; quotes are verified against this same text).
+/// Pure part of `fetch_page_html`: allow-list the content type and decode the body.
+fn page_html(final_url: String, content_type: &str, bytes: &[u8]) -> Result<PageHtml, String> {
+    let content_type = content_type.trim().to_ascii_lowercase();
+    if !["text/html", "application/xhtml+xml", "text/plain"]
+        .iter()
+        .any(|t| content_type.starts_with(t))
+    {
+        return Err(format!("Unsupported content type: {}", content_type));
+    }
+    let body = String::from_utf8_lossy(&bytes[..bytes.len().min(PAGE_MAX_BYTES)]).into_owned();
+    Ok(PageHtml { url: final_url, content_type, body })
+}
+
+/// Fetch a public web page and return its raw HTML (or plain text). Readable text is
+/// extracted in TypeScript (`core/ai/readable.ts`); quotes are verified against that text.
 #[command]
-pub async fn fetch_page_text(url: String) -> Result<PageText, String> {
+pub async fn fetch_page_html(url: String) -> Result<PageHtml, String> {
     let parsed = reqwest::Url::parse(&url).map_err(|e| format!("Invalid URL: {}", e))?;
     validate_public_url(&parsed)?;
 
@@ -194,88 +206,19 @@ pub async fn fetch_page_text(url: String) -> Result<PageText, String> {
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
-        .trim()
-        .to_ascii_lowercase();
-    if !["text/html", "application/xhtml+xml", "text/plain"]
-        .iter()
-        .any(|t| ctype.starts_with(t))
-    {
-        return Err(format!("Unsupported content type: {}", ctype));
-    }
+        .to_string();
+    // Reject before downloading the body.
+    page_html(String::new(), &ctype, &[])?;
     let final_url = resp.url().to_string();
 
     let mut bytes: Vec<u8> = Vec::new();
     while let Some(chunk) = resp.chunk().await.map_err(fetch_err)? {
         bytes.extend_from_slice(&chunk);
         if bytes.len() >= PAGE_MAX_BYTES {
-            bytes.truncate(PAGE_MAX_BYTES);
             break;
         }
     }
-    let html = String::from_utf8_lossy(&bytes);
-    let title = title_tag(&html).unwrap_or_default();
-    let text: String = extract_readable_text(&html).chars().take(PAGE_MAX_CHARS).collect();
-    Ok(PageText { url: final_url, title, text })
-}
-
-/// Elements dropped together with their contents.
-const SKIP_TAGS: [&str; 9] = ["script", "style", "noscript", "svg", "nav", "header", "footer", "form", "template"];
-/// Elements whose open/close boundary becomes a line break.
-const BLOCK_TAGS: [&str; 12] = ["p", "br", "li", "h1", "h2", "h3", "h4", "h5", "h6", "div", "tr", "hr"];
-
-/// Plain text of an HTML page. Scans an ASCII-lowercased copy (same byte length,
-/// so offsets stay valid for non-ASCII input); never panics on malformed markup.
-fn extract_readable_text(html: &str) -> String {
-    let lower = html.to_ascii_lowercase();
-    let mut out = String::with_capacity(html.len() / 2);
-    let mut i = 0;
-    while i < html.len() {
-        let Some(rel) = html[i..].find('<') else {
-            out.push_str(&html[i..]);
-            break;
-        };
-        let lt = i + rel;
-        out.push_str(&html[i..lt]);
-        if html[lt..].starts_with("<!--") {
-            match html[lt + 4..].find("-->") {
-                Some(e) => i = lt + 4 + e + 3,
-                None => break,
-            }
-            continue;
-        }
-        let name_start = lt + if html[lt + 1..].starts_with('/') { 2 } else { 1 };
-        let name_len = lower[name_start..].bytes().take_while(|b| b.is_ascii_alphanumeric()).count();
-        if name_len == 0 {
-            // not a tag (`a < b`, `<!doctype>`, `<?xml`): keep '<' only for plain text
-            if !html[lt + 1..].starts_with(['!', '?']) {
-                out.push('<');
-                i = lt + 1;
-                continue;
-            }
-        }
-        let name = &lower[name_start..name_start + name_len];
-        let Some(gt) = html[lt..].find('>') else { break };
-        let tag_end = lt + gt + 1;
-        i = tag_end;
-        if !lower[lt + 1..].starts_with('/') && SKIP_TAGS.contains(&name) {
-            let close = format!("</{}", name);
-            match lower[tag_end..].find(&close) {
-                Some(c) => match html[tag_end + c..].find('>') {
-                    Some(g) => i = tag_end + c + g + 1,
-                    None => break,
-                },
-                None => break,
-            }
-        } else if BLOCK_TAGS.contains(&name) {
-            out.push('\n');
-        }
-    }
-    decode_entities(&out)
-        .lines()
-        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|l| !l.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n")
+    page_html(final_url, &ctype, &bytes)
 }
 
 async fn fetch_preview(url: &str) -> Result<LinkPreview, String> {
@@ -414,27 +357,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extract_drops_scripts_styles_and_nav() {
-        let t = extract_readable_text("<nav>Menu</nav><script>evil()</script><style>p{}</style><p>Kakashi leads Team 7.</p>");
-        assert!(t.contains("Kakashi leads Team 7."));
-        assert!(!t.contains("evil") && !t.contains("Menu") && !t.contains("p{}"));
-    }
-
-    #[test]
-    fn extract_decodes_entities_and_breaks_blocks() {
-        assert_eq!(extract_readable_text("<p>Naruto &amp; Sasuke</p><p>Rivals</p>").trim(), "Naruto & Sasuke\nRivals");
-    }
-
-    #[test]
-    fn extract_handles_unclosed_tags_without_panicking() {
-        assert_eq!(extract_readable_text("<p>a<script>never closed"), "a");
-        assert_eq!(extract_readable_text("<p>a<b"), "a");
-        assert_eq!(extract_readable_text("x <!-- open"), "x");
-    }
-
-    #[test]
-    fn extract_handles_non_ascii() {
-        assert_eq!(extract_readable_text("<p>ナルト — Café</p><script>İ</script><p>İstanbul</p>"), "ナルト — Café\nİstanbul");
+    fn page_html_rejects_unsupported_types_and_decodes_lossily() {
+        assert!(page_html("https://a.b".into(), "application/pdf", b"%PDF").is_err());
+        let p = page_html("https://a.b".into(), "text/html; charset=utf-8", b"<p>caf\xe9</p>").unwrap();
+        assert_eq!(p.content_type, "text/html; charset=utf-8");
+        assert!(p.body.starts_with("<p>caf"));
     }
 
     #[test]

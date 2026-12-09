@@ -210,7 +210,7 @@ export interface Annotation {
 export type AiProviderKind = 'openai' | 'ollama'
 
 /** Web search backend used by Web quizzes and answer rechecks. */
-export type WebSearchProviderKind = 'brave' | 'tavily' | 'searxng'
+export type WebSearchProviderKind = 'brave' | 'tavily' | 'searxng' | 'ollama' | 'exa'
 
 /** Transcription backend: OpenAI cloud, or a local OpenAI-compatible Whisper server. */
 export type TranscriptionProviderKind = 'openai' | 'local'

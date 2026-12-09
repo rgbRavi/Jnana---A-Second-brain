@@ -207,10 +207,10 @@ through Rust to only the host you configured.
   will do; starters on an empty chat set up a quiz on this week's notes, a question over your notes, or
   an analysis of your last saved note
 - **Quiz from the web or the AI's own knowledge** — beyond your notes, build a quiz from pasted links, a
-  web search (bring your own Brave/Tavily/SearXNG), or the model's knowledge; answers are checked against the sources
+  web search (bring your own Ollama/Exa/Brave/Tavily/SearXNG), or the model's knowledge; answers are checked against the sources
   when possible (labelled when not), and you can dispute any question
 - **Web access in chat** — Off, **Always search**, or **Let the model decide** (Agent with web tools);
-  search goes through your own Brave / Tavily / SearXNG setup, and replies show checked citations or
+  search goes through your own Ollama / Exa / Brave / Tavily / SearXNG setup, and replies show checked citations or
   just the list of sources
 - **Provider presets** — save named setups for Chat, Embedding, Transcription, Deep research and Web
   search (each keeps its own key, stored Rust-side), and switch between them in Settings or from the

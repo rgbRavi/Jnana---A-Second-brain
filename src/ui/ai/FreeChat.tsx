@@ -32,6 +32,7 @@ import {
 import {
   agentAfterWebMode,
   compactWebStep,
+  webContextSteps,
   earlierPagesList,
   effectiveWebMode,
   isToolUnsupportedError,
@@ -798,6 +799,8 @@ export function FreeChat({
         } else if (effectiveWeb === 'always') {
           // Agent + Always: read the web first, hand the pages to the agent as system context.
           const ctx = await gatherWeb(text, baseMsgs, config, controller.signal)
+          const webSteps = webContextSteps(ctx.pages, text)
+          webSteps.forEach(onStep)
           const { block, pages } = buildWebSystemBlock(ctx, budget)
           const cited = checked && !!block
           const systemExtra = [block, cited ? CITATION_INSTRUCTIONS : '', attached].filter(Boolean).join('\n\n')
@@ -810,7 +813,7 @@ export function FreeChat({
           })
           finishWeb({ pages, sources: ctx.sources, notice: ctx.notice }, cited, {
             content: result.answer,
-            steps: result.steps,
+            steps: [...webSteps, ...result.steps],
             proposals: markWebProposals(result.proposals, ctx.sources),
             pending: false,
           })

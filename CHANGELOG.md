@@ -7,6 +7,9 @@ All notable changes to Jnana are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **Better web reading and two new search providers.** Web pages are read with Readability and kept
+  as Markdown (headings, lists, code) instead of flat text; new web search providers Ollama (needs usage
+  credits or a plan) and Exa.
 - **Adaptive Rules — keep the AI on-instruction in long chats.** Author reusable **Rules** and tick
   which apply **per conversation** and **per project** (a project's rules are inherited by every chat
   under it); Jnana ships a few defaults. Your rules are re-injected near the newest message so the model

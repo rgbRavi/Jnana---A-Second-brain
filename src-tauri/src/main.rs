@@ -431,7 +431,7 @@ fn main() {
             save_canvas,
             rename_canvas,
             delete_canvas,
-            fetch_link_preview, fetch_page_text, web_search,
+            fetch_link_preview, fetch_page_html, web_search,
             save_note_embeddings,
             search_embeddings,
             delete_note_embeddings,

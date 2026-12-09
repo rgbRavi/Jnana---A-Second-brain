@@ -100,7 +100,7 @@ pub struct AiConfig {
     pub deep_research_base_url: String,
     pub deep_research_api_key: String,
     pub deep_research_model: String,
-    // Web search (quiz-from-web): "brave" | "tavily" | "searxng"; empty = brave.
+    // Web search (quiz-from-web): "brave" | "tavily" | "searxng" | "ollama" | "exa"; empty = brave.
     pub web_search_provider: String,
     pub web_search_base_url: String,
     pub web_search_api_key: String,
@@ -756,7 +756,20 @@ pub fn ai_chat_cancel(cancels: State<'_, StreamCancels>, request_id: String) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::{clear_key, normalize_base_url, redact_secrets, resolve_target, AiConfig};
+    use super::{clear_key, merge_config, normalize_base_url, redact_secrets, resolve_target, AiConfig};
+
+    #[test]
+    fn switching_web_search_provider_drops_the_saved_key() {
+        let current = AiConfig {
+            web_search_provider: "ollama".into(),
+            web_search_api_key: "k".into(),
+            ..Default::default()
+        };
+        let to_exa = AiConfig { web_search_provider: "exa".into(), ..Default::default() };
+        assert!(merge_config(&current, to_exa).web_search_api_key.is_empty());
+        let same = AiConfig { web_search_provider: "ollama".into(), ..Default::default() };
+        assert_eq!(merge_config(&current, same).web_search_api_key, "k");
+    }
 
     #[test]
     fn clear_key_blanks_only_the_named_target() {

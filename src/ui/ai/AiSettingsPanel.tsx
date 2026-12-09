@@ -594,12 +594,19 @@ function ProviderSection(p: ProviderSectionProps) {
 }
 
 const WEB_SEARCH_OPTIONS = [
+  { value: 'ollama', label: 'Ollama web search' },
+  { value: 'exa', label: 'Exa — free credits to start' },
   { value: 'brave', label: 'Brave Search' },
   { value: 'tavily', label: 'Tavily' },
   { value: 'searxng', label: 'SearXNG (self-hosted)' },
 ]
 
-/** Web search backend: provider + key (brave/tavily) or base URL (searxng). No model. */
+const WEB_SEARCH_KEY_HINTS: Partial<Record<AiConfig['webSearchProvider'], string>> = {
+  ollama: 'Create a key at ollama.com/settings/keys. Web search needs usage credits or an Ollama plan.',
+  exa: 'Create a key at dashboard.exa.ai.',
+}
+
+/** Web search backend: provider + key (brave/tavily/ollama/exa) or base URL (searxng). No model. */
 function WebSearchSection({ config, set }: { config: AiConfig; set: <K extends keyof AiConfig>(k: K, v: AiConfig[K]) => void | Promise<boolean> }) {
   const uid = useId()
   const searx = config.webSearchProvider === 'searxng'
@@ -649,13 +656,18 @@ function WebSearchSection({ config, set }: { config: AiConfig; set: <K extends k
             hint="The address of your SearXNG server."
           />
         ) : (
-          <KeyField
-            id={`${uid}-key`}
-            hasKey={!!config.hasWebSearchApiKey}
-            onCommit={(v) => set('webSearchApiKey', v)}
-            target="webSearch"
-            placeholder="API key"
-          />
+          <>
+            <KeyField
+              id={`${uid}-key`}
+              hasKey={!!config.hasWebSearchApiKey}
+              onCommit={(v) => set('webSearchApiKey', v)}
+              target="webSearch"
+              placeholder="API key"
+            />
+            {WEB_SEARCH_KEY_HINTS[config.webSearchProvider] && (
+              <p className={styles.statusLine}>{WEB_SEARCH_KEY_HINTS[config.webSearchProvider]}</p>
+            )}
+          </>
         )}
       </div>
     </details>

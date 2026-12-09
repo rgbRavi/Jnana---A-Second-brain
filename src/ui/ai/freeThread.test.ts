@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { describe, it, expect, vi } from 'vitest'
-import { attachedNotesBlock, settleAgentOffer, stripAgentOffer, settleVersions, showVersion, threadScrollKey, isNearBottom, versionsToKeep, nextPageNumber, priorWebSources, cycleWebMode, webModeAfterAgent, agentAfterWebMode, effectiveWebMode, markWebProposals, isToolUnsupportedError, TOOLS_UNSUPPORTED_NOTICE, toChatHistory, withWebResult, earlierPagesList, compactWebStep, splitThinkTags, settleReasoning, setInflightPrompt, commitConvPromptEdit, type FreeMessage } from './freeThread'
+import { attachedNotesBlock, settleAgentOffer, stripAgentOffer, settleVersions, showVersion, threadScrollKey, isNearBottom, versionsToKeep, nextPageNumber, priorWebSources, cycleWebMode, webModeAfterAgent, agentAfterWebMode, effectiveWebMode, markWebProposals, isToolUnsupportedError, TOOLS_UNSUPPORTED_NOTICE, toChatHistory, withWebResult, earlierPagesList, compactWebStep, webContextSteps, splitThinkTags, settleReasoning, setInflightPrompt, commitConvPromptEdit, type FreeMessage } from './freeThread'
 import type { ChatAttachment, ProposedAction } from '../../core/ai'
 import type { Note } from '../../types'
 import { emptyAttempt } from '../../core/ai/quizGrade'
@@ -359,5 +359,20 @@ describe('attachedNotesBlock', () => {
     expect(block.match(/id: n1/g)).toHaveLength(1)
     expect(block).not.toContain('gone')
     expect(attachedNotesBlock([], notes)).toBe('')
+  })
+})
+
+describe('webContextSteps', () => {
+  const page = (n: number, url: string, from: 'search' | 'link' | 'earlier') => ({ n, page: { url, title: '', text: '' }, seen: '', from })
+  it('shows the search and every page read before the agent ran, in the Hybrid labels', () => {
+    const steps = webContextSteps([page(1, 'https://a.example/x', 'link'), page(2, 'https://b.example/', 'search')], 'momo  dumplings')
+    expect(steps.map((s) => [s.tool, s.result])).toEqual([
+      ['read_page', 'Read page 1 — https://a.example/x'],
+      ['web_search', 'Searched: momo dumplings'],
+      ['read_page', 'Read page 2 — https://b.example/'],
+    ])
+  })
+  it('no search step when every page came from a pasted link', () => {
+    expect(webContextSteps([page(1, 'https://a.example/', 'link')], 'q').map((s) => s.tool)).toEqual(['read_page'])
   })
 })

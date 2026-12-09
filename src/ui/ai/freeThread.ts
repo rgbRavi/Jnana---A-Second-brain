@@ -244,6 +244,25 @@ export function compactWebStep(s: AgentStep): AgentStep {
   return s
 }
 
+/**
+ * Agent + Always reads the web before the agent runs, so its own steps never show it. These
+ * steps, in the order they happened (pasted/earlier pages, then the search and its pages), use
+ * the same labels as Hybrid's web tools.
+ */
+export function webContextSteps(pages: NumberedPage[], query: string): AgentStep[] {
+  const step = (tool: string, result: string): AgentStep => ({ thought: '', tool, args: {}, result })
+  const out: AgentStep[] = []
+  let searched = false
+  for (const p of pages) {
+    if (p.from === 'search' && !searched) {
+      searched = true
+      out.push(step('web_search', `Searched: ${query.replace(/\s+/g, ' ').trim().slice(0, 100)}`))
+    }
+    out.push(step('read_page', `Read page ${p.n} — ${p.page.url}`))
+  }
+  return out
+}
+
 const TOOLS_UNSUPPORTED =
   /does not support (tools|function)|tools? (is|are) not supported|function call(ing|s)? (is |are )?not supported/i
 

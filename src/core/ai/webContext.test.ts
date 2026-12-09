@@ -98,6 +98,13 @@ describe('gatherWebContext', () => {
     expect(ctx.pages).toEqual([])
   })
 
+  it("search failure says the provider's reason (Rust's fixed message)", async () => {
+    hasWebSearch.mockReturnValue(true)
+    webSearch.mockRejectedValue('The web search provider needs usage credits or a paid plan for this key.')
+    const ctx = await gatherWebContext('anything', [], 1, cfg)
+    expect(ctx.notice?.text).toContain('needs usage credits')
+  })
+
   it('no provider and no links -> empty context, no search call', async () => {
     hasWebSearch.mockReturnValue(false)
     const ctx = await gatherWebContext('hello', [], 1, cfg)

@@ -3,7 +3,7 @@
 
 import { invoke } from '../ipc'
 import { eventBus } from '../../lib/eventBus'
-import type { AiConfig, AiProviderKind, TranscriptionProviderKind } from '../../types'
+import type { AiConfig, AiProviderKind, TranscriptionProviderKind, WebSearchProviderKind } from '../../types'
 
 /** Pre-Rust-storage location of the config; cleared on load. */
 const LEGACY_STORAGE_KEY = 'jnana.ai.config'
@@ -124,6 +124,8 @@ function clearLegacyConfig(): void {
 
 const asKind = (v: unknown): AiProviderKind => (v === 'openai' ? 'openai' : 'ollama')
 
+const OTHER_WEB_SEARCH_PROVIDERS: readonly WebSearchProviderKind[] = ['tavily', 'searxng', 'ollama', 'exa']
+
 /**
  * Config is persisted on the Rust side (`ai_config.json`). API keys are
  * write-only: they come back empty, with `has*ApiKey` reporting whether one is
@@ -163,10 +165,9 @@ export function fromStoredConfig(stored: Partial<AiConfig>): AiConfig {
     embeddingProvider: asKind(stored.embeddingProvider),
     transcriptionProvider: stored.transcriptionProvider === 'local' ? 'local' : 'openai',
     deepResearchProvider: asKind(stored.deepResearchProvider),
-    webSearchProvider:
-      stored.webSearchProvider === 'tavily' || stored.webSearchProvider === 'searxng'
-        ? stored.webSearchProvider
-        : 'brave',
+    webSearchProvider: OTHER_WEB_SEARCH_PROVIDERS.includes(stored.webSearchProvider as WebSearchProviderKind)
+      ? (stored.webSearchProvider as WebSearchProviderKind)
+      : 'brave',
     // Keys are write-only — always blank on load.
     chatApiKey: '',
     embeddingApiKey: '',

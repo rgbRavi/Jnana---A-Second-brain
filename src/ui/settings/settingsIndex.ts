@@ -75,7 +75,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { label: 'Index all notes', tab: 'ai', where: 'Search by meaning', anchor: 'search-by-meaning', keywords: 'reindex index embeddings stale' },
   { label: 'Transcription', tab: 'ai', where: 'Transcription', anchor: 'transcription', keywords: 'whisper audio voice speech recording' },
   { label: 'Deep research', tab: 'ai', where: 'Deep research', anchor: 'deep-research', keywords: 'research reports' },
-  { label: 'Web search provider', tab: 'ai', where: 'Web search', anchor: 'web-search', keywords: 'brave tavily searxng internet web' },
+  { label: 'Web search provider', tab: 'ai', where: 'Web search', anchor: 'web-search', keywords: 'brave tavily searxng ollama exa internet web' },
   { label: 'Web answers', tab: 'advanced-ai', where: 'Web answers', anchor: 'web-answers', keywords: 'web citations sources answers' },
   { label: 'Global system prompt', tab: 'advanced-ai', where: 'Chat defaults', anchor: 'chat-defaults', keywords: 'system prompt instructions persona' },
   { label: 'Chat toolbar', tab: 'advanced-ai', where: 'Chat defaults', anchor: 'chat-defaults', keywords: 'chat composer toolbar buttons order reorder' },
