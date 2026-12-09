@@ -32,13 +32,16 @@ interface Props {
   /** Begins a pointer drag to reorder / row-up this embed. Owned by LiveEditor
    *  (which has the EditorView needed to hit-test the drop target). */
   onDragStart?: (e: React.PointerEvent) => void
+  /** The corner drag also sets `height` (note-embed boxes). */
+  resizeHeight?: boolean
 }
 
 const MIN_WIDTH = 80
+const MIN_HEIGHT = 120
 
-export function ResizableMediaFrame({ noteId, mediaKey, layout, rowSize, rowTotal, onResize, children, onMoveUp, onMoveDown, onDragStart }: Props) {
+export function ResizableMediaFrame({ noteId, mediaKey, layout, rowSize, rowTotal, onResize, children, onMoveUp, onMoveDown, onDragStart, resizeHeight }: Props) {
   const frameRef = useRef<HTMLSpanElement>(null)
-  const gestureRef = useRef<{ startX: number; startWidth: number } | null>(null)
+  const gestureRef = useRef<{ startX: number; startWidth: number; startY: number; startHeight: number } | null>(null)
   // Once the user resizes this session, that takes precedence over the
   // (now stale) `layout` prop — same pattern as the canvas's optimistic drag state.
   const [liveLayout, setLiveLayout] = useState<MediaLayout | undefined>(undefined)
@@ -66,7 +69,7 @@ export function ResizableMediaFrame({ noteId, mediaKey, layout, rowSize, rowTota
     const rest = rowTotal - mediaWeight(effective)
     const maxShown = inRow ? available - MIN_WIDTH * (rowSize - 1) : lineWidth
     const startWidth = Math.min(frame?.getBoundingClientRect().width ?? effective?.width ?? 320, maxShown)
-    gestureRef.current = { startX: e.clientX, startWidth }
+    gestureRef.current = { startX: e.clientX, startWidth, startY: e.clientY, startHeight: effective?.height ?? (resizeHeight ? frame?.querySelector('[data-embed-body]')?.getBoundingClientRect().height : undefined) ?? frame?.getBoundingClientRect().height ?? MIN_HEIGHT }
     let last: MediaLayout | null = null
 
     const onMove = (ev: PointerEvent) => {
@@ -74,6 +77,7 @@ export function ResizableMediaFrame({ noteId, mediaKey, layout, rowSize, rowTota
       const shown = Math.max(MIN_WIDTH, Math.min(maxShown, gestureRef.current.startWidth + (ev.clientX - gestureRef.current.startX)))
       const width = Math.round(inRow ? rowWidthForDisplay(shown, rest, available) : shown)
       last = { ...effective, width }
+      if (resizeHeight) last.height = Math.round(Math.max(MIN_HEIGHT, gestureRef.current.startHeight + (ev.clientY - gestureRef.current.startY)))
       setLiveLayout(last)
       // Always report: row-mates re-share live, and a rebuilt widget (after a
       // move) reads its width from the editor's map, not this frame's state.

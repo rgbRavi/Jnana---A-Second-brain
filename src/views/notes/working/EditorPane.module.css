@@ -77,6 +77,13 @@
   transition: color var(--dur-base) var(--motion-ease), opacity var(--dur-base) var(--motion-ease);
 }
 
+.holdNotice {
+  margin: 0;
+  padding: 0.25rem 1rem;
+  font-size: 0.75rem;
+  color: var(--text-2);
+}
+
 .status[data-state='overdue'] {
   color: var(--warning);
 }

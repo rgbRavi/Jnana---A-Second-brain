@@ -9,6 +9,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, fireEvent, render, waitFor } from '@testing-library/react'
 import { invoke } from '@tauri-apps/api/core'
+import { EditorView } from '@codemirror/view'
+import { publishNotesApi } from '../../lib/notesBridge'
 import { LiveEditor } from './LiveEditor'
 import { NotesProvider } from '../../context/NotesContext'
 import { TranscriptionProvider } from '../../context/TranscriptionContext'
@@ -39,6 +41,44 @@ describe('LiveEditor embeds outside every provider', () => {
   ])('renders %s', async (_kind, value, selector) => {
     const { container } = render(<LiveEditor value={value} onChange={vi.fn()} notes={[NOTE]} noteId="n1" />)
     await waitFor(() => expect(container.querySelector(`.cm-editor :is(${selector})`)).toBeTruthy())
+  })
+
+  describe('note embeds', () => {
+    const notes = [
+      { ...NOTE, id: 'bio', title: 'Bio', content: 'cells' },
+      { ...NOTE, id: 'chem', title: 'Chem', content: 'atoms' },
+    ]
+    const mount = () => {
+      publishNotesApi({ notes, update: vi.fn() })
+      return render(<LiveEditor value="![[Bio]] ![[Chem]]" onChange={vi.fn()} notes={notes} noteId="n1" />)
+    }
+
+    it('renders each as a keyed resizable frame', async () => {
+      const { container } = mount()
+      await waitFor(() => expect(container.querySelectorAll('.cm-editor [data-media-key]').length).toBe(2))
+      const keys = [...container.querySelectorAll('.cm-editor [data-media-key]')].map((e) => e.getAttribute('data-media-key'))
+      expect(keys).toEqual(['[[Bio]]#0', '[[Chem]]#0'])
+      expect(container.querySelector('.cm-editor [title="Drag to resize"]')).toBeTruthy()
+    })
+
+    it('shows raw text while the cursor is inside', async () => {
+      const { container } = mount()
+      await waitFor(() => expect(container.querySelector('.cm-editor [data-media-key]')).toBeTruthy())
+      const view = EditorView.findFromDOM(container.querySelector('.cm-editor') as HTMLElement)!
+      act(() => view.dispatch({ selection: { anchor: 4 } }))
+      await waitFor(() => expect(container.querySelectorAll('.cm-editor [data-media-key]').length).toBe(1))
+      expect(container.querySelector('.cm-content')!.textContent).toContain('![[Bio]]')
+    })
+  })
+
+  it('dims a block marker, and shows it raw while the cursor is on it', async () => {
+    const { container } = render(<LiveEditor value="hello ^ab12" onChange={vi.fn()} notes={[NOTE]} noteId="n1" />)
+    const marker = () => container.querySelector('.cm-editor [class*="blockMarker"]')
+    await waitFor(() => expect(marker()?.textContent).toBe('^ab12'))
+    const view = EditorView.findFromDOM(container.querySelector('.cm-editor') as HTMLElement)!
+    act(() => view.dispatch({ selection: { anchor: 9 } }))
+    await waitFor(() => expect(marker()).toBeNull())
+    expect(container.querySelector('.cm-content')!.textContent).toContain('^ab12')
   })
 
   it('an audio embed starts a transcription and shows it running', async () => {

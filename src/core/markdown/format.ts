@@ -6,7 +6,7 @@
 // where the selection should land afterward (so the caret/highlight stays
 // sensible instead of jumping to the end). No React, no DOM.
 
-import { alignMarkerAnchored, LINE_PREFIX_SOURCE, type TextAlign } from './tokenPatterns'
+import { alignMarkerAnchored, LINE_PREFIX_SOURCE, noteEmbedRegex, type TextAlign } from './tokenPatterns'
 
 export type FormatKind =
   | 'bold' | 'italic' | 'strike' | 'code' | 'h1' | 'h2' | 'ul' | 'ol' | 'quote' | 'link' | 'codeblock'
@@ -288,6 +288,28 @@ export function scanMediaTokens(text: string): MediaToken[] {
     ordinals.set(url, ord + 1)
     out.push({ from: m.index, to: m.index + m[0].length, key: `${url}#${ord}` })
   }
+  // Note embeds `![[inner]]` — key `[[inner]]#ord` (raw inner), ordinals per key text.
+  const embedRe = noteEmbedRegex()
+  const embedOrdinals = new Map<string, number>()
+  while ((m = embedRe.exec(text)) !== null) {
+    const key = `[[${m[1]}]]`
+    const ord = embedOrdinals.get(key) ?? 0
+    embedOrdinals.set(key, ord + 1)
+    out.push({ from: m.index, to: m.index + m[0].length, key: `${key}#${ord}` })
+  }
+  return out.sort((a, b) => a.from - b.from)
+}
+
+/** Old -> new media_key for note embeds whose key changed (paired by order; empty if counts differ). */
+export function noteEmbedKeyRenames(oldContent: string, newContent: string): Map<string, string> {
+  const embeds = (t: string) => scanMediaTokens(t).filter((k) => k.key.startsWith('[['))
+  const a = embeds(oldContent)
+  const b = embeds(newContent)
+  const out = new Map<string, string>()
+  if (a.length !== b.length) return out
+  a.forEach((t, i) => {
+    if (t.key !== b[i].key) out.set(t.key, b[i].key)
+  })
   return out
 }
 

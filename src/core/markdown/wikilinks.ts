@@ -26,9 +26,34 @@ export function isPlaceholderTitle(title: string): boolean {
   return normalizeTitle(title) === 'untitled'
 }
 
-/** All `[[Title]]` targets in a note's content, trimmed, empties dropped. */
+export type LinkPart = { heading: string } | { blockId: string }
+export interface ParsedLink {
+  title: string
+  part?: LinkPart
+  alias?: string
+}
+
+/** Split the inside of `[[...]]` into title, `#Heading` / `#^block-id` part and
+ *  `|alias`. The alias is everything after the first `|`; the part starts at the
+ *  first `#` before it. Empty title = the same note. */
+export function parseWikilink(inner: string): ParsedLink {
+  const bar = inner.indexOf('|')
+  const alias = bar === -1 ? '' : inner.slice(bar + 1).trim()
+  const target = bar === -1 ? inner : inner.slice(0, bar)
+  const hash = target.indexOf('#')
+  const out: ParsedLink = { title: (hash === -1 ? target : target.slice(0, hash)).trim() }
+  if (hash !== -1) {
+    const p = target.slice(hash + 1).trim()
+    if (p.startsWith('^')) out.part = { blockId: p.slice(1).trim() }
+    else if (p) out.part = { heading: p }
+  }
+  if (alias) out.alias = alias
+  return out
+}
+
+/** All `[[Title]]` targets in a note's content (parts/aliases stripped), trimmed, empties dropped. */
 export function extractWikilinkTitles(content: string): string[] {
-  return [...content.matchAll(/\[\[(.*?)\]\]/g)].map((m) => m[1].trim()).filter(Boolean)
+  return [...content.matchAll(/\[\[(.*?)\]\]/g)].map((m) => parseWikilink(m[1]).title).filter(Boolean)
 }
 
 /** Resolve a `[[title]]` to an existing note (case-insensitive), or undefined.
@@ -51,7 +76,7 @@ export function renameWikilinks(content: string, from: string, to: string): stri
   const key = normalizeTitle(from)
   if (!key) return content
   return content.replace(/\[\[(.*?)\]\]/g, (whole, inner: string) =>
-    normalizeTitle(inner) === key ? `[[${to.trim()}]]` : whole,
+    normalizeTitle(parseWikilink(inner).title) === key ? `[[${to.trim()}${inner.slice(inner.search(/[#|]/) === -1 ? inner.length : inner.search(/[#|]/))}]]` : whole,
   )
 }
 

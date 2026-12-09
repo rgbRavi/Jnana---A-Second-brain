@@ -14,6 +14,8 @@ export type MediaAlignment = 'left' | 'center' | 'right'
 export interface MediaLayout {
   /** Pixel width of the embed. Height follows from the media's own aspect ratio. */
   width?: number
+  /** Pixel height — only note embeds (resizable boxes) use it; `mediaLayoutStyle` ignores it, the box applies it. */
+  height?: number
   alignment?: MediaAlignment
   caption?: string
 }

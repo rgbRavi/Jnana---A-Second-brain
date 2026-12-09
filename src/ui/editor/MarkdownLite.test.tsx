@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, fireEvent } from '@testing-library/react'
 import { MarkdownLite } from './MarkdownLite'
+import { publishNotesApi } from '../../lib/notesBridge'
 import { neutralizeEmbeds } from '../../core/markdown/neutralizeEmbeds'
 
 const { fetchLinkPreviewMock } = vi.hoisted(() => ({ fetchLinkPreviewMock: vi.fn() }))
@@ -13,12 +14,6 @@ vi.mock('../../core/linkPreview', () => ({
 }))
 
 // Mock external dependencies that are difficult to render in tests
-vi.mock('../../context/NotesContext', () => ({
-  useNotesContext: () => ({
-    notes: [{ id: '1', title: 'Existing Note', content: '', tags: [], createdAt: 0, updatedAt: 0 }]
-  })
-}))
-
 vi.mock('../../context/TranscriptionContext', () => ({
   useTranscription: () => ({ jobs: [], transcribe: vi.fn() })
 }))
@@ -41,6 +36,11 @@ vi.mock('@tauri-apps/plugin-opener', () => ({
 describe('MarkdownLite', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    // No NotesProvider: MarkdownLite reads notes from the bridge.
+    publishNotesApi({
+      notes: [{ id: '1', title: 'Existing Note', content: '', tags: [], createdAt: 0, updatedAt: 0 }] as any,
+      update: vi.fn(),
+    })
   })
 
   it('aligns each marked line and heading, hiding the marker', () => {
@@ -68,6 +68,27 @@ describe('MarkdownLite', () => {
     expect(btn.tagName).toBe('BUTTON')
     // Should have valid class since the note exists in mock
     expect(btn.className).not.toContain('wikilinkBtnMissing')
+  })
+
+  it('renders part links and aliases', () => {
+    publishNotesApi({
+      notes: [
+        { id: 'b', title: 'Bio', content: '', tags: [], createdAt: 0, updatedAt: 0 },
+        { id: 'c', title: 'Chem', content: '', tags: [], createdAt: 0, updatedAt: 0 },
+      ] as any,
+      update: vi.fn(),
+    })
+    const { getByText } = render(<MarkdownLite content="[[Bio#Cells]] and [[Chem|c]]" />)
+    for (const label of ['Bio › Cells', 'c']) {
+      const btn = getByText(label)
+      expect(btn.tagName).toBe('BUTTON')
+      expect(btn.className).not.toContain('wikilinkBtnMissing')
+    }
+  })
+
+  it('labels a same-note heading link as just the heading', () => {
+    const { getByText } = render(<MarkdownLite content="[[#Cells]]" />)
+    expect(getByText('Cells').tagName).toBe('BUTTON')
   })
 
   it('renders missing wikilinks with a different class', () => {

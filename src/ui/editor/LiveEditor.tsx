@@ -43,12 +43,16 @@ import { useComposerOptions } from '../../hooks/useComposerOptions'
 import { SlashMenu } from './SlashMenu'
 import { WikilinkMenu, buildWikilinkItems, type WikilinkItem } from './WikilinkMenu'
 import { detectSlashContext, filterSlashCommands, type SlashCommand } from '../../core/markdown/slashCommands'
-import { detectWikilinkContext } from '../../core/markdown/wikilinks'
+import { detectWikilinkContext, parseWikilink } from '../../core/markdown/wikilinks'
 import { liveDecorations, tableDecorationsField, forceRebuildMediaLayout, forceRebuildTables, type LiveContext } from './LiveEditor.decorations'
 import styles from './LiveEditor.module.css'
 import { eventBus } from '../../lib/eventBus'
 import { noteDisplayTitle } from '../../lib/noteTypes'
 import { resolveNoteByTitle } from '../../core/markdown/wikilinks'
+import { openNoteAt } from '../../lib/pendingNotePart'
+import { heldBy } from '../../lib/noteEditHolds'
+import { getNotesApi } from '../../lib/notesBridge'
+import { addBlockId, listBlocks } from '../../core/markdown/noteSlices'
 import { wikilinkRegex } from '../../core/markdown/tokenPatterns'
 import { splitWorkingBeside } from '../../views/notes/working/useWorkingLayout'
 import { ImageLightbox } from '../media/ImageLightbox'
@@ -107,6 +111,8 @@ export interface LiveEditorHandle {
   copy(): Promise<void>
   paste(): Promise<void>
   pastePlain(): Promise<void>
+  /** Caret to `pos` and scroll it to the centre. */
+  scrollToPos(pos: number): void
 }
 
 interface Props {
@@ -755,6 +761,11 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
       const pos = view.state.selection.main.head
       view.dispatch({ changes: { from: pos, to: pos, insert: '[[]]' }, selection: { anchor: pos + 2 } })
       view.focus()
+    } else if (action.kind === 'embed-note') {
+      // `![[]]`, caret inside — the `[[` detector opens the note picker.
+      const pos = view.state.selection.main.head
+      view.dispatch({ changes: { from: pos, to: pos, insert: '![[]]' }, selection: { anchor: pos + 3 } })
+      view.focus()
     } else if (action.kind === 'color') {
       if (action.variant === 'highlight') applyHighlightAtSelection(action.color)
       else applyColorAtSelection(action.color)
@@ -818,19 +829,60 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
   // an existing `]]` so it isn't duplicated. A 'create' pick inserts the typed
   // title verbatim; the note itself is materialized later (clicking the missing
   // wikilink, or its faded pseudo-node in the graph).
-  const completeWikilink = (item: WikilinkItem) => {
+  const completeWikilink = async (item: WikilinkItem) => {
     const view = viewRef.current
     const s = wlRef.current
     if (!view || !s) return
     const cursor = view.state.selection.main.head
     const to = s.hasClose ? cursor + 2 : cursor
-    const insert = `${item.title}]]`
+    const replaced = view.state.doc.sliceString(s.contentStart, to)
+    let tail = ''
+    if (item.kind === 'heading') tail = `#${item.heading}`
+    else if (item.kind === 'block') {
+      let id = item.id
+      if (!id) {
+        // A block with no `^id` yet: write one into the SOURCE note first, and
+        // only link once that write has succeeded.
+        setWl(null)
+        id = (await addIdToSourceBlock(item)) ?? undefined
+        if (!id) { view.focus(); return }
+        // The doc may have moved while the write was in flight — bail if so.
+        if (view.state.doc.sliceString(s.contentStart, to) !== replaced) {
+          toast.info('Added a block id, but your text changed — pick the block again.')
+          return
+        }
+      }
+      tail = `#^${id}`
+    }
+    const insert = `${item.title}${tail}]]`
     view.dispatch({
       changes: { from: s.contentStart, to, insert },
       selection: { anchor: s.contentStart + insert.length },
     })
     setWl(null)
     view.focus()
+  }
+  // Returns the new block id, or null after toasting why nothing was written.
+  const addIdToSourceBlock = async (item: Extract<WikilinkItem, { kind: 'block' }>): Promise<string | null> => {
+    if (heldBy(item.noteId, '')) {
+      toast.error('Can’t add a block link while that note has unsaved edits.')
+      return null
+    }
+    const api = getNotesApi()
+    const note = api?.notes.find((n) => n.id === item.noteId)
+    const block = note && listBlocks(note.content).find((b) => b.from === item.from && b.to === item.to && b.preview === item.preview)
+    if (!api || !note || !block) {
+      toast.error('That block changed — try again.')
+      return null
+    }
+    try {
+      const { content, id } = addBlockId(note.content, block)
+      await api.update(note.id, note.title, content)
+      return id
+    } catch {
+      toast.error('Couldn’t add a block id.')
+      return null
+    }
   }
   runWikilinkRef.current = completeWikilink
 
@@ -839,14 +891,16 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     if (target.kind === 'wikilink') {
       const { notes: all, noteId: id } = contextRef.current
       const vault = all.find((n) => n.id === id)?.vaultId ?? getActiveVaultId()
-      const found = resolveNoteByTitle(target.title, all, vault)
+      const parsed = parseWikilink(target.title)
+      const host = all.find((n) => n.id === id)
+      const found = parsed.title ? resolveNoteByTitle(parsed.title, all, vault) : host
       if (found) {
         return [
-          { label: `Open “${noteDisplayTitle(found)}”`, onClick: () => eventBus.emit('note:navigate', found) },
-          { label: 'Open in split', onClick: () => { splitWorkingBeside(found.id, 'right'); eventBus.emit('note:navigate', found) } },
+          { label: `Open “${noteDisplayTitle(found)}”`, onClick: () => openNoteAt(found, parsed.part) },
+          { label: 'Open in split', onClick: () => { splitWorkingBeside(found.id, 'right'); openNoteAt(found, parsed.part) } },
         ]
       }
-      const name = target.title.trim()
+      const name = parsed.title.trim()
       return name ? [{ label: `Create note “${name}”`, onClick: () => eventBus.emit('wikilink:create', { title: name }) }] : []
     }
     const del: MenuItem = {
@@ -954,6 +1008,12 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     applyColorAtSelection,
     applyHighlightAtSelection,
     insertAtCursor,
+    scrollToPos(pos) {
+      const v = viewRef.current
+      if (!v) return
+      const at = Math.min(Math.max(pos, 0), v.state.doc.length)
+      v.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'center' }) })
+    },
     cut: doCut,
     copy: doCopy,
     paste: () => doPaste(false),

@@ -4,6 +4,7 @@
 import { describe, it, expect } from 'vitest'
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
+import remarkGfm from 'remark-gfm'
 import { visit } from 'unist-util-visit'
 import type { Root } from 'mdast'
 import { remarkJnana } from './remarkJnana'
@@ -141,6 +142,44 @@ describe('remarkJnana', () => {
   })
 })
 
+describe('remarkJnana block markers', () => {
+  const texts = (md: string) => findAll(parse(md), 'text').map((n) => n.value)
+
+  it('strips a trailing ^id from a paragraph', () => {
+    expect(texts('hello ^ab12')).toEqual(['hello'])
+  })
+
+  it('strips a marker at the end of any line of a paragraph', () => {
+    expect(texts('one ^a1\ntwo')).toEqual(['one\ntwo'])
+  })
+
+  it('drops an own-line marker after a list, keeping the list', () => {
+    const tree = parse('- a\n^lst')
+    expect(findAll(tree, 'listItem')).toHaveLength(1)
+    expect(findAll(tree, 'text').map((n) => n.value)).toEqual(['a'])
+  })
+
+  it('drops a paragraph that is only a marker', () => {
+    const tree = parse('para\n\n^id-1')
+    expect(findAll(tree, 'paragraph')).toHaveLength(1)
+  })
+
+  it('drops an own-line marker that GFM absorbed as a last table row', () => {
+    const rows = (md: string) => {
+      const p = unified().use(remarkParse).use(remarkGfm).use(remarkJnana)
+      return findAll(p.runSync(p.parse(md)) as Root, 'tableRow')
+    }
+    expect(rows('| a | b |\n|---|---|\n| 1 | 2 |\n^tbl')).toHaveLength(2)
+    expect(rows('| a | b |\n|---|---|\n| 1 | 2 |')).toHaveLength(2)
+    expect(rows('| a | b |\n|---|---|\n| 1 | 2 |\n| ^x | 2 |')).toHaveLength(3)
+  })
+
+  it('leaves inline code and mid-line carets alone', () => {
+    expect(findAll(parse('`x ^ab12`'), 'inlineCode')[0].value).toBe('x ^ab12')
+    expect(texts('a ^b c')).toEqual(['a ^b c'])
+  })
+})
+
 describe('remarkJnana media rows', () => {
   const md = '![a](jnana-asset://a.png)![b](jnana-asset://b.png)\ntext under\n\n![c](jnana-asset://c.png)'
   it('tags embeds sharing a line with their row-mates media keys', () => {
@@ -152,5 +191,32 @@ describe('remarkJnana media rows', () => {
     const [first] = findAll(parse(md), 'paragraph')
     expect(first.children.map((c: any) => c.type)).toEqual(['jnana-line', 'jnana-line'])
     expect(first.children[1].children[0].value).toBe('text under')
+  })
+})
+
+describe('remarkJnana note embeds', () => {
+  it('turns ![[Bio#Cells]] into one jnana-note-embed, not a wikilink', () => {
+    const tree = parse('![[Bio#Cells]]')
+    const embeds = findAll(tree, 'jnana-note-embed')
+    expect(embeds).toHaveLength(1)
+    expect(embeds[0].data.hProperties).toEqual({ inner: 'Bio#Cells', 'data-media-key': '[[Bio#Cells]]#0' })
+    expect(findAll(tree, 'jnana-wikilink')).toHaveLength(0)
+  })
+
+  it('groups embeds and images on one line into a row, with per-key ordinals', () => {
+    const tree = parse('![[Bio]] ![a](u.png) ![[Bio]]')
+    const embeds = findAll(tree, 'jnana-note-embed')
+    expect(embeds.map((e) => e.data.hProperties['data-media-key'])).toEqual(['[[Bio]]#0', '[[Bio]]#1'])
+    const img = findAll(tree, 'image')[0]
+    const expected = JSON.stringify(['[[Bio]]#0', 'u.png#0', '[[Bio]]#1'])
+    // document order of keys follows the line; all three share the same row list
+    const keys = [...embeds, img].map((n) => JSON.parse(n.data.hProperties['data-row-keys']))
+    expect(keys.every((k) => k.length === 3)).toBe(true)
+    expect(JSON.stringify(keys[0])).toBe(expected)
+  })
+
+  it('does not embed inside code', () => {
+    expect(findAll(parse('`![[Bio]]`'), 'jnana-note-embed')).toHaveLength(0)
+    expect(findAll(parse('```\n![[Bio]]\n```'), 'jnana-note-embed')).toHaveLength(0)
   })
 })

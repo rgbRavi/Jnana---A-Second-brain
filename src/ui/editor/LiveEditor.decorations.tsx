@@ -30,6 +30,7 @@ import type { TableMeta } from '../../core/table'
 import {
   audioTimestampAnchored,
   simpleTimestampAnchored,
+  noteEmbedAnchored,
   videoTimestampAnchored,
   wikilinkAnchored,
 } from '../../core/markdown/tokenPatterns'
@@ -49,6 +50,7 @@ import {
   YouTubeEmbed,
 } from './NoteEmbeds'
 import { ResizableMediaFrame } from './ResizableMediaFrame'
+import { NoteEmbedBox } from './NoteEmbedBox'
 import { WebEmbed } from '../WebEmbed'
 import styles from './LiveEditor.module.css'
 
@@ -334,6 +336,45 @@ class ImageWidget extends MediaWidget<{
   }
 }
 
+// Stable identity: the box's embed chain is empty at the top level (a later task
+// threads the real chain through nested embeds).
+const NO_CHAIN: string[] = []
+
+// No `notes` prop on purpose: the box reads the notes bridge itself, and a notes
+// prop would make eq() fail on every save.
+class NoteEmbedWidget extends MediaWidget<{
+  inner: string
+  hostNoteId: string
+  mediaKey: string
+  layout: MediaLayout | undefined
+  moveMedia: LiveContext['moveMedia']
+  onMediaDragStart: LiveContext['onMediaDragStart']
+  rowSize: number
+  rowTotal: number
+  onMediaResize: LiveContext['onMediaResize']
+}> {
+  renderWidget() {
+    return (
+      <ResizableMediaFrame
+        noteId={this.props.hostNoteId}
+        mediaKey={this.props.mediaKey}
+        layout={this.props.layout}
+        onMoveUp={() => this.props.moveMedia(this.props.mediaKey, 'up')}
+        onMoveDown={() => this.props.moveMedia(this.props.mediaKey, 'down')}
+        onDragStart={(e) => this.props.onMediaDragStart(this.props.mediaKey, e)}
+        rowSize={this.props.rowSize}
+        rowTotal={this.props.rowTotal}
+        onResize={this.props.onMediaResize}
+        resizeHeight
+      >
+        {(layout) => (
+          <NoteEmbedBox inner={this.props.inner} hostNoteId={this.props.hostNoteId} chain={NO_CHAIN} mode="box" editable width={layout?.width} height={layout?.height} />
+        )}
+      </ResizableMediaFrame>
+    )
+  }
+}
+
 class WebpageWidget extends ReactWidget<{ url: string }> {
   renderWidget() {
     return <WebEmbed url={this.props.url} />
@@ -486,6 +527,16 @@ function buildDecorations(view: EditorView, context: LiveContext): LiveSets {
     mediaKeyOrdinals.set(url, ordinal + 1)
     return `${url}#${ordinal}`
   }
+  // Note embeds count separately, keyed `[[inner]]#ordinal` (remarkJnana / scanMediaTokens).
+  const noteKeyOrdinals = new Map<string, number>()
+  const nextNoteKey = (inner: string): string => {
+    const k = `[[${inner}]]`
+    const ordinal = noteKeyOrdinals.get(k) ?? 0
+    noteKeyOrdinals.set(k, ordinal + 1)
+    return `${k}#${ordinal}`
+  }
+  const noteEmbedInner = (from: number, to: number): string | undefined =>
+    noteEmbedAnchored().exec(text.slice(from, to))?.[1]
 
   // Paragraph alignment `[align:…]` (tokenPatterns.ts): justify the line and
   // always hide the marker. Atomic, so Backspace at the start of the text drops
@@ -499,8 +550,22 @@ function buildDecorations(view: EditorView, context: LiveContext): LiveSets {
   // the same url#ordinal walk as the main pass below (web-page cards excluded).
   const rows = new Map<number, { size: number; total: number }>()
   const rowOrdinals = new Map<string, number>()
+  const rowNoteOrdinals = new Map<string, number>()
   tree.iterate({
     enter(ref) {
+      if (ref.name === 'JnanaNoteEmbed') {
+        const inner = noteEmbedInner(ref.from, ref.to)
+        if (inner === undefined) return false
+        const k = `[[${inner}]]`
+        const ordinal = rowNoteOrdinals.get(k) ?? 0
+        rowNoteOrdinals.set(k, ordinal + 1)
+        const line = state.doc.lineAt(ref.from).number
+        const row = rows.get(line) ?? { size: 0, total: 0 }
+        row.size += 1
+        row.total += mediaWeight(context.mediaLayout.get(`${k}#${ordinal}`))
+        rows.set(line, row)
+        return false
+      }
       if (ref.name !== 'Image') return undefined
       const marks = ref.node.getChildren('LinkMark')
       const urlNode = ref.node.getChild('URL')
@@ -526,6 +591,17 @@ function buildDecorations(view: EditorView, context: LiveContext): LiveSets {
     alignLine(from, am[2])
     builder.add(from, to, Decoration.replace({}))
     atomicRanges.push(atomicMark.range(from, to))
+  }
+
+  // Block-ID markers (` ^id` ending a line, or `^id` alone on one): dimmed,
+  // raw (undimmed) while the selection touches the marker.
+  const blockMarkerRe = /(?:^|[ \t])(\^[A-Za-z0-9-]+)$/gm
+  let bm: RegExpExecArray | null
+  while ((bm = blockMarkerRe.exec(text)) !== null) {
+    const from = bm.index + bm[0].length - bm[1].length
+    const to = from + bm[1].length
+    if (tree.resolveInner(from, 1).name.includes('Code') || revealed(from, to)) continue
+    builder.add(from, to, Decoration.mark({ class: styles.blockMarker }))
   }
 
   syntaxTree(state).iterate({
@@ -612,6 +688,22 @@ function buildDecorations(view: EditorView, context: LiveContext): LiveSets {
           if (trimmed === 'table' || trimmed.startsWith('table ')) return false
         }
         builder.add(from, to, Decoration.mark({ class: styles.cmInlineCode }))
+        return false
+      }
+
+      if (name === 'JnanaNoteEmbed') {
+        const inner = noteEmbedInner(from, to)
+        if (inner === undefined) return false
+        // Keep the counter in step even while revealed as raw text.
+        const mediaKey = nextNoteKey(inner)
+        if (revealed(from, to)) return false
+        const layout = context.mediaLayout.get(mediaKey)
+        atomicRanges.push(atomicMark.range(from, to))
+        if (layout?.alignment) alignLine(from, layout.alignment)
+        const { size: rowSize, total: rowTotal } = rows.get(state.doc.lineAt(from).number) ?? { size: 1, total: 0 }
+        builder.add(from, to, Decoration.replace({
+          widget: new NoteEmbedWidget({ inner, hostNoteId: context.noteId, mediaKey, layout, moveMedia: context.moveMedia, onMediaDragStart: context.onMediaDragStart, rowSize, rowTotal, onMediaResize: context.onMediaResize }),
+        }))
         return false
       }
 

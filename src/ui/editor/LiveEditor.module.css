@@ -216,3 +216,8 @@
 .host :global(.cm-searchMatch.cm-searchMatch-selected) {
   background: color-mix(in srgb, var(--accent) 45%, transparent);
 }
+
+/* Block-ID marker (`^ab12`): quiet until the cursor touches it. */
+.host :global(.cm-line) .blockMarker {
+  color: var(--text-3);
+}

@@ -4,6 +4,12 @@
 import { describe, it, expect } from 'vitest'
 import { detectSlashContext, filterSlashCommands, SLASH_COMMANDS } from './slashCommands'
 
+describe('embed-note command', () => {
+  it('is found by "embed"', () => {
+    expect(filterSlashCommands('embed').map((c) => c.id)).toContain('embed-note')
+  })
+})
+
 describe('detectSlashContext', () => {
   it('detects a slash at the start of the document', () => {
     expect(detectSlashContext('/', 1)).toEqual({ from: 0, query: '' })

@@ -17,8 +17,8 @@
 
 import { visit } from 'unist-util-visit'
 import { findAndReplace } from 'mdast-util-find-and-replace'
-import type { Heading, Paragraph, PhrasingContent, RootContent, Root } from 'mdast'
-import { alignMarkerAnchored, audioTimestampRegex, docRefRegex, simpleTimestampRegex, videoTimestampRegex, wikilinkRegex } from './tokenPatterns'
+import type { Heading, Paragraph, PhrasingContent, RootContent, Root, Table, TableCell } from 'mdast'
+import { alignMarkerAnchored, audioTimestampRegex, docRefRegex, noteEmbedRegex, simpleTimestampRegex, videoTimestampRegex, wikilinkRegex } from './tokenPatterns'
 import { colorAnyTokenRegex } from './colors'
 
 /** mdast-util-to-hast's `data.hProperties` convention isn't in `@types/mdast`. */
@@ -88,6 +88,7 @@ export function remarkJnana() {
     // list order. Wikilinks must come before the bare-timestamp pattern, or
     // the `00:05` inside `[[00:05]]` would be claimed by the generic pattern
     // first (mirrors the old renderer's leftmost-match-wins behavior).
+    const embedOrdinals = new Map<string, number>()
     findAndReplace(tree, [
       // Colour/highlight first so their `[c:…]…[/c]` / `[h:…]…[/h]` markers are
       // consumed before the other bracket patterns can nibble at them. A single
@@ -102,6 +103,15 @@ export function remarkJnana() {
           inner
             ? customNode(kind === 'h' ? 'jnana-highlight' : 'jnana-color', { 'data-color': color, 'data-text': inner })
             : false,
+      ],
+      [
+        noteEmbedRegex(),
+        (_match: string, inner: string) => {
+          if (!inner.trim()) return false
+          const ordinal = embedOrdinals.get(inner) ?? 0
+          embedOrdinals.set(inner, ordinal + 1)
+          return customNode('jnana-note-embed', { inner, 'data-media-key': `[[${inner}]]#${ordinal}` })
+        },
       ],
       [
         wikilinkRegex(),
@@ -136,6 +146,41 @@ export function remarkJnana() {
       ],
     ])
 
+    // Block-ID markers (` ^id` ending a line, or `^id` alone on a line) are
+    // hidden in read mode. Only text nodes are touched, so inline code is safe;
+    // a line "ends" at the text's end only when the paragraph ends or a `break`
+    // follows (same one-line-one-paragraph view as the align pass below).
+    visit(tree, 'paragraph', (node: Paragraph, index, parent) => {
+      const kids = node.children
+      for (let i = kids.length - 1; i >= 0; i--) {
+        const c = kids[i]
+        if (c.type !== 'text') continue
+        const atStart = i === 0 || kids[i - 1].type === 'break'
+        const atEnd = i === kids.length - 1 || kids[i + 1].type === 'break'
+        const lines = c.value.split('\n')
+        const kept: string[] = []
+        lines.forEach((line, j) => {
+          if ((j > 0 || atStart) && /^\^[A-Za-z0-9-]+$/.test(line)) return
+          kept.push(j < lines.length - 1 || atEnd ? line.replace(/[ \t]\^[A-Za-z0-9-]+$/, '') : line)
+        })
+        c.value = kept.join('\n')
+        if (!c.value) kids.splice(i, 1)
+      }
+      if (!kids.length && parent && index != null) {
+        parent.children.splice(index, 1)
+        return index
+      }
+    })
+
+    // GFM continues a table onto an own-line `^id` marker, making it a last
+    // row whose only content is the marker — drop that row.
+    visit(tree, 'table', (node: Table) => {
+      const last = node.children[node.children.length - 1]
+      const [first, ...rest] = last?.children ?? []
+      const text = (c: TableCell) => c.children.map((k) => ('value' in k ? k.value : 'x')).join('').trim()
+      if (node.children.length > 1 && first && /^\^[A-Za-z0-9-]+$/.test(text(first)) && rest.every((c) => !text(c))) node.children.pop()
+    })
+
     // Paragraph alignment `[align:…]` (tokenPatterns.ts). Runs after the token
     // pass so a colour span crossing lines stays one node. Headings take the
     // style directly; a paragraph's lines (one `\n`-separated line = one
@@ -155,7 +200,7 @@ export function remarkJnana() {
       node.data = { ...data, hProperties: { ...data.hProperties, style: `text-align:${align}` } } as typeof node.data
     })
     visit(tree, 'paragraph', (node: Paragraph) => {
-      const hasMedia = node.children.some((c) => c.type === 'image')
+      const hasMedia = node.children.some((c) => c.type === 'image' || (c.type as string) === 'jnana-note-embed')
       if (!hasMedia && !node.children.some((c) => c.type === 'text' && c.value.includes('['))) return
       const lines: PhrasingContent[][] = [[]]
       for (const child of node.children) {
@@ -170,7 +215,7 @@ export function remarkJnana() {
       // row-mates' media keys (data-row-keys, JSON) so MarkdownLite can total
       // their weights — the editor's row pre-pass, web-page cards excluded.
       for (const line of lines) {
-        const row = line.filter((c) => c.type === 'image' && c.alt !== 'webpage')
+        const row = line.filter((c) => (c.type as string) === 'jnana-note-embed' || (c.type === 'image' && c.alt !== 'webpage'))
         if (row.length < 2) continue
         const keys = row.map((img) => String(((img.data ?? {}) as HData).hProperties?.['data-media-key'] ?? ''))
         for (const img of row) {

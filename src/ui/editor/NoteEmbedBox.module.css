@@ -1,0 +1,91 @@
+.box {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  margin: 0.5em 0;
+  overflow: hidden;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 0.85em;
+}
+
+.title {
+  /* Takes the free space, so the notice and buttons sit together on the right. */
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.open {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.open:hover {
+  background: var(--surface-hover);
+}
+
+.open:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.open:disabled:hover {
+  background: transparent;
+}
+
+.notice {
+  margin-left: auto;
+  color: var(--text-3);
+}
+
+.editor {
+  min-height: 3em;
+}
+
+.box:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.body {
+  overflow: auto;
+  padding: 4px 10px;
+}
+
+.missing {
+  margin: 0.5em 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-3);
+  font-size: 0.9em;
+}
+
+.chip {
+  display: inline-block;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-2);
+}

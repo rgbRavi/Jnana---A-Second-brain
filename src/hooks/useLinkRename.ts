@@ -10,6 +10,8 @@ import { useCallback, useRef } from 'react'
 import { useNotesContext } from '../context/NotesContext'
 import { DEFAULT_VAULT_ID } from '../types'
 import { normalizeTitle } from '../core/markdown/wikilinks'
+import { noteEmbedKeyRenames } from '../core/markdown/format'
+import { getMediaLayout, setMediaLayout } from '../core/mediaLayout'
 import { notesLinkingTo } from '../lib/noteLinks'
 import { noteRenameLinks } from '../lib/noteTypes'
 import { showConfirmDialog } from '../lib/dialog'
@@ -47,6 +49,19 @@ export function useLinkRename(): (noteId: string, oldTitle: string, newTitle: st
         try {
           await update(n.id, n.title, next)
           updated += 1
+          // Keep saved embed sizes under the renamed keys; never fails the rename.
+          const renames = noteEmbedKeyRenames(n.content, next)
+          if (renames.size > 0) {
+            try {
+              const layouts = await getMediaLayout(n.id)
+              for (const [oldKey, newKey] of renames) {
+                const layout = layouts.get(oldKey)
+                if (layout) await setMediaLayout(n.id, newKey, layout)
+              }
+            } catch (err) {
+              log.error('Embed layout re-key failed for note', n.id, err)
+            }
+          }
         } catch (err) {
           log.error('Link rename failed for note', n.id, err)
         }

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { describe, it, expect } from 'vitest'
-import { applyAlign, applyColor, applyFormat, applyHighlight, minimalChange, moveMediaBlock, rearrangeMedia, findMediaTokenPos, mediaRemovalRange, scanMediaTokens } from './format'
+import { applyAlign, applyColor, applyFormat, applyHighlight, minimalChange, moveMediaBlock, rearrangeMedia, findMediaTokenPos, mediaRemovalRange, scanMediaTokens, noteEmbedKeyRenames } from './format'
 
 describe('applyColor', () => {
   it('wraps a selection in a colour token and keeps it selected', () => {
@@ -321,5 +321,27 @@ describe('mediaRemovalRange (right-click Delete on an embed)', () => {
   })
   it('removes only the token when it shares its line (a media row)', () => {
     expect(cut('![](jnana-asset://a.png)![](jnana-asset://b.png)', 1)).toBe('![](jnana-asset://a.png)')
+  })
+})
+
+describe('note embeds in media tokens', () => {
+  const doc = '![a](u) ![[N]] ![[N]]'
+  it('scans images and embeds in document order with per-key ordinals', () => {
+    expect(scanMediaTokens(doc).map((t) => t.key)).toEqual(['u#0', '[[N]]#0', '[[N]]#1'])
+    expect(findMediaTokenPos(doc, '[[N]]#1')).toBe(doc.lastIndexOf('![['))
+  })
+  it('rearranges a note embed beside an image', () => {
+    const stacked = '![a](u)\n\n![[N]]'
+    expect(rearrangeMedia(stacked, '[[N]]#0', 'u#0', 'right')).toBe('![a](u)![[N]]')
+  })
+})
+
+describe('noteEmbedKeyRenames', () => {
+  it('pairs note embeds by order and keeps only changed keys', () => {
+    const r = noteEmbedKeyRenames('![[Bio]] ![[Bio#A]] ![[Other]]', '![[Biology]] ![[Biology#A]] ![[Other]]')
+    expect([...r]).toEqual([['[[Bio]]#0', '[[Biology]]#0'], ['[[Bio#A]]#0', '[[Biology#A]]#0']])
+  })
+  it('returns empty when the embed counts differ', () => {
+    expect(noteEmbedKeyRenames('![[A]]', '![[B]] ![[C]]').size).toBe(0)
   })
 })

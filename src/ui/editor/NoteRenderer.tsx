@@ -161,7 +161,7 @@ function ReadBody({ note, content, lazy, fullscreen }: { note: Note; content: st
     // display: contents keeps the wrapper out of the layout, so the markdown
     // body lays out exactly as it did when rendered bare.
     <div style={{ display: 'contents' }} onContextMenu={onContextMenu}>
-      <MarkdownLite content={content} noteId={note.id} lazy={lazy} fullscreen={fullscreen} />
+      <MarkdownLite content={content} noteId={note.id} lazy={lazy} fullscreen={fullscreen} embeds="box" />
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
       {lightbox && <ImageLightbox url={lightbox.url} alt={lightbox.alt} onClose={() => setLightbox(null)} />}
     </div>

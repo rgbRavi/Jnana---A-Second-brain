@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, useId } from 'react'
+import { setEditHold, useHeldBy } from '../../../lib/noteEditHolds'
+import { subscribePendingPart, takePendingPart } from '../../../lib/pendingNotePart'
+import { findSlice } from '../../../core/markdown/noteSlices'
 import type { Note } from '../../../types'
 import { useNotesContext } from '../../../context/NotesContext'
 import { useComposer } from '../../../hooks/useComposer'
@@ -266,6 +269,45 @@ export function EditorPane({ noteId }: { noteId: string }) {
     if (saved) editorRef.current?.setViewState(saved)
     editorRef.current?.focus()
   }, [noteId])
+  // A part link (`[[Note#Heading]]`) opened this note: scroll to that part.
+  // Runs on mount (note just opened) and on notification (note already open).
+  const modeRef = useRef(mode)
+  modeRef.current = mode
+  const noteRef = useRef(note)
+  noteRef.current = note
+  const scrollToPendingPart = useCallback(() => {
+    const n = noteRef.current
+    if (!n) return
+    const part = takePendingPart(noteId)
+    if (!part) return
+    const text = n.content || ''
+    const slice = findSlice(text, part)
+    if (!slice) return
+    // No cancel on cleanup: StrictMode re-runs the effect after the part was taken.
+    requestAnimationFrame(() => {
+      if (modeRef.current === 'edit') {
+        editorRef.current?.scrollToPos(slice.from)
+        return
+      }
+      const body = bodyRef.current
+      if (!body) return
+      const want = 'heading' in part ? part.heading.trim().toLowerCase() : ''
+      const h = want
+        ? [...body.querySelectorAll('h1,h2,h3,h4,h5,h6')].find((el) => el.textContent?.trim().toLowerCase() === want)
+        : undefined
+      if (h) h.scrollIntoView({ block: 'start' })
+      // ponytail: blocks scroll by position fraction in read mode; exact block anchors if anyone notices.
+      else body.scrollTop = (slice.from / Math.max(text.length, 1)) * body.scrollHeight
+    })
+  }, [noteId])
+  useEffect(() => {
+    scrollToPendingPart()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noteId, !!note])
+  useEffect(
+    () => subscribePendingPart((id) => { if (id === noteId) scrollToPendingPart() }),
+    [noteId, scrollToPendingPart],
+  )
   useLayoutEffect(() => {
     return () => {
       const s = editorRef.current?.getViewState()
@@ -298,6 +340,15 @@ export function EditorPane({ noteId }: { noteId: string }) {
   // Tab labels read the live draft title (see lib/draftTitles.ts).
   useEffect(() => () => clearDraftTitle(noteId), [noteId])
   useEffect(() => setDraftTitle(noteId, title), [noteId, title])
+
+  // Publish unsaved-edit hold (lib/noteEditHolds.ts); an embed holding this note makes us read-only.
+  const ownerId = useId()
+  const heldByEmbed = useHeldBy(noteId, ownerId) === 'embed'
+  const holding = status !== 'saved'
+  useEffect(() => {
+    setEditHold(noteId, ownerId, 'pane', holding)
+    return () => setEditHold(noteId, ownerId, 'pane', false)
+  }, [noteId, ownerId, holding])
 
   // First ever pane: open Note tools once so they're discoverable. The one-time
   // flag means a user who closes the panel is never overruled.
@@ -553,7 +604,8 @@ export function EditorPane({ noteId }: { noteId: string }) {
 
       {/* Tags, AI suggestions, media + formatting live in the right rail's
           "Note tools" panel (NoteToolsPanel), fed through lib/activeNote. */}
-      {mode === 'edit' ? (
+      {heldByEmbed && <p className={Styles.holdNotice} role="status">Being edited in an embed</p>}
+      {mode === 'edit' && !heldByEmbed ? (
         noteType ? (
           <div className={Styles.typedFill}>
             <NoteTypeEditor note={note} value={content} onChange={setContent} />

@@ -57,6 +57,10 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
   Obsidian/Bear), while code blocks stay literal
 - **`[[` autocomplete** — start a wikilink and pick from a live, searchable list of notes; if the
   title doesn't exist yet, choose **Create** to link a new note (materialized on first click)
+- **Note embeds** — show a whole note, a section or a single block inside another note with
+  `![[Note]]`, `![[Note#Heading]]` or `![[Note#^id]]`; edit it in place, resize it and set embeds side
+  by side, and they count as links and backlinks. The `[[` picker lists headings and blocks, and the
+  `/` menu has **Embed note**
 - **Desk** — a tabbed, splittable editor "desk" under **Notes → Desk** (or
   **Ctrl/⌘+Shift+E**): open notes as tabs, split panes and drag notes between them, edit two notes
   side by side, and autosave as you type. Tabs and the split layout are restored on relaunch, and
