@@ -13,6 +13,8 @@ export interface MenuItem {
   /** Draw a divider above this item. */
   separator?: boolean
   disabled?: boolean
+  /** Hover hint (e.g. why an item is disabled). */
+  title?: string
   /** When defined, the item is a menuitemcheckbox showing a check (or an aligned blank) for on/off. */
   checked?: boolean
   /** With `checked`: a one-of-many choice, exposed as menuitemradio instead of menuitemcheckbox. */
@@ -184,6 +186,7 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
             aria-expanded={item.children ? openSubmenu === i : undefined}
             className={`${styles.contextItem} ${item.danger ? styles.contextItemDanger : ''} ${item.separator ? styles.contextSep : ''}`}
             disabled={item.disabled}
+            title={item.title}
             onClick={() => {
               if (item.children) {
                 // Click (or Enter/Space) opens the flyout — it isn't hover-only.

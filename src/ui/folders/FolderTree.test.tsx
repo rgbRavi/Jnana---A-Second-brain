@@ -21,6 +21,7 @@ vi.mock('../../hooks/useFolders', async (orig) => ({
   useFolderExpansion: () => new Set(['f1']),
 }))
 // The canvas plugin's import chain reaches pdf.js (no DOMMatrix in jsdom).
+vi.mock('../NoteModal', () => ({ NoteModal: () => null }))
 vi.mock('../../plugins/canvas', () => ({ CANVAS_NOTE_KIND: 'canvas' }))
 vi.mock('../../plugins/canvas/canvasNote', () => ({ EMPTY_CANVAS_CONTENT: '{}' }))
 vi.mock('../../hooks/useLinkRename', () => ({ useLinkRename: () => vi.fn() }))

@@ -223,3 +223,14 @@
   background: color-mix(in srgb, var(--accent) 22%, transparent);
   transition: background var(--dur-slow) var(--motion-ease);
 }
+
+.reviewAge {
+  flex: none;
+  font-size: 0.72rem;
+  font-weight: 400;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.reviewAgeSoon {
+  color: var(--warning);
+}

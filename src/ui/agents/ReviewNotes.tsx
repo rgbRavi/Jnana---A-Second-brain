@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Jnana Project
+
+// The body of an expanded review folder: its staged notes (which the notes list
+// never contains — Rust hides them) plus approve / discard. Rows open a read-only
+// peek; the folder-level handlers are exported so FolderTree's menu can reuse them.
+
+import { useCallback, useEffect, useState } from 'react'
+import { FileText } from 'lucide-react'
+import { useNotesContext } from '../../context/NotesContext'
+import { useAgentRuns } from '../../hooks/useAgentRuns'
+import {
+  approveReviewFolder,
+  discardReviewFolder,
+  discardStagedNote,
+  listStagedNotes,
+  titleClashes,
+} from '../../core/agentRuns'
+import { isRunActive } from '../../core/ai/agent/runManager'
+import { notesLinkingTo } from '../../lib/noteLinks'
+import { eventBus } from '../../lib/eventBus'
+import { toast } from '../../lib/toast'
+import { showConfirmDialog } from '../../lib/dialog'
+import { log } from '../../lib/logger'
+import { DEFAULT_VAULT_ID, type Folder, type Note } from '../../types'
+import { NoteModal } from '../NoteModal'
+import styles from './ReviewNotes.module.css'
+
+export const APPROVE_WAIT = 'Wait for the run to finish (or cancel it) before approving.'
+
+/** Approve a review folder, confirming first if staged titles clash with live notes. */
+export async function approveFolder(folder: Folder, live: Note[]): Promise<boolean> {
+  try {
+    const clashes = titleClashes(await listStagedNotes(folder.id), live)
+    if (
+      clashes.length > 0 &&
+      !(await showConfirmDialog({
+        title: 'Approve this review folder?',
+        message: `${clashes.length} notes share a title with notes you already have. Approve anyway?`,
+        confirmLabel: 'Approve',
+      }))
+    )
+      return false
+    await approveReviewFolder(folder.id)
+    return true
+  } catch (e) {
+    log.error('Approve review folder failed', e)
+    toast.error('Could not approve the folder.')
+    return false
+  }
+}
+
+export async function discardFolder(folder: Folder): Promise<void> {
+  const ok = await showConfirmDialog({
+    title: 'Discard this review folder?',
+    message: 'Its notes move to Trash.',
+    confirmLabel: 'Discard',
+    danger: true,
+  })
+  if (!ok) return
+  try {
+    await discardReviewFolder(folder.id)
+  } catch (e) {
+    log.error('Discard review folder failed', e)
+    toast.error('Could not discard the folder.')
+  }
+}
+
+export function ReviewNotes({ folder }: { folder: Folder }) {
+  const { notes: live } = useNotesContext()
+  useAgentRuns() // re-render when the run finishes so Approve enables
+  const [staged, setStaged] = useState<Note[]>([])
+  const [open, setOpen] = useState<Note | null>(null)
+
+  const load = useCallback(async () => {
+    try {
+      setStaged(await listStagedNotes(folder.id))
+    } catch (e) {
+      log.error('Load staged notes failed', e)
+    }
+  }, [folder.id])
+
+  useEffect(() => {
+    void load()
+    const onChange = (p?: { folderId?: string }) => {
+      if (!p || p.folderId === folder.id) void load()
+    }
+    eventBus.on('review:changed', onChange)
+    return () => eventBus.off('review:changed', onChange)
+  }, [folder.id, load])
+
+  const active = isRunActive(folder.agentRunId)
+
+  const discardNote = async (note: Note) => {
+    const links = notesLinkingTo(note.title, note.vaultId ?? DEFAULT_VAULT_ID, staged, note.id).length
+    if (
+      links > 0 &&
+      !(await showConfirmDialog({
+        title: 'Discard this note?',
+        message: `${links} notes in this review link here. Discard anyway?`,
+        confirmLabel: 'Discard',
+        danger: true,
+      }))
+    )
+      return
+    try {
+      await discardStagedNote(note.id, folder.id)
+      setOpen(null)
+    } catch (e) {
+      log.error('Discard staged note failed', e)
+      toast.error('Could not discard the note.')
+    }
+  }
+
+  return (
+    <div className={styles.list}>
+      <div className={styles.bar}>
+        <button
+          type="button"
+          className={styles.approve}
+          disabled={active}
+          title={active ? APPROVE_WAIT : undefined}
+          onClick={() => void approveFolder(folder, live)}
+        >
+          Approve folder
+        </button>
+      </div>
+      {staged.length === 0 && <div className={styles.empty}>No notes yet.</div>}
+      {staged.map((n) => (
+        <button key={n.id} type="button" className={styles.row} onClick={() => setOpen(n)} title={n.title || 'Untitled'}>
+          <FileText size={16} aria-hidden />
+          <span className={styles.name}>{n.title || 'Untitled'}</span>
+        </button>
+      ))}
+      {open && (
+        <NoteModal
+          note={open}
+          isOpen
+          onClose={() => setOpen(null)}
+          reviewActions={{
+            onDiscard: () => void discardNote(open),
+            onApproveFolder: () => void approveFolder(folder, live),
+            approveDisabledReason: active ? APPROVE_WAIT : undefined,
+          }}
+        />
+      )}
+    </div>
+  )
+}

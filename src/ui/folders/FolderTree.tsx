@@ -33,11 +33,15 @@ import { noteMenuItems } from '../noteMenuItems'
 import { DEFAULT_VAULT_ID, type Folder, type Note } from '../../types'
 import { CANVAS_NOTE_KIND } from '../../plugins/canvas'
 import { EMPTY_CANVAS_CONTENT } from '../../plugins/canvas/canvasNote'
-import { Folder as FolderIcon, FolderOpen, FileText, ChevronRight, Plus } from 'lucide-react'
+import { Folder as FolderIcon, FolderClock, FolderOpen, FileText, ChevronRight, Plus } from 'lucide-react'
 import { hitTestDrop, getTabDrag, setTabDrag, type TabDropTarget } from '../../views/notes/working/tabDrag'
 import { openNoteInWorking, openNoteInWorkingAt, splitWorkingBeside } from '../../views/notes/working/useWorkingLayout'
 import { useLinkRename } from '../../hooks/useLinkRename'
 import { addWorkspaceNote, listNoteWorkspaceIds } from '../../core/workspaces'
+import { isReviewFolder, reviewDaysLeft } from '../../core/agentRuns'
+import { isRunActive } from '../../core/ai/agent/runManager'
+import { useAgentRuns } from '../../hooks/useAgentRuns'
+import { ReviewNotes, approveFolder, discardFolder, APPROVE_WAIT } from '../agents/ReviewNotes'
 import styles from './FolderTree.module.css'
 
 interface DragState {
@@ -134,6 +138,7 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
   const { folders: allFolders } = useFolders()
   const expanded = useFolderExpansion()
   const revealId = usePendingReveal()
+  useAgentRuns() // review-folder Approve enables when its run ends
   const [flashId, setFlashId] = useState<string | null>(null)
 
   // Consume a reveal: open every ancestor folder, then flash + scroll to the row.
@@ -405,7 +410,7 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
 
   const performDrop = useCallback(
     async (state: DragState) => {
-      if (state.over === null) return
+      if (state.over === null || state.over === 'blocked') return
       const targetFolder = state.over === 'root' ? null : state.over
       try {
         if (state.kind === 'note') {
@@ -445,7 +450,55 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
       <span className={styles.name}>{label}</span>
     )
 
-  const renderFolder = (node: FolderNode, depth: number) => {
+  const renderReviewFolder = (node: FolderNode, depth: number) => {
+    const isOpen = expanded.has(node.id)
+    const left = reviewDaysLeft(node.reviewExpiresAt ?? 0, Date.now())
+    const items: MenuItem[] = [
+      {
+        label: 'Approve folder',
+        disabled: isRunActive(node.agentRunId),
+        title: isRunActive(node.agentRunId) ? APPROVE_WAIT : undefined,
+        onClick: () => void approveFolder(node, notes),
+      },
+      { label: 'Discard folder', danger: true, separator: true, onClick: () => void discardFolder(node) },
+    ]
+    return (
+      // "blocked": nothing can be dropped into a review folder.
+      <div key={node.id} data-folder-drop="blocked" className={styles.folderBlock}>
+        <div
+          data-anchor="folder"
+          data-anchor-key={node.id}
+          className={`${styles.row} ${styles.folderRow}`}
+          style={{ paddingLeft: 8 + depth * INDENT }}
+          onClick={() => toggleFolderExpanded(node.id)}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            setMenu({ x: e.clientX, y: e.clientY, items })
+          }}
+          title={node.name}
+        >
+          <span className={`${styles.chevron} ${isOpen ? styles.chevronOpen : ''}`} aria-hidden>
+            <ChevronRight size={14} strokeWidth={2.5} />
+          </span>
+          <span className={styles.icon} aria-hidden>
+            <FolderClock size={16} />
+          </span>
+          <span className={styles.name}>{node.name}</span>
+          <span className={`${styles.reviewAge} ${left <= 3 ? styles.reviewAgeSoon : ''}`}>
+            · {left} {left === 1 ? 'day' : 'days'} left
+          </span>
+        </div>
+        {isOpen && (
+          <div className={styles.children} style={{ '--guide-x': `${8 + depth * INDENT + 6}px` } as React.CSSProperties}>
+            <ReviewNotes folder={node} />
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const renderFolder = (node: FolderNode, depth: number): React.ReactNode => {
+    if (isReviewFolder(node)) return renderReviewFolder(node, depth)
     const isOpen = expanded.has(node.id)
     const childNotes = notesByFolder.get(node.id) ?? []
     return (
