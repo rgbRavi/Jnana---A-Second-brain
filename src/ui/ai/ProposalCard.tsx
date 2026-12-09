@@ -17,12 +17,15 @@ export function ProposalCard({
   skipped,
   onApply,
   onSkip,
+  onOpen,
 }: {
   action: ProposedAction
   applied: boolean
   skipped: boolean
   onApply: () => void
   onSkip: () => void
+  /** Shown once a created note exists: open it on the Desk. */
+  onOpen?: () => void
 }) {
   const done = applied || skipped
   return (
@@ -41,9 +44,19 @@ export function ProposalCard({
       <span aria-hidden>{KIND_ICON[action.kind]}</span>
       <span style={{ flex: 1, minWidth: 0, fontSize: '0.82rem', color: 'var(--text-1)' }}>{action.summary}</span>
       {done ? (
-        <span style={{ fontSize: '0.74rem', color: applied ? 'var(--accent)' : 'var(--text-3)' }}>
-          {applied ? '✓ Applied' : 'Skipped'}
-        </span>
+        <>
+          <span style={{ fontSize: '0.74rem', color: applied ? 'var(--accent)' : 'var(--text-3)' }}>
+            {applied ? '✓ Applied' : 'Skipped'}
+          </span>
+          {applied && onOpen && (
+            <button
+              onClick={onOpen}
+              style={{ background: 'transparent', color: 'var(--text-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: '0.25rem 0.6rem', fontSize: '0.76rem', cursor: 'pointer' }}
+            >
+              Open note
+            </button>
+          )}
+        </>
       ) : (
         <>
           <button

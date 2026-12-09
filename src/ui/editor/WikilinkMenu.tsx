@@ -2,9 +2,11 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Link2, Plus } from 'lucide-react'
+import { Hash, Link2, Pilcrow, Plus } from 'lucide-react'
 import { createPortal } from 'react-dom'
-import { normalizeTitle, type TitledNote } from '../../core/markdown/wikilinks'
+import { normalizeTitle } from '../../core/markdown/wikilinks'
+import { listBlocks, listHeadings } from '../../core/markdown/noteSlices'
+import type { Note } from '../../types'
 import styles from './SlashMenu.module.css'
 
 /** A row in the `[[` autocomplete: an existing note, or a "create" affordance
@@ -12,13 +14,32 @@ import styles from './SlashMenu.module.css'
 export type WikilinkItem =
   | { kind: 'note'; id: string; title: string }
   | { kind: 'create'; title: string }
+  | { kind: 'heading'; title: string; heading: string }
+  | { kind: 'block'; title: string; noteId: string; id?: string; preview: string; from: number; to: number }
 
 /**
  * Build the picker rows for a query: title-matching notes (prefix matches
  * first, then alphabetical, capped), followed by a "Create" row when the query
  * is non-empty and doesn't already name an existing note.
  */
-export function buildWikilinkItems(query: string, notes: TitledNote[]): WikilinkItem[] {
+export function buildWikilinkItems(query: string, notes: Pick<Note, 'id' | 'title' | 'content'>[]): WikilinkItem[] {
+  const hash = query.indexOf('#')
+  if (hash >= 0) {
+    // `Note#` → that note's headings; `Note#^` → its blocks.
+    const part = query.slice(hash + 1)
+    const target = notes.find((n) => normalizeTitle(n.title) === normalizeTitle(query.slice(0, hash)))
+    if (!target) return []
+    if (part.startsWith('^')) {
+      const f = part.slice(1).trim().toLowerCase()
+      return listBlocks(target.content)
+        .filter((b) => b.preview.toLowerCase().includes(f) || (b.id ?? '').toLowerCase().includes(f))
+        .map((b) => ({ kind: 'block', title: target.title, noteId: target.id, ...b }))
+    }
+    const h = normalizeTitle(part)
+    return listHeadings(target.content)
+      .filter((x) => normalizeTitle(x.text).includes(h))
+      .map((x) => ({ kind: 'heading', title: target.title, heading: x.text }))
+  }
   const q = normalizeTitle(query)
   const matches = (q ? notes.filter((n) => normalizeTitle(n.title).includes(q)) : notes).slice()
   matches.sort((a, b) => {
@@ -84,7 +105,7 @@ export function WikilinkMenu({ items, activeIndex, coords, onPick, onHover, onCl
     <div ref={ref} className={styles.menu} style={{ left: pos.left, top: pos.top }} role="listbox">
       {items.map((item, i) => (
         <button
-          key={item.kind === 'note' ? item.id : '__create__'}
+          key={item.kind === 'note' ? item.id : item.kind === 'heading' ? `h:${item.heading}:${i}` : item.kind === 'block' ? `b:${item.from}:${i}` : '__create__'}
           type="button"
           role="option"
           aria-selected={i === activeIndex}
@@ -93,9 +114,9 @@ export function WikilinkMenu({ items, activeIndex, coords, onPick, onHover, onCl
           onPointerDown={(e) => { e.preventDefault(); onPick(item) }}
           onMouseEnter={() => onHover(i)}
         >
-          <span className={styles.icon} aria-hidden="true">{item.kind === 'note' ? <Link2 size={15} /> : <Plus size={15} />}</span>
+          <span className={styles.icon} aria-hidden="true">{item.kind === 'note' ? <Link2 size={15} /> : item.kind === 'heading' ? <Hash size={15} /> : item.kind === 'block' ? <Pilcrow size={15} /> : <Plus size={15} />}</span>
           <span className={styles.label}>
-            {item.kind === 'note' ? (item.title || 'Untitled') : <>Create “{item.title}”</>}
+            {item.kind === 'note' ? (item.title || 'Untitled') : item.kind === 'heading' ? item.heading : item.kind === 'block' ? item.preview : <>Create “{item.title}”</>}
           </span>
         </button>
       ))}

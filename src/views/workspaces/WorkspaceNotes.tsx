@@ -1,25 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { Pencil, Plus } from 'lucide-react'
 import { useNotesContext } from '../../context/NotesContext'
 import type { Note } from '../../types'
 import { NoteItem } from '../../ui/editor/NoteItem'
 import { NoteModal } from '../../ui/NoteModal'
 import { eventBus } from '../../lib/eventBus'
+import { scopedLog } from '../../lib/logger'
+
+const wsLog = scopedLog('workspaces')
+import { toast } from '../../lib/toast'
 import { getAllLinks } from '../../core/notes'
 import { isAutoTag } from '../../core/tags'
 import { useViewState } from '../../hooks/useViewState'
 import { useFavourites } from '../../hooks/useFavourites'
 import { useWorkspaceNotes } from '../../hooks/useWorkspaceNotes'
-import { useCollections } from '../../hooks/useCollections'
 import { useNotesViewPrefs } from '../notes/useNotesViewPrefs'
 import { applyFilters, sortNotes, buildLinkCounts } from '../notes/filterNotes'
 import { NotesToolbar } from '../notes/NotesToolbar'
 import { NotesFilterBar } from '../notes/NotesFilterBar'
 import { AddNotesPicker } from './AddNotesPicker'
-import { CollectionsBar } from './CollectionsBar'
+import { WorkspaceTagChips } from './WorkspaceTagChips'
 
 import NoteStyles from '../notes/Notes.module.css'
 
@@ -34,13 +37,12 @@ interface Props {
 
 export function WorkspaceNotes({ workspaceId, onNewNote }: Props) {
   const { update, updateTags } = useNotesContext()
-  const { notes, pinnedIds, removeNote, togglePin } = useWorkspaceNotes(workspaceId)
-  const collectionsApi = useCollections(workspaceId)
+  const { notes, loading, pinnedIds, removeNote, togglePin } = useWorkspaceNotes(workspaceId)
 
   const prefs = useNotesViewPrefs(PREFS_KEY)
   const [search, setSearch] = useViewState('workspace.search', '')
+  const [activeTag, setActiveTag] = useViewState<string | null>('workspace.tag:' + workspaceId, null)
   const [filtersOpen, setFiltersOpen] = useViewState('workspace.filtersOpen', false)
-  const [collectionId, setCollectionId] = useViewState<string | null>('workspace.collection', null)
   const [expandedNoteId, setExpandedNoteId] = useState<string | null>(null)
   const [picking, setPicking] = useState(false)
   const expandedNote = notes.find((n) => n.id === expandedNoteId)
@@ -54,7 +56,7 @@ export function WorkspaceNotes({ workspaceId, onNewNote }: Props) {
     const refresh = () =>
       fetchFavourites()
         .then((ids) => { if (active) setFavSet(new Set(ids)) })
-        .catch(() => {})
+        .catch((err) => wsLog.warn('favourites load failed', err))
     refresh()
     eventBus.on('note:saved', refresh)
     return () => {
@@ -69,7 +71,7 @@ export function WorkspaceNotes({ workspaceId, onNewNote }: Props) {
     const refresh = () =>
       getAllLinks()
         .then((edges) => { if (active) setLinkCounts(buildLinkCounts(edges)) })
-        .catch(() => {})
+        .catch((err) => wsLog.warn('link counts load failed', err))
     refresh()
     eventBus.on('link:created', refresh)
     eventBus.on('link:removed', refresh)
@@ -82,17 +84,22 @@ export function WorkspaceNotes({ workspaceId, onNewNote }: Props) {
     }
   }, [])
 
+  const favSetRef = useRef(favSet)
+  favSetRef.current = favSet
   const toggleFavourite = useCallback(
-    (id: string) => {
+    async (id: string) => {
+      const has = favSetRef.current.has(id)
+      try {
+        if (has) await removeFromFavourites(id)
+        else await addToFavourites(id)
+      } catch (err) {
+        toast.error('Could not update favourite: ' + String(err))
+        return
+      }
       setFavSet((prev) => {
         const next = new Set(prev)
-        if (next.has(id)) {
-          next.delete(id)
-          removeFromFavourites(id).catch(() => {})
-        } else {
-          next.add(id)
-          addToFavourites(id).catch(() => {})
-        }
+        if (has) next.delete(id)
+        else next.add(id)
         return next
       })
     },
@@ -117,19 +124,13 @@ export function WorkspaceNotes({ workspaceId, onNewNote }: Props) {
     })
   }, [notes])
 
-  // Narrow to the selected collection (if any) before the regular filters apply.
-  const collMembers = collectionId ? collectionsApi.members.get(collectionId) ?? null : null
-  const scopedNotes = useMemo(
-    () => (collMembers ? notes.filter((n) => collMembers.has(n.id)) : notes),
-    [notes, collMembers],
-  )
-
   const visible = useMemo(() => {
     // Pinned notes float to the top, then the chosen sort applies within each group.
-    const filtered = applyFilters(scopedNotes, prefs.filters, search, favSet, linkCounts)
+    const tagged = activeTag ? notes.filter((n) => n.tags.includes(activeTag)) : notes
+    const filtered = applyFilters(tagged, prefs.filters, search, favSet, linkCounts)
     const sorted = sortNotes(filtered, prefs.sortBy, prefs.sortOrder, linkCounts)
     return [...sorted].sort((a, b) => Number(pinnedIds.has(b.id)) - Number(pinnedIds.has(a.id)))
-  }, [scopedNotes, prefs.filters, prefs.sortBy, prefs.sortOrder, search, favSet, linkCounts, pinnedIds])
+  }, [notes, activeTag, prefs.filters, prefs.sortBy, prefs.sortOrder, search, favSet, linkCounts, pinnedIds])
 
   const existingIds = useMemo(() => new Set(notes.map((n) => n.id)), [notes])
 
@@ -149,9 +150,8 @@ export function WorkspaceNotes({ workspaceId, onNewNote }: Props) {
           </button>
         }
       />
+      <WorkspaceTagChips key={workspaceId} notes={notes} loading={loading} active={activeTag} onSelect={setActiveTag} />
       {filtersOpen && <NotesFilterBar allTags={allTags} prefsKey={PREFS_KEY} />}
-
-      <CollectionsBar api={collectionsApi} notes={notes} activeId={collectionId} onSelect={setCollectionId} />
 
       <div className={NoteStyles.notesScroll}>
         {notes.length === 0 && (
@@ -159,21 +159,16 @@ export function WorkspaceNotes({ workspaceId, onNewNote }: Props) {
             No notes here yet — create one or add existing notes to this workspace.
           </p>
         )}
-        {notes.length > 0 && scopedNotes.length === 0 && (
-          <p className={NoteStyles.noteEmpty}>
-            This collection is empty — use “Manage notes” to add some.
-          </p>
-        )}
-        {scopedNotes.length > 0 && visible.length === 0 && (
+        {notes.length > 0 && visible.length === 0 && (
           <p className={NoteStyles.noteEmpty}>No notes match your filters.</p>
         )}
 
         {/* The empty states above already say there's nothing — don't add "0 notes". */}
         {visible.length > 0 && (
           <p className={NoteStyles.listCount}>
-            {visible.length === scopedNotes.length
-              ? `${scopedNotes.length} note${scopedNotes.length === 1 ? '' : 's'}`
-              : `${visible.length} of ${scopedNotes.length} notes`}
+            {visible.length === notes.length
+              ? `${notes.length} note${notes.length === 1 ? '' : 's'}`
+              : `${visible.length} of ${notes.length} notes`}
           </p>
         )}
         <div className={`${NoteStyles.list} ${NoteStyles[prefs.displayMode]}`}>

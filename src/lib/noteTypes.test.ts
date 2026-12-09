@@ -9,6 +9,7 @@ import {
   getNoteTypeById,
   listNoteTypes,
   noteSearchText,
+  noteDisplayTitle,
   type NoteTypeDefinition,
 } from './noteTypes'
 import type { Note } from '../types'
@@ -60,4 +61,21 @@ describe('noteTypes registry', () => {
     unregisterNoteType('test-type')
     expect(getNoteTypeById('test-type')).toBeUndefined()
   })
+})
+
+describe('noteDisplayTitle', () => {
+  const n = (title: string, content: string, kind?: string) => ({ title, content, kind }) as Pick<Note, 'title' | 'content' | 'kind'>
+  it('prefers the title', () => expect(noteDisplayTitle(n(' Plan ', 'body'))).toBe('Plan'))
+  it('falls back to the first worded line, markdown stripped', () =>
+    expect(noteDisplayTitle(n('', '```table\n,,,\n```\n\n## **Lecture** about [[Cells|cells]]'))).toBe('Lecture about Cells'))
+  it('truncates long lines', () => expect(noteDisplayTitle(n('', 'a'.repeat(100)), 10)).toBe('aaaaaaaaa…'))
+  it('never shows raw JSON of an unloaded typed note', () =>
+    expect(noteDisplayTitle(n('', '{"points":[[1,2]]}', 'missing-plugin'))).toBe('Untitled'))
+  it('treats the stored default title "Untitled" as no title', () =>
+    expect(noteDisplayTitle(n('Untitled', 'Master, you have been investing'))).toBe('Master, you have been investing'))
+  it('strips colour/highlight tokens', () =>
+    expect(noteDisplayTitle(n('', '[h:orange]Key[/h] and [c:red]idea[/c]'))).toBe('Key and idea'))
+  it('strips alignment markers', () =>
+    expect(noteDisplayTitle(n('', '## [align:center]Centred title'))).toBe('Centred title'))
+  it('is Untitled when nothing has words', () => expect(noteDisplayTitle(n('', '---\n'))).toBe('Untitled'))
 })

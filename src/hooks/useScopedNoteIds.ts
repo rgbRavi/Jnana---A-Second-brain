@@ -3,30 +3,37 @@
 
 import { useEffect, useState } from 'react'
 import { eventBus } from '../lib/eventBus'
+import { scopedLog } from '../lib/logger'
 import { listWorkspaceNotes } from '../core/workspaces'
-import { useAiScope, type AiScope } from './useAiScope'
+import { useWorkspaceScope } from './useWorkspaceScope'
+
+const wlog = scopedLog('workspaces')
+const NONE: ReadonlySet<string> = new Set()
 
 /**
- * Resolves the current AI/search scope to a concrete note-id set: `null` when
- * scoped to the whole vault (or a workspace with no chosen id), otherwise the
- * chosen workspace's membership. Refreshes on membership / deletion changes.
+ * Resolves the app-wide workspace scope to a concrete note-id set. `noteIds` is
+ * `null` ONLY when unscoped (All notes); while a scope's membership is still
+ * loading it is an empty set with `loading: true`, so views never flash every
+ * note. A load failure fails closed (empty set). Refreshes on membership /
+ * deletion changes.
  */
-export function useScopedNoteIds(): { scope: AiScope; noteIds: Set<string> | null } {
-  const scope = useAiScope()
-  const [noteIds, setNoteIds] = useState<Set<string> | null>(null)
-
-  const wsId = scope.mode === 'workspace' ? scope.workspaceId : null
+export function useScopedNoteIds(): { workspaceId: string | null; noteIds: Set<string> | null; loading: boolean } {
+  const workspaceId = useWorkspaceScope()
+  const [loaded, setLoaded] = useState<{ id: string; ids: Set<string> } | null>(null)
 
   useEffect(() => {
-    if (!wsId) {
-      setNoteIds(null)
-      return
-    }
+    if (!workspaceId) { setLoaded(null); return }
     let active = true
-    const load = () =>
-      listWorkspaceNotes(wsId)
-        .then((rows) => { if (active) setNoteIds(new Set(rows.map((r) => r.noteId))) })
-        .catch(() => { if (active) setNoteIds(new Set()) })
+    let seq = 0 // only the latest request may apply
+    const load = () => {
+      const mine = ++seq
+      return listWorkspaceNotes(workspaceId)
+        .then((rows) => { if (active && mine === seq) setLoaded({ id: workspaceId, ids: new Set(rows.map((r) => r.noteId)) }) })
+        .catch((error) => {
+          wlog.warn('workspace membership load failed', error)
+          if (active && mine === seq) setLoaded({ id: workspaceId, ids: new Set() })
+        })
+    }
     load()
     eventBus.on('workspace:changed', load)
     eventBus.on('note:deleted', load)
@@ -35,7 +42,9 @@ export function useScopedNoteIds(): { scope: AiScope; noteIds: Set<string> | nul
       eventBus.off('workspace:changed', load)
       eventBus.off('note:deleted', load)
     }
-  }, [wsId])
+  }, [workspaceId])
 
-  return { scope, noteIds: wsId ? noteIds : null }
+  if (!workspaceId) return { workspaceId, noteIds: null, loading: false }
+  const ready = loaded?.id === workspaceId
+  return { workspaceId, noteIds: ready ? loaded.ids : (NONE as Set<string>), loading: !ready }
 }

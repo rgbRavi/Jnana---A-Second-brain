@@ -6,6 +6,8 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 import type { RecentMedia } from '../types'
 import type { NoteMedia } from './markdown/noteMedia'
 import { eventBus } from '../lib/eventBus'
+import { documentXmlToText } from './documentText'
+import { extensionOf } from './media/classify'
 
 /**
  * Copy a media file into the assets directory.
@@ -16,17 +18,29 @@ export async function importMedia(filePath: string, noteId: string): Promise<str
 }
 
 /**
- * Convert a document to PDF via LibreOffice/Pandoc, returning the path to the converted temp PDF.
+ * Convert a document to PDF via LibreOffice, returning the path to the converted temp PDF.
  */
 export async function convertToPdf(filePath: string): Promise<string> {
   return invoke<string>('convert_to_pdf', { filePath })
 }
 
 /**
- * Extract plain text from a document via Pandoc.
+ * Extract plain text from a document: DOCX and ODT natively, other formats via Pandoc.
  */
 export async function extractText(filePath: string): Promise<string> {
+  const ext = extensionOf(filePath)
+  if (ext === 'docx' || ext === 'odt') return documentXmlToText(await invoke<string>('read_document_xml', { filePath }))
+  if (ext === 'doc') throw new Error('Old .doc files can’t be read. Save it as .docx and try again.')
   return invoke<string>('extract_text', { filePath })
+}
+
+/**
+ * Plain text of a stored asset. PDFs go through pdf.js (Pandoc can't read PDF),
+ * loaded on demand so pdf.js stays out of this module's import graph.
+ */
+export async function assetText(filename: string): Promise<string> {
+  if (extensionOf(filename) === 'pdf') return (await import('./media/pdfText')).extractPdfText(filename)
+  return extractText(await getAssetPath(filename))
 }
 
 /**

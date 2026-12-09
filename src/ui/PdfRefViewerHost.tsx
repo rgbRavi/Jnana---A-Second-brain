@@ -3,7 +3,6 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { X } from 'lucide-react'
 import { eventBus } from '../lib/eventBus'
 import { PdfViewer } from './media/PdfViewer'
 import MdStyles from './editor/MarkdownLite.module.css'
@@ -35,22 +34,16 @@ export function PdfRefViewerHost() {
     return () => clearTimeout(t)
   }, [req])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setReq(null) }
-    if (req) document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [req])
-
   if (!req) return null
   return createPortal(
     <div className={MdStyles.fullscreenOverlay} onClick={() => setReq(null)}>
       <div className={MdStyles.fullscreenContent} onClick={(e) => e.stopPropagation()}>
-        <button className={MdStyles.fullscreenClose} onClick={() => setReq(null)} aria-label="Close"><X size={18} /></button>
         <PdfViewer
           filename={req.filename}
           noteId={req.noteId}
           onRegisterPageSetter={(fn) => { setPage.current = fn }}
           onRegisterReveal={(fn) => { reveal.current = fn }}
+          onClose={() => setReq(null)}
         />
       </div>
     </div>,

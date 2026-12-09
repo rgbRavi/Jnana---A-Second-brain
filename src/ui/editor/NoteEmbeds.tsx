@@ -24,11 +24,10 @@ import { createPortal } from 'react-dom'
 import { invoke } from '../../core/ipc'
 import type { Note } from '../../types'
 import { useInView } from '../../hooks/useInView'
-import { useNotesContext } from '../../context/NotesContext'
-import { useTranscription } from '../../context/TranscriptionContext'
 import { eventBus } from '../../lib/eventBus'
 import { getActiveVaultId } from '../../hooks/useVaults'
-import { resolveNoteByTitle } from '../../core/markdown/wikilinks'
+import { parseWikilink, resolveNoteByTitle } from '../../core/markdown/wikilinks'
+import { openNoteAt } from '../../lib/pendingNotePart'
 import { showConfirmDialog } from '../../lib/dialog'
 import { toast } from '../../lib/toast'
 import { saveCsvFile } from '../../core/saveCsv'
@@ -62,6 +61,7 @@ import { TableStickyScrollbar } from './TableStickyScrollbar'
 import { AsyncImage } from '../AsyncImage'
 import { AsyncVideo } from '../AsyncVideo'
 import { AsyncAudio } from '../AsyncAudio'
+import { TranscribeButton } from './TranscribeButton'
 import { AsyncYouTube } from '../AsyncYouTube'
 import { PdfViewer } from '../media/PdfViewer'
 import { PdfThumbnail } from '../media/PdfThumbnail'
@@ -126,11 +126,6 @@ export function AudioEmbed({
   preview?: boolean
 }) {
   const filename = url.replace('jnana-asset://', '')
-  const { notes } = useNotesContext()
-  const { jobs, transcribe } = useTranscription()
-  const busy = jobs.some((j) => j.filename === filename && j.status === 'running')
-  const title = notes.find((n) => n.id === noteId)?.title?.trim() || 'Untitled'
-
   return (
     <div
       className={MdStyles.noteAudioWrapper}
@@ -138,20 +133,9 @@ export function AudioEmbed({
       style={{ ...mediaLayoutStyle(layout), ...passthroughStyle(preview) }}
       onClick={(e) => e.stopPropagation()}
     >
-      <AsyncAudio filename={filename} className={MdStyles.noteAudio} controls preload="metadata" lazy={lazy} />
-      {noteId && (
-        <button
-          className={MdStyles.noteAudioTranscribe}
-          disabled={busy}
-          onClick={(e) => {
-            e.stopPropagation()
-            transcribe(noteId, title, filename)
-          }}
-          title="Transcribe this audio to text in the background"
-        >
-          {busy ? 'Transcribing…' : '📝 Transcribe'}
-        </button>
-      )}
+      <AsyncAudio filename={filename} lazy={lazy} timestampIndex={noteId ? audioIndex : undefined}>
+        {noteId && <TranscribeButton noteId={noteId} filename={filename} />}
+      </AsyncAudio>
     </div>
   )
 }
@@ -188,8 +172,7 @@ export function PdfEmbed({ url, noteId, lazy = true, layout, preview = false, pd
       {isFullscreen && createPortal(
         <div className={MdStyles.fullscreenOverlay} onClick={() => setIsFullscreen(false)}>
           <div className={MdStyles.fullscreenContent} onClick={(e) => e.stopPropagation()}>
-            <button className={MdStyles.fullscreenClose} onClick={() => setIsFullscreen(false)} aria-label="Close"><X size={18} /></button>
-            <PdfViewer filename={filename} noteId={noteId} pdfIndex={pdfIndex} onAppendRef={onAppendRef} />
+            <PdfViewer filename={filename} noteId={noteId} pdfIndex={pdfIndex} onAppendRef={onAppendRef} onClose={() => setIsFullscreen(false)} />
           </div>
         </div>,
         document.body
@@ -1090,9 +1073,12 @@ export function ImageEmbed({
   const [isFullscreen, setIsFullscreen] = useState(false)
   const handleClick = fullscreen ? (e: React.MouseEvent) => { e.stopPropagation(); setIsFullscreen(true) } : undefined
 
+  // A size the user set wins over the default height cap — otherwise a tall
+  // image stops widening at 400px tall while its frame keeps growing.
+  const imgClass = layout?.width ? `${MdStyles.noteImage} ${MdStyles.noteImageSized}` : MdStyles.noteImage
   const imgEl = url.startsWith('jnana-asset://')
-    ? <AsyncImage filename={url.replace('jnana-asset://', '')} alt={altText} className={MdStyles.noteImage} lazy={lazy} />
-    : <img src={url} alt={altText} className={MdStyles.noteImage} />
+    ? <AsyncImage filename={url.replace('jnana-asset://', '')} alt={altText} className={imgClass} lazy={lazy} />
+    : <img src={url} alt={altText} className={imgClass} />
 
   return (
     <>
@@ -1160,23 +1146,29 @@ export function CodeBlock({ code, lang }: { code: string; lang?: string }) {
  *  first) — false in contexts where navigating away doesn't make sense, e.g.
  *  an unsaved draft in NoteCreator. */
 export function WikilinkButton({ title, notes, allowNavigate, noteId }: { title: string; notes: Note[]; allowNavigate: boolean; noteId?: string }) {
+  // `title` is the raw inner of `[[…]]`: `Note#Heading|alias`. Empty target = this note.
+  const parsed = parseWikilink(title)
+  const host = notes.find((n) => n.id === noteId)
   // Resolve inside the linking note's vault (the active vault for a draft) —
   // links never cross vaults, matching the Rust `sync_links`.
-  const vaultId = notes.find((n) => n.id === noteId)?.vaultId ?? getActiveVaultId()
-  const foundNote = resolveNoteByTitle(title, notes, vaultId)
+  const vaultId = host?.vaultId ?? getActiveVaultId()
+  const foundNote = parsed.title ? resolveNoteByTitle(parsed.title, notes, vaultId) : host
+  const part = parsed.part
+  const heading = part && 'heading' in part ? part.heading : ''
+  const label = parsed.alias ?? [parsed.title, heading].filter(Boolean).join(' › ')
   const onClick = !allowNavigate
     ? undefined
     : foundNote
       ? async (e: ReactMouseEvent) => {
           e.stopPropagation()
           if (await showConfirmDialog({ title: 'Open linked note?', message: `Open “${foundNote.title}”?`, confirmLabel: 'Open note' })) {
-            eventBus.emit('note:navigate', foundNote)
+            openNoteAt(foundNote, part)
           }
         }
       : async (e: React.MouseEvent) => {
           // Missing target → offer to materialize the pseudo-note.
           e.stopPropagation()
-          const name = title.trim()
+          const name = parsed.title.trim()
           if (!name) return
           if (await showConfirmDialog({ title: 'Create note?', message: `“${name}” doesn’t exist yet. Create it?`, confirmLabel: 'Create note' })) {
             eventBus.emit('wikilink:create', { title: name })
@@ -1187,9 +1179,9 @@ export function WikilinkButton({ title, notes, allowNavigate, noteId }: { title:
       className={foundNote ? MdStyles.wikilinkBtn : MdStyles.wikilinkBtnMissing}
       onClick={onClick}
       style={foundNote && !allowNavigate ? { cursor: 'default' } : undefined}
-      title={foundNote ? foundNote.title : allowNavigate ? `Create note: ${title}` : `Note not found: ${title}`}
+      title={foundNote ? foundNote.title : allowNavigate ? `Create note: ${parsed.title}` : `Note not found: ${parsed.title}`}
     >
-      {title}
+      {label}
     </button>
   )
 }

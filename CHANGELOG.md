@@ -7,6 +7,11 @@ All notable changes to Jnana are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **Agent mode shows the model's reasoning.** With a thinking model (DeepSeek, OpenRouter reasoning
+  models, Ollama thinking models) each round's reasoning appears in the reply's Thinking block, as in chat.
+- **Better web reading and two new search providers.** Web pages are read with Readability and kept
+  as Markdown (headings, lists, code) instead of flat text; new web search providers Ollama (needs usage
+  credits or a plan) and Exa.
 - **Adaptive Rules — keep the AI on-instruction in long chats.** Author reusable **Rules** and tick
   which apply **per conversation** and **per project** (a project's rules are inherited by every chat
   under it); Jnana ships a few defaults. Your rules are re-injected near the newest message so the model
@@ -32,7 +37,7 @@ All notable changes to Jnana are documented here. The format is based on
     excluded from the prompt and filtered again after the model replies.
   - **Save a quiz as a note.** A finished quiz becomes a `kind='quiz'` note that rides folders,
     vaults, search, export and trash like any other, and can be retaken from edit mode. In read mode
-    (the note modal and the Working Notes reader) a **Practice retake** runs the quiz without
+    (the note modal and the Desk reader) a **Practice retake** runs the quiz without
     touching the saved answers.
   - Empty semantic index with a topic scope now offers **Index now** instead of silently reporting
     that there isn't enough material.
@@ -53,6 +58,29 @@ All notable changes to Jnana are documented here. The format is based on
   only the app's own WebView origins (deny others with `null`); media and pdf.js are unaffected.
 
 ### Fixed
+- **AI chat reads PDFs.** An attached PDF, or one inside an attached note, reaches the AI as text
+  (it used to fail asking for Pandoc, which can't read PDFs). With a vision model, the pages your
+  question needs go as images too, so figures and tables come through: pages you name ("page 4",
+  "Figure 3") first, then the best matches. Settings → How the AI answers → *PDF pages sent as
+  images* sets the cap (default 10, 0 for text only).
+- **Text from Word and ODT files needs no extra software.** `.docx` and `.odt` are read by Jnana itself
+  instead of Pandoc. Converting to PDF still needs LibreOffice, and the error now says so.
+- **Links that can't open say why.** A link to a bare address (`example.com`) opens, and so does one
+  whose address was typed as its text; one with no address at all shows a message. Turning a selected web address into a link uses it as the target.
+- **Pasting images.** Right-click → Paste inserts a copied image, Ctrl+V handles images on Linux, and
+  copying a JPG from the editor converts it to PNG first.
+- **New notes no longer link themselves.** "Untitled" is never a link target, so a new note doesn't pick
+  up links from `[[Untitled]]`, play the link animation, or ask to update links when you name it.
+- **The audio player matches Jnana.** Notes and canvases use a themed player (15-second skips, speed,
+  volume) that looks the same on every platform, instead of each system's built-in controls.
+  **Copy timestamp** copies a link to the current moment to paste into the note. Transcribe is now an
+  icon; until transcription is set up it is struck through and links to its setting.
+- **Audio shows up while editing a note.** The audio player crashed in the live editor on every
+  platform, so an attached file or recording looked like it hadn't been added.
+- **Video and audio play on Linux.** WebKitGTK can't play media from the app's own URL scheme, so on
+  Linux Jnana now serves it from a token-protected server that only this computer can reach.
+- **Pasted images, recordings and chat attachments save in installed builds.** The content policy
+  blocked Tauri's IPC channel, so uploads failed with "save_asset expects a raw byte body".
 - **Imported media lands at the cursor.** The composer toolbar / **+** menu inserted images and embeds
   at the *end* of the note (e.g. below a table); they now insert at the caret, matching the right-click
   import.
@@ -111,7 +139,7 @@ All notable changes to Jnana are documented here. The format is based on
   dropdown offers the curated palette **and a custom-colour picker**; the two tokens **nest** (a
   highlight inside a text colour, or vice-versa) and render as nested spans. Values are sanitised
   (palette name, `#hex`, or a bare CSS colour word only).
-- **"← Back" button in Working Notes.** Opening a note for editing from a workspace (or search/home)
+- **"← Back" button on the Desk.** Opening a note for editing from a workspace (or search/home)
   remembers the origin; a back button in the Notes header returns you there in one click instead of
   re-navigating manually.
 - **"Open workspaces" in the sidebar.** Visiting a workspace adds it to the sidebar's workspaces
@@ -163,7 +191,7 @@ Initial release. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for the full feature l
   backup/restore.
 - Real markdown rendering (`react-markdown` + `remark-gfm`) with app-specific embeds, plus a CodeMirror 6
   live editor with inline rendering, a formatting toolbar, slash commands, and `[[wikilink]]` autocomplete.
-- Working Notes desk with tabs, split panes, autosave, and layout restored on relaunch.
+- Desk with tabs, split panes, autosave, and layout restored on relaunch.
 - Interactive `[[wikilink]]` knowledge graph, including faded pseudo-nodes for unresolved links.
 - Workspaces (notes stay global; membership is many-to-many) with per-workspace dashboard, notes, graph,
   canvas, collections, and insights.

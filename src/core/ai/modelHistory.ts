@@ -43,3 +43,10 @@ export function rememberModel(kind: ModelKind, model: string): void {
   s[kind] = [m, ...(s[kind] ?? []).filter((x) => x !== m)].slice(0, MAX)
   write(s)
 }
+
+/** Drop a name from the suggestions (a typo, a model no longer used). */
+export function forgetModel(kind: ModelKind, model: string): void {
+  const s = read()
+  s[kind] = (s[kind] ?? []).filter((x) => x !== model)
+  write(s)
+}

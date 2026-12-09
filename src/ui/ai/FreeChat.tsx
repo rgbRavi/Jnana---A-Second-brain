@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { NavLink } from 'react-router-dom'
-import { Bot, ChevronLeft, Settings, ChevronRight, ChevronDown, FileSearch, GraduationCap, MoreHorizontal, RotateCcw } from 'lucide-react'
+import { ArrowDown, Bot, ChevronLeft, Settings, ChevronRight, ChevronDown, FileSearch, GraduationCap, MoreHorizontal, RotateCcw } from 'lucide-react'
 import type { AiConfig, AiRule, Note, ProjectKnowledge, StoredConversation } from '../../types'
 import { DEFAULT_VAULT_ID } from '../../types'
 import {
@@ -32,6 +32,7 @@ import {
 import {
   agentAfterWebMode,
   compactWebStep,
+  webContextSteps,
   earlierPagesList,
   effectiveWebMode,
   isToolUnsupportedError,
@@ -43,6 +44,11 @@ import {
   showVersion,
   splitThinkTags,
   threadScrollKey,
+  isNearBottom,
+  APP_AWARENESS_SYSTEM,
+  attachedNotesBlock,
+  settleAgentOffer,
+  stripAgentOffer,
   toChatHistory,
   TOOLS_UNSUPPORTED_NOTICE,
   versionsToKeep,
@@ -76,13 +82,12 @@ import {
 } from '../../core/ai/focusedScope'
 import { getConversation, renameConversation, deleteConversation, saveConversation } from '../../core/chat'
 import { buildPresetSystem, buildProjectGrounding, listProjectKnowledge } from '../../core/aiWorkspace'
-import { listRules, listProjectRules, resolveEffectiveRules, buildRulesSystem } from '../../core/aiRules'
+import { buildStandingBlock } from '../../core/aiRules'
 import { describeAiLayers } from '../../core/ai/aiLayers'
 import { goToAiMode } from '../../hooks/aiNav'
-import { estimateTokens } from '../../core/ai/ruleEngine'
-import { selectRulesForSend } from '../../core/ai/ruleSelect'
+import { estimateTokens, refreshState, type InjectionMark } from '../../core/ai/ruleEngine'
 import { decideRefresh } from '../../core/ai/ruleDecide'
-import { recordRuleEvent } from '../../core/ai/ruleMetrics'
+import { recordRuleEvent, type RefreshTrigger } from '../../core/ai/ruleMetrics'
 import { getAdvancedAiSettings } from '../../hooks/useAdvancedAiSettings'
 import { useQuizSettings } from '../../hooks/useQuizSettings'
 import { useViewState, getViewState, setViewState } from '../../hooks/useViewState'
@@ -111,6 +116,7 @@ import { FOCUSED_PANEL_ID } from './FocusedMenu'
 import { toast } from '../../lib/toast'
 import { log } from '../../lib/logger'
 import { eventBus } from '../../lib/eventBus'
+import { setNoteMode } from '../../views/notes/working/noteModes'
 import { ChatComposer, ImageThumb } from './ChatComposer'
 import { switchPreset } from './switchPreset'
 import { activePreset } from '../../core/ai/presets'
@@ -144,7 +150,7 @@ const toAskHistory = (msgs: FreeMessage[]): AskTurn[] => {
  *  Assistant text never auto-loads embeds: injected page text could plant one to exfiltrate. */
 const shownText = (m: FreeMessage) => {
   // A model that puts its reasoning inline (`<think>…</think>`) shows it in the Thinking block instead.
-  const answer = splitThinkTags(m.content).answer
+  const answer = stripAgentOffer(splitThinkTags(m.content).answer, !!m.pending)
   return neutralizeEmbeds(m.pending ? stripCitationBlock(answer) : answer)
 }
 /** All of a reply's reasoning: the streamed field plus any inline `<think>` block. */
@@ -225,8 +231,8 @@ export function FreeChat({
   const [styleId, setStyleId] = useViewState('ai.free.styleId', '')
   const [skillIds, setSkillIds] = useViewState<string[]>('ai.free.skillIds', [])
 
-  // Adaptive Rules — session-scoped selection, round-tripped through the conversation.
-  const [ruleIds, setRuleIds] = useViewState<string[]>('ai.free.ruleIds', [])
+  // Legacy Rules ticks — no UI or send use any more; kept only so stored conversations round-trip through the conversation.
+  const [, setRuleIds] = useViewState<string[]>('ai.free.ruleIds', [])
   // Per-conversation system prompt, edited under Capabilities → Conversation instructions.
   const [convPrompt, setConvPrompt] = useViewState<string>('ai.free.systemPrompt', '')
   // Everything note-facing here (attach picker, grounding, agent, re-index) is
@@ -280,20 +286,7 @@ export function FreeChat({
   // Breadcrumb state
   const [, setForceOpenProject] = useViewState('ai.projects.openId', '')
 
-  // "What the AI sees": the instruction layers behind the next send. Rule names need the
-  // vault's rule list + the project's rules; reloaded whenever the panel opens so edits
-  // made elsewhere show up. Preview only — the send path resolves rules itself.
-  const [ruleCatalog, setRuleCatalog] = useState<{ all: AiRule[]; project: string[] }>({ all: [], project: [] })
-  const loadRuleCatalog = useCallback(async () => {
-    try {
-      const all = await listRules(vaultId)
-      const project = projectId ? await listProjectRules(projectId) : []
-      setRuleCatalog({ all, project })
-    } catch (e) {
-      log.debug('Rule preview unavailable', e)
-    }
-  }, [vaultId, projectId])
-  useEffect(() => { void loadRuleCatalog() }, [loadRuleCatalog])
+  // "What the AI sees": the instruction layers behind the next send (preview only).
   const layerProject = projects.find((p) => p.id === projectId)
   const aiLayers = describeAiLayers({
     mode: focus.action ? 'focused' : agent ? 'agent' : 'chat',
@@ -301,7 +294,6 @@ export function FreeChat({
     conversationInstructions: convPrompt,
     projectName: layerProject?.name,
     projectHasInstructions: !!layerProject?.instructions?.trim(),
-    ruleNames: resolveEffectiveRules(ruleIds, ruleCatalog.project, ruleCatalog.all).map((r) => r.name),
     skillNames: skillPresets.filter((s) => skillIds.includes(s.id)).map((s) => s.name),
     styleName: stylePresets.find((s) => s.id === styleId)?.name,
   })
@@ -311,7 +303,23 @@ export function FreeChat({
   const [chatMenu, setChatMenu] = useState<{ x: number; y: number } | null>(null)
   const composerInputRef = useRef<HTMLTextAreaElement>(null)
 
-  const bottomRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  // Follow the reply only while the user is at the bottom: scrolling up to read
+  // unpins, scrolling back down (or a new message) pins again.
+  const pinnedRef = useRef(true)
+  // "Jump to end" shows once the user is more than a screen above the bottom.
+  const [farFromEnd, setFarFromEnd] = useState(false)
+  const trackScroll = (el: HTMLElement) => {
+    pinnedRef.current = isNearBottom(el)
+    setFarFromEnd(!isNearBottom(el, el.clientHeight))
+  }
+  const jumpToEnd = () => {
+    const el = scrollRef.current
+    if (!el) return
+    pinnedRef.current = true
+    const still = parseFloat(getComputedStyle(el).getPropertyValue('--motion-scale')) === 0
+    el.scrollTo({ top: el.scrollHeight, behavior: still ? 'auto' : 'smooth' })
+  }
   // Re-render when the user flips "Send images to this model" (caps reads the override).
   useSyncExternalStore(subscribeVisionOverrides, getVisionOverrides, getVisionOverrides)
   // …and when they flip "Reasoning model" (the name guess misses new models).
@@ -521,9 +529,19 @@ export function FreeChat({
 
   // Follow the thread's growth only — not edits inside a card (quiz answers).
   const scrollKey = threadScrollKey(messages)
+  const messageCount = messages.length
+  const lastCount = useRef(messageCount)
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: 'end' })
-  }, [scrollKey])
+    const el = scrollRef.current
+    if (!el) return
+    // A new message (a send, a chat switch) always shows the end; a growing reply
+    // only drags the view along when the user hasn't scrolled up.
+    if (messageCount !== lastCount.current) pinnedRef.current = true
+    lastCount.current = messageCount
+    if (pinnedRef.current) el.scrollTop = el.scrollHeight
+    // A reply growing below the view can put the end a screen away without a scroll event.
+    setFarFromEnd(!isNearBottom(el, el.clientHeight))
+  }, [scrollKey, messageCount])
 
   const handleAttach = async () => {
     try {
@@ -666,7 +684,10 @@ export function FreeChat({
     let userTurn: ChatTurn
     let warnings: string[] = []
     try {
-      const built = await buildUserTurn(text, atts, config.chatModel, notes)
+      const built = await buildUserTurn(text, atts, config.chatModel, notes, {
+        pdfPageCap: getAdvancedAiSettings().pdfPageImages,
+        earlier: baseMsgs.flatMap((m) => m.attachments ?? []),
+      })
       userTurn = built.turn
       warnings = built.warnings
     } catch (e) {
@@ -675,15 +696,11 @@ export function FreeChat({
       return
     }
 
-    // Adaptive Rules: resolve once per send (session ∪ project rules, deduped),
-    // filtered/selected per the Advanced settings. A rule-load failure must never
-    // break chat — it degrades to no rules, not an error. Hoisted above the
-    // agent/chat branch split (but after buildUserTurn's early-return) so both
-    // reuse the same selection + refresh decision instead of recomputing it
-    // twice, and a bad attachment/parse never burns an embedding/judge call or
-    // corrupts the drift anchor for a turn that was never sent.
+    // Instruction reminders: the engine re-sends the user's own instruction layers (system prompt,
+    // chat instructions, project instructions) near the tail on a cadence, so long chats don't
+    // forget them. Resolved once per send, shared by the agent and chat branches. An engine
+    // failure must never block a send — it degrades to "no reminder".
     const cfg = getAdvancedAiSettings()
-    const sessionRuleIds = getViewState<string[]>('ai.free.ruleIds') ?? []
     // The user's own system prompt (chat/global + this conversation's) — Agent/Hybrid and plain chat only.
     const userSystem = composeUserSystemPrompt({
       chat: config.chatSystemPrompt,
@@ -692,28 +709,34 @@ export function FreeChat({
     })
     const activeProjectId = getViewState<string>('ai.free.projectId') || ''
     const query = text
-    let effectiveRules: AiRule[] = []
-    try {
-      const allRules = await listRules(vaultId)
-      const projRuleIds = activeProjectId ? await listProjectRules(activeProjectId) : []
-      effectiveRules = await selectRulesForSend(resolveEffectiveRules(sessionRuleIds, projRuleIds, allRules), cfg, query, config)
-    } catch {
-      effectiveRules = []
-    }
-    const rulesBlock = buildRulesSystem(effectiveRules)
+    const projectInstructions = agent ? '' : (projects.find((p) => p.id === activeProjectId)?.instructions ?? '')
+    const rulesBlock = buildStandingBlock({ userSystem, projectInstructions })
+    const effectiveRules: AiRule[] = rulesBlock
+      ? [{ id: 'standing', vaultId, name: 'Instructions', text: rulesBlock, critical: false, createdAt: 0 }]
+      : []
 
-    // Refresh decision (drift/violation are async; cheap strategies are instant).
-    // ponytail: lastInjectedTurn is always 0 (Phase-1/2) — every eligible turn is
-    // judged against everyNTurns from turn 0 for a steady cadence; true
-    // per-conversation last-injected tracking is a later refinement.
+    // Refresh decision (drift/violation are async; cheap strategies are instant). The turn/token
+    // counters restart from the last injection of THIS conversation (B1).
     const turnIndex = prior.filter((m) => m.role === 'user').length + 1
-    const approxTokens = estimateTokens(prior.map((m) => m.content).join('\n'))
+    const totalTokens = estimateTokens(prior.map((m) => m.content).join('\n'))
     const anchorText = getViewState<string>('ai.free.ruleAnchor') ?? ''
     const recentTurns = prior.slice(-4).map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
-    const { refresh: refreshFired, trigger } = rulesBlock
-      ? await decideRefresh({ turnIndex, approxTokens, lastInjectedTurn: 0 }, cfg, config, { latestUserText: query, anchorText, rules: effectiveRules, recentTurns })
-      : { refresh: false, trigger: 'none' as const }
-    if (refreshFired) setViewState('ai.free.ruleAnchor', query)
+    let refreshFired = false
+    let trigger: RefreshTrigger = 'none'
+    if (rulesBlock) {
+      try {
+        const mark = getViewState<InjectionMark | undefined>('ai.free.ruleInjected')
+        const decided = await decideRefresh(refreshState(mark, convId, turnIndex, totalTokens), cfg, config, { latestUserText: query, anchorText, rules: effectiveRules, recentTurns })
+        refreshFired = decided.refresh
+        trigger = decided.trigger
+      } catch (e) {
+        log.warn('Instruction reminder skipped', e)
+      }
+    }
+    if (refreshFired) {
+      setViewState('ai.free.ruleAnchor', query)
+      setViewState<InjectionMark | undefined>('ai.free.ruleInjected', { convId, turn: turnIndex, tokens: totalTokens })
+    }
 
     const controller = new AbortController()
     beginThread(
@@ -740,6 +763,8 @@ export function FreeChat({
     if (agent) {
       const hybrid = effectiveWeb === 'hybrid'
       const history: AgentMessage[] = prior.map((m) => ({ role: m.role, content: m.content }))
+      // Notes attached earlier in the chat, by id: "the note I sent you" shouldn't need a search.
+      const attached = attachedNotesBlock([...baseMsgs.flatMap((m) => m.attachments ?? []), ...atts], notes)
       const onStep = (s: AgentStep) =>
         patchThread(convId, (p) => {
           const next = p.slice()
@@ -748,18 +773,26 @@ export function FreeChat({
           if (last && last.role === 'assistant') next[next.length - 1] = { ...last, steps: [...(last.steps ?? []), compactWebStep(s)] }
           return next
         })
+      // A thinking model's reasoning, round by round, into the reply's Thinking block.
+      const onReasoning = (r: string) =>
+        patchThread(convId, (p) => {
+          const last = p[p.length - 1]
+          if (last?.role !== 'assistant') return p
+          return [...p.slice(0, -1), { ...last, reasoning: last.reasoning ? `${last.reasoning}\n\n${r}` : r }]
+        })
       try {
         if (hybrid) {
           // Hybrid: the agent decides when to search/read, within the web-tool budget.
           const prevSources = priorWebSources(baseMsgs)
           const state = createWebToolState(prevSources, nextPageNumber(baseMsgs), parseLinks(text))
-          const systemExtra = [WEB_AGENT_SYSTEM, earlierPagesList(prevSources), checked ? CITATION_INSTRUCTIONS : '']
+          const systemExtra = [WEB_AGENT_SYSTEM, earlierPagesList(prevSources), checked ? CITATION_INSTRUCTIONS : '', attached]
             .filter(Boolean)
             .join('\n\n')
           const result = await runAgent(config, userTurn.content, history, notes, {
             onStep,
+            onReasoning,
             signal: controller.signal,
-            rulesSystem: rulesBlock || undefined,
+            rulesSystem: refreshFired ? rulesBlock : undefined,
             leadingSystem: userSystem,
             extraTools: makeWebTools(state, budget),
             maxSteps: 20,
@@ -774,28 +807,33 @@ export function FreeChat({
         } else if (effectiveWeb === 'always') {
           // Agent + Always: read the web first, hand the pages to the agent as system context.
           const ctx = await gatherWeb(text, baseMsgs, config, controller.signal)
+          const webSteps = webContextSteps(ctx.pages, text)
+          webSteps.forEach(onStep)
           const { block, pages } = buildWebSystemBlock(ctx, budget)
           const cited = checked && !!block
-          const systemExtra = [block, cited ? CITATION_INSTRUCTIONS : ''].filter(Boolean).join('\n\n')
+          const systemExtra = [block, cited ? CITATION_INSTRUCTIONS : '', attached].filter(Boolean).join('\n\n')
           const result = await runAgent(config, userTurn.content, history, notes, {
             onStep,
+            onReasoning,
             signal: controller.signal,
-            rulesSystem: rulesBlock || undefined,
+            rulesSystem: refreshFired ? rulesBlock : undefined,
             leadingSystem: userSystem,
             systemExtra: systemExtra || undefined,
           })
           finishWeb({ pages, sources: ctx.sources, notice: ctx.notice }, cited, {
             content: result.answer,
-            steps: result.steps,
+            steps: [...webSteps, ...result.steps],
             proposals: markWebProposals(result.proposals, ctx.sources),
             pending: false,
           })
         } else {
           const result = await runAgent(config, userTurn.content, history, notes, {
             onStep,
+            onReasoning,
             signal: controller.signal,
-            rulesSystem: rulesBlock || undefined,
+            rulesSystem: refreshFired ? rulesBlock : undefined,
             leadingSystem: userSystem,
+            systemExtra: attached || undefined,
           })
           patchLastReply(convId, { content: result.answer, steps: result.steps, proposals: result.proposals, pending: false })
         }
@@ -855,8 +893,9 @@ export function FreeChat({
         'Reason thoroughly and methodically: break the problem into steps, weigh multiple angles, and give a comprehensive, well-structured answer.',
       )
     }
-    if (rulesBlock) systemParts.push(rulesBlock)
+    // Plain chat can't touch notes: say so, so a "save this as a note" gets pointed at Agent mode.
     const system: ChatTurn[] = [
+      { role: 'system', content: APP_AWARENESS_SYSTEM },
       ...(userSystem ? [{ role: 'system' as const, content: userSystem }] : []),
       ...(systemParts.length ? [{ role: 'system' as const, content: systemParts.join('\n\n') }] : []),
     ]
@@ -915,7 +954,7 @@ export function FreeChat({
     } finally {
       markThought()
       // Inline `<think>` reasoning moves out of the reply before citations are checked.
-      patchLast((m) => settleReasoning(thoughtMs !== undefined ? { ...m, thoughtMs } : m))
+      patchLast((m) => settleAgentOffer(settleReasoning(thoughtMs !== undefined ? { ...m, thoughtMs } : m), text))
       if (ctx && web) finishWeb({ pages: web.pages, sources: ctx.sources, notice: ctx.notice }, cited, { pending: false })
       else patchLastReply(convId, { pending: false })
       await finishThread(convId)
@@ -947,6 +986,7 @@ export function FreeChat({
       setMessages((prev) =>
         prev.map((m, i) => (i === msgIndex ? { ...m, appliedIds: [...(m.appliedIds ?? []), p.id] } : m)),
       )
+      persistNow() // or the chat reloads without the mark and offers Apply again
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
@@ -1004,13 +1044,27 @@ export function FreeChat({
         else await update(e.id as string, e.title, e.content, e.tags)
       }
       setMessages((prev) => prev.map((m, i) => (i === msgIndex ? { ...m, appliedIds: [...(m.appliedIds ?? []), ...pending.map((p) => p.id)] } : m)))
+      persistNow()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
   }
 
-  const skipProposal = (msgIndex: number, id: string) =>
+  /** A note the agent created, on the Desk in reading view. */
+  const openCreated = (title: string) => {
+    const note = noteByTitle(title)
+    if (!note) {
+      toast.error(`Couldn't find “${title}”. It may have been renamed or deleted.`)
+      return
+    }
+    setNoteMode(note.id, 'read')
+    eventBus.emit('note:navigate', note)
+  }
+
+  const skipProposal = (msgIndex: number, id: string) => {
     setMessages((prev) => prev.map((m, i) => (i === msgIndex ? { ...m, skippedIds: [...(m.skippedIds ?? []), id] } : m)))
+    persistNow()
+  }
 
   // ── Per-message actions ──
   const deleteMessage = (index: number) => {
@@ -1080,8 +1134,28 @@ export function FreeChat({
     setMessages((prev) => prev.map((m, j) => (j === index ? showVersion(m, target) : m)))
     persistNow()
   }
-  // Retry sits under the newest prompt only — older ones have later turns built on them.
+  // Retry re-runs the newest prompt only — older ones have later turns built on them.
+  // It sits under that prompt's reply, or under the prompt when it has none (a failed send).
   const lastUserIndex = messages.map((m) => m.role).lastIndexOf('user')
+  const retryButton = (userIndex: number) => (
+    <button
+      onClick={() => void retryMessage(userIndex)}
+      disabled={busy}
+      title="Retry this prompt"
+      aria-label="Retry this prompt"
+      style={{
+        background: 'transparent',
+        border: 'none',
+        color: 'var(--text-3)',
+        cursor: busy ? 'not-allowed' : 'pointer',
+        lineHeight: 1,
+        padding: '2px 4px',
+        display: 'inline-flex',
+      }}
+    >
+      <RotateCcw size={15} />
+    </button>
+  )
 
   /** Open the per-message menu from its visible "⋯" button (keyboard-reachable
    *  twin of the right-click menu). */
@@ -1230,7 +1304,12 @@ export function FreeChat({
       </div>
 
       {/* Scrollable message area */}
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+      <div className={styles.threadArea}>
+      <div
+        ref={scrollRef}
+        onScroll={(e) => trackScroll(e.currentTarget)}
+        style={{ height: '100%', overflowY: 'auto' }}
+      >
         <div style={{ maxWidth: collapsed ? '920px' : '760px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '0.85rem', paddingBottom: '0.5rem', transition: 'max-width var(--dur-base) var(--motion-ease)' }}>
           {messages.length === 0 ? (
             <div className={styles.starters}>
@@ -1323,23 +1402,7 @@ export function FreeChat({
                       >
                         <MoreHorizontal size={15} />
                       </button>
-                      {i === lastUserIndex && <button
-                        onClick={() => void retryMessage(i)}
-                        disabled={busy}
-                        title="Retry this prompt"
-                        aria-label="Retry this prompt"
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: 'var(--text-3)',
-                          cursor: busy ? 'not-allowed' : 'pointer',
-                          lineHeight: 1,
-                          padding: '2px 4px',
-                          display: 'inline-flex',
-                        }}
-                      >
-                        <RotateCcw size={15} />
-                      </button>}
+                      {i === lastUserIndex && i === messages.length - 1 && retryButton(i)}
                       </div>
                     </>
                   )}
@@ -1351,7 +1414,7 @@ export function FreeChat({
                   onContextMenu={(e) => openMenu(e, i)}
                   style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.4rem', width: '100%' }}
                 >
-                  {m.steps && m.steps.length > 0 && <AgentSteps steps={m.steps} />}
+                  {m.steps && m.steps.length > 0 && <AgentSteps steps={m.steps} live={!!m.pending} />}
                   {m.card?.type === 'analysis' ? (
                     <AnalysisCard result={m.card.result} onOpenNote={onOpenNote} />
                   ) : m.card?.type === 'quiz' ? (
@@ -1389,20 +1452,36 @@ export function FreeChat({
                       }}
                       onIndexNow={() => void onReindexAll(notes)}
                     />
-                  ) : (
+                  ) : m.pending && m.steps?.length && !shownText(m) && !reasoningOf(m) ? null : (
+                    // While the agent works with nothing written yet, its steps' "Working…" says so.
                     <div className={styles.chatA}>
                       {m.role === 'assistant' && (
                         <ThinkingBlock reasoning={reasoningOf(m)} live={!!m.pending && !shownText(m)} thoughtMs={m.thoughtMs} />
                       )}
                       {shownText(m) ? (
                         <MarkdownLite content={shownText(m)} />
-                      ) : (
-                        <span className={styles.spinner}>{m.pending ? (m.steps?.length ? 'Working…' : 'Thinking…') : ''}</span>
-                      )}
+                      ) : m.pending && !reasoningOf(m) ? (
+                        <span className={`${styles.spinner} ${styles.liveLabel}`}>Thinking…</span>
+                      ) : null}
                     </div>
                   )}
+                  {m.agentOffer && !m.pending && !agent && (
+                    <button
+                      type="button"
+                      className={styles.btn}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-xs)' }}
+                      onClick={() => {
+                        changeAgent(true)
+                        toast.info('Agent mode is on. Ask again and it can make the note for you.')
+                      }}
+                      title="Agent can search your notes and propose new notes and edits for you to approve. Also in More (⋯) → Agent."
+                    >
+                      <Bot size={15} aria-hidden />
+                      Turn on Agent mode
+                    </button>
+                  )}
                   {!m.pending && (
-                  <div className={styles.msgActions}>
+                  <div className={`${styles.msgActions} ${styles.msgActionsEnd}`}>
                   <button
                     type="button"
                     className={styles.msgMoreBtn}
@@ -1413,6 +1492,7 @@ export function FreeChat({
                   >
                     <MoreHorizontal size={15} />
                   </button>
+                  {lastUserIndex >= 0 && i === lastUserIndex + 1 && retryButton(lastUserIndex)}
                   {m.versions && m.versions.length > 1 && m.versionIndex !== undefined && (
                     <div className={styles.versionSwitch} aria-label="Answer versions">
                       <button
@@ -1475,6 +1555,7 @@ export function FreeChat({
                           skipped={!!m.skippedIds?.includes(p.id)}
                           onApply={() => applyProposal(i, p)}
                           onSkip={() => skipProposal(i, p.id)}
+                          onOpen={p.kind === 'create' ? () => openCreated(p.title || 'Untitled') : undefined}
                         />
                       ))}
                     </div>
@@ -1483,8 +1564,13 @@ export function FreeChat({
               ),
             )
           )}
-          <div ref={bottomRef} />
         </div>
+      </div>
+      {farFromEnd && (
+        <button type="button" className={styles.jumpToEnd} onClick={jumpToEnd} title="Jump to end" aria-label="Jump to end">
+          <ArrowDown size={16} aria-hidden />
+        </button>
+      )}
       </div>
 
       {error && (
@@ -1533,9 +1619,6 @@ export function FreeChat({
             skillIds={skillIds}
             onSkillIds={setSkillIds}
             onPresetsChanged={refreshPresets}
-            vaultId={vaultId}
-            ruleIds={ruleIds}
-            onRuleIds={setRuleIds}
             focus={focus}
             onFocus={updateFocus}
             projectName={activeProject?.name}
@@ -1544,7 +1627,6 @@ export function FreeChat({
             activeChatPresetId={config.activePresets?.chat}
             onPickChatPreset={(id) => void switchPreset('chat', id, config)}
             aiLayers={aiLayers}
-            onAiLayersOpen={() => void loadRuleCatalog()}
             convPrompt={convPrompt}
             onConvPrompt={setConvPrompt}
             onConvPromptCommit={commitConvPrompt}

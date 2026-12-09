@@ -9,9 +9,10 @@ vi.mock('../core/mirror', () => ({
   mirrorNote: vi.fn(() => Promise.resolve()),
   unmirrorNote: vi.fn(() => Promise.resolve()),
   remirror: vi.fn(() => Promise.resolve()),
+  startupMirror: vi.fn(() => Promise.resolve()),
 }))
 
-import { mirrorNote, unmirrorNote, remirror } from '../core/mirror'
+import { mirrorNote, unmirrorNote, remirror, startupMirror } from '../core/mirror'
 import { eventBus } from '../lib/eventBus'
 import { setGeneralSettings } from './useGeneralSettings'
 import { useMarkdownMirror } from './useMarkdownMirror'
@@ -53,12 +54,12 @@ describe('useMarkdownMirror', () => {
   it('catches up once at startup when mirroring was already on', () => {
     setGeneralSettings({ mirrorDir: 'D:/m' })
     const { rerender } = renderHook(() => useMarkdownMirror())
-    expect(remirror).toHaveBeenCalledTimes(1)
-    expect(remirror).toHaveBeenCalledWith('D:/m')
+    expect(startupMirror).toHaveBeenCalledTimes(1)
+    expect(startupMirror).toHaveBeenCalledWith('D:/m')
     // Turning it on later (Settings runs its own first mirror) doesn't repeat it.
     act(() => setGeneralSettings({ mirrorDir: 'D:/other' }))
     rerender()
-    expect(remirror).toHaveBeenCalledTimes(1)
+    expect(startupMirror).toHaveBeenCalledTimes(1)
   })
 
   it('re-mirrors once, debounced, after vault/folder changes', () => {

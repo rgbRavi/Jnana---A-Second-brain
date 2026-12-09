@@ -2,8 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 // Workspaces — named groups that organize notes without separate vaults. Notes
-// stay global; membership is many-to-many. Collections are sub-groups inside a
-// workspace. Mirrors the AI-projects command/query structure (ai_workspace.rs).
+// stay global; membership is many-to-many. Mirrors the AI-projects command/query structure (ai_workspace.rs).
 
 use crate::db::{queries, DbState};
 use serde::{Deserialize, Serialize};
@@ -31,15 +30,9 @@ pub struct WorkspaceRow {
     pub vault_id: String,
     pub created_at: i64,
     pub updated_at: i64,
-}
-
-#[derive(Serialize, Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct CollectionRow {
-    pub id: String,
-    pub workspace_id: String,
-    pub name: String,
-    pub created_at: i64,
+    /// When the workspace was archived (v23); `None` = active.
+    #[serde(default)]
+    pub archived_at: Option<i64>,
 }
 
 /// A note's membership in a workspace, carrying the per-workspace pin flag.
@@ -159,61 +152,4 @@ pub fn list_note_workspace_ids(
     let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
     queries::list_note_workspace_ids(&conn, &note_id)
         .map_err(|e| format!("Failed to list a note's workspaces: {}", e))
-}
-
-// ─── Collections ────────────────────────────────────────
-
-#[command]
-pub fn list_collections(
-    state: State<'_, DbState>,
-    workspace_id: String,
-) -> Result<Vec<CollectionRow>, String> {
-    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
-    queries::list_collections(&conn, &workspace_id)
-        .map_err(|e| format!("Failed to list collections: {}", e))
-}
-
-#[command]
-pub fn save_collection(state: State<'_, DbState>, collection: CollectionRow) -> Result<(), String> {
-    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
-    queries::upsert_collection(&conn, &collection)
-        .map_err(|e| format!("Failed to save collection: {}", e))
-}
-
-#[command]
-pub fn delete_collection(state: State<'_, DbState>, id: String) -> Result<(), String> {
-    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
-    queries::delete_collection(&conn, &id).map_err(|e| format!("Failed to delete collection: {}", e))
-}
-
-#[command]
-pub fn list_collection_note_ids(
-    state: State<'_, DbState>,
-    collection_id: String,
-) -> Result<Vec<String>, String> {
-    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
-    queries::list_collection_note_ids(&conn, &collection_id)
-        .map_err(|e| format!("Failed to list collection notes: {}", e))
-}
-
-#[command]
-pub fn add_collection_note(
-    state: State<'_, DbState>,
-    collection_id: String,
-    note_id: String,
-) -> Result<(), String> {
-    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
-    queries::add_collection_note(&conn, &collection_id, &note_id, now_ms())
-        .map_err(|e| format!("Failed to add note to collection: {}", e))
-}
-
-#[command]
-pub fn remove_collection_note(
-    state: State<'_, DbState>,
-    collection_id: String,
-    note_id: String,
-) -> Result<(), String> {
-    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
-    queries::remove_collection_note(&conn, &collection_id, &note_id)
-        .map_err(|e| format!("Failed to remove note from collection: {}", e))
 }

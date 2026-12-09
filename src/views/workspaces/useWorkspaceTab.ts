@@ -3,10 +3,10 @@
 
 import { useCallback, useSyncExternalStore } from 'react'
 
-export type WorkspaceTab = 'dashboard' | 'notes' | 'graph' | 'canvas' | 'insights'
+export type WorkspaceTab = 'overview' | 'notes' | 'graph' | 'canvas'
 
 const KEY = 'jnana.workspace.tabs.v1'
-const VALID: readonly WorkspaceTab[] = ['dashboard', 'notes', 'graph', 'canvas', 'insights']
+const VALID: readonly WorkspaceTab[] = ['overview', 'notes', 'graph', 'canvas']
 
 /**
  * The active tab of each workspace, **keyed by workspace id** and **persisted to
@@ -51,11 +51,16 @@ export function setWorkspaceTab(id: string, tab: WorkspaceTab): void {
   emit()
 }
 
-/** The remembered tab for a workspace, defaulting to `dashboard`. */
+/** The workspace id in `/workspaces/<id>[/…]`, or `''` for any other path. */
+export function workspaceIdFromPath(pathname: string): string {
+  return /^\/workspaces\/([^/]+)/.exec(pathname)?.[1] ?? ''
+}
+
+/** The remembered tab for a workspace, defaulting to `overview` (legacy `dashboard`/`insights` and unknown values map there too). */
 export function useWorkspaceTab(id: string): WorkspaceTab {
   const get = useCallback(() => {
     const t = map[id]
-    return t && VALID.includes(t) ? t : 'dashboard'
+    return t && VALID.includes(t) ? t : 'overview'
   }, [id])
   return useSyncExternalStore(subscribe, get, get)
 }

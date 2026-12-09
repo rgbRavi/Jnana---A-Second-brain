@@ -22,6 +22,7 @@ import { createElement as h, useEffect, useState } from 'react'
 
 const PANEL_ID = 'testbed.panel'
 const BLOCK_PANEL_ID = 'testbed.blocks'
+const CARD_ID = 'testbed.card'
 
 /** A 1×1 transparent PNG — the smallest honest thing to write as an attachment. */
 const TINY_PNG =
@@ -234,6 +235,27 @@ const plugin = {
 
     listeners.add(publishBlockPanel)
     publishBlockPanel()
+
+    // ── Surface 2b: a Home dashboard card (blocks too, so also sandbox-safe) ──
+    // Ping re-registers the same id with a new count: that is how a card updates.
+
+    let pings = 0
+    function publishCard() {
+      ctx.ui.registerDashboardCard({
+        id: CARD_ID,
+        title: 'Testbed card',
+        blocks: [
+          { type: 'text', text: `Pressed ${pings} time${pings === 1 ? '' : 's'}` },
+          { type: 'button', label: 'Ping', actionId: 'ping' },
+        ],
+        onAction: (actionId) => {
+          if (actionId !== 'ping') return
+          pings += 1
+          publishCard()
+        },
+      })
+    }
+    publishCard()
 
     // ── Surface 3: a fenced language ─────────────────────────────────────────
 

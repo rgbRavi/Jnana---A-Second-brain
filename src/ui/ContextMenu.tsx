@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Check, ChevronRight } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import styles from './ContextMenu.module.css'
 
@@ -13,8 +13,19 @@ export interface MenuItem {
   /** Draw a divider above this item. */
   separator?: boolean
   disabled?: boolean
+  /** Hover hint (e.g. why an item is disabled). */
+  title?: string
+  /** When defined, the item is a menuitemcheckbox showing a check (or an aligned blank) for on/off. */
+  checked?: boolean
+  /** With `checked`: a one-of-many choice, exposed as menuitemradio instead of menuitemcheckbox. */
+  radio?: boolean
   /** One level of flyout — hovering, clicking or ArrowRight opens it instead of firing onClick. */
   children?: MenuItem[]
+  /** Renders the item as a labelled row of icon buttons (e.g. alignment) instead of one entry.
+   *  `active` marks the current choice (a one-of-many icon picker). */
+  icons?: { label: string; icon: ReactNode; onClick: () => void; active?: boolean }[]
+  /** With `icons`: show only the icons (the label stays as the group's accessible name). */
+  hideLabel?: boolean
 }
 
 interface Props {
@@ -28,7 +39,7 @@ interface Props {
 /** Enabled menu buttons inside `root`, in DOM order (excluding a nested submenu's). */
 const itemsIn = (root: HTMLElement | null, level: 'top' | 'sub') =>
   Array.from(
-    root?.querySelectorAll<HTMLButtonElement>(level === 'top' ? ':scope > div > button' : ':scope > button') ?? [],
+    root?.querySelectorAll<HTMLButtonElement>(level === 'top' ? ':scope > div > button, :scope > div > [role=group] > button' : ':scope > button') ?? [],
   ).filter((b) => !b.disabled)
 
 /** A small screen-space menu with one level of submenu. Closes on action,
@@ -38,6 +49,8 @@ const itemsIn = (root: HTMLElement | null, level: 'top' | 'sub') =>
  *  Generalized from the canvas's CanvasContextMenu for reuse in the note editor. */
 export function ContextMenu({ x, y, items, onClose }: Props) {
   const ref = useRef<HTMLDivElement>(null)
+  // One checkable item gives every item the (blank) check column, so labels line up.
+  const hasChecks = items.some((i) => i.checked !== undefined)
   const subRef = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: x, top: y })
   const [openSubmenu, setOpenSubmenu] = useState<number | null>(null)
@@ -144,14 +157,36 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
           className={styles.itemWrap}
           onMouseEnter={() => setOpenSubmenu(item.children ? i : null)}
         >
+          {item.icons ? (
+            <div role="group" aria-label={item.label} className={`${styles.iconRow} ${item.separator ? styles.contextSep : ''}`}>
+              {hasChecks && <span className={styles.checkSlot} aria-hidden="true" />}
+              {!item.hideLabel && <span className={styles.itemLabel}>{item.label}</span>}
+              {item.icons.map((ic) => (
+                <button
+                  key={ic.label}
+                  type="button"
+                  role={ic.active === undefined ? 'menuitem' : 'menuitemradio'}
+                  aria-checked={ic.active}
+                  title={ic.label}
+                  aria-label={ic.label}
+                  className={`${styles.iconBtn} ${ic.active ? styles.iconBtnActive : ''}`}
+                  onClick={() => { ic.onClick(); onClose() }}
+                >
+                  {ic.icon}
+                </button>
+              ))}
+            </div>
+          ) : (
           <button
             type="button"
-            role="menuitem"
+            role={item.checked === undefined ? 'menuitem' : item.radio ? 'menuitemradio' : 'menuitemcheckbox'}
+            aria-checked={item.checked}
             data-index={i}
             aria-haspopup={item.children ? 'menu' : undefined}
             aria-expanded={item.children ? openSubmenu === i : undefined}
             className={`${styles.contextItem} ${item.danger ? styles.contextItemDanger : ''} ${item.separator ? styles.contextSep : ''}`}
             disabled={item.disabled}
+            title={item.title}
             onClick={() => {
               if (item.children) {
                 // Click (or Enter/Space) opens the flyout — it isn't hover-only.
@@ -163,21 +198,29 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
               onClose()
             }}
           >
+            {hasChecks && (
+              <span className={styles.checkSlot} aria-hidden="true">{item.checked && <Check size={14} />}</span>
+            )}
             <span className={styles.itemLabel}>{item.label}</span>
             {item.children && <span className={styles.submenuArrow} aria-hidden="true"><ChevronRight size={14} /></span>}
           </button>
+          )}
           {item.children && openSubmenu === i && (
             <div ref={subRef} role="menu" className={styles.submenu}>
               {item.children.map((sub, j) => (
                 <button
                   key={j}
                   type="button"
-                  role="menuitem"
+                  role={sub.checked === undefined ? 'menuitem' : sub.radio ? 'menuitemradio' : 'menuitemcheckbox'}
+                  aria-checked={sub.checked}
                   className={`${styles.contextItem} ${sub.danger ? styles.contextItemDanger : ''} ${sub.separator ? styles.contextSep : ''}`}
                   disabled={sub.disabled}
                   onClick={() => { sub.onClick?.(); onClose() }}
                 >
-                  {sub.label}
+                  {item.children!.some((c) => c.checked !== undefined) && (
+                    <span className={styles.checkSlot} aria-hidden="true">{sub.checked && <Check size={14} />}</span>
+                  )}
+                  <span className={styles.itemLabel}>{sub.label}</span>
                 </button>
               ))}
             </div>

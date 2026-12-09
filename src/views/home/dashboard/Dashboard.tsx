@@ -18,13 +18,16 @@ import { NoteModal } from '../../../ui/NoteModal'
 import styles from './Dashboard.module.css'
 import { useDashboardData } from './useDashboardData'
 import { useDashboardPrefs } from './useDashboardPrefs'
-import { SECTIONS } from './registry'
+import { SECTIONS, itemTitle } from './registry'
+import { PluginCardBody } from './PluginCardBody'
+import { getDashboardCard } from '../../../lib/pluginContributions'
 import { DashboardCard } from './components/DashboardCard'
-import { DashboardGrid } from './components/DashboardGrid'
+import { DashboardGrid, compact } from './components/DashboardGrid'
 import { HeroSection, type DashboardActions } from './sections'
 import { CustomizePanel } from './CustomizePanel'
 import { LayoutSwitcher } from './LayoutSwitcher'
-import { COLLAPSED_H, GRID_COLS, GRID_MARGIN, ROW_HEIGHT, type GridItem, type SectionId } from './types'
+import { ScopeChip } from '../../../ui/ScopeChip'
+import { COLLAPSED_H, GRID_COLS, GRID_MARGIN, ROW_HEIGHT, isPluginItem, type DashboardItemId, type GridItem } from './types'
 
 /** "a", "a and b", "a, b and c" */
 const listJoin = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
@@ -135,20 +138,22 @@ export function Dashboard() {
   // background-tasks auto-hides when nothing's running.
   // Auto-hide cards with nothing to show: background tasks when idle, and
   // "Also in progress" when the hero already covers the only in-progress note.
-  const isVisible = (id: SectionId) =>
+  // A plugin card shows only while its plugin is loaded; its saved spot waits otherwise.
+  const isVisible = (id: DashboardItemId) =>
     !prefs.isHidden(id) &&
+    (!isPluginItem(id) || getDashboardCard(id) !== undefined) &&
     !(id === 'backgroundTasks' && data.tasks.length === 0) &&
     !(id === 'continueLearning' && !data.loading && data.continueLearning.length <= 1)
 
   // Visible items, with collapsed ones shrunk to header height.
-  const layout: GridItem[] = prefs.active.grid
+  const layout: GridItem[] = compact(prefs.active.grid
     .filter((g) => isVisible(g.i))
-    .map((g) => (prefs.isCollapsed(g.i) ? { ...g, h: COLLAPSED_H } : g))
+    .map((g) => (prefs.isCollapsed(g.i) ? { ...g, h: COLLAPSED_H } : g)))
 
   const onLayoutChange = (next: GridItem[]) => {
     const byId = new Map(next.map((it) => [it.i, it]))
     const merged: GridItem[] = prefs.active.grid.map((g) => {
-      const n = byId.get(g.i as SectionId)
+      const n = byId.get(g.i)
       if (!n) return g // hidden — keep its stored position
       // Preserve the expanded height for collapsed cards.
       const h = prefs.isCollapsed(g.i) ? g.h : n.h
@@ -157,7 +162,18 @@ export function Dashboard() {
     if (!sameGrid(merged, prefs.active.grid)) prefs.setGrid(merged)
   }
 
-  const renderSection = (id: SectionId) => {
+  const renderSection = (id: DashboardItemId) => {
+    if (isPluginItem(id)) {
+      return (
+        <DashboardCard
+          title={itemTitle(id) ?? ''}
+          collapsed={prefs.isCollapsed(id)}
+          onToggleCollapse={() => prefs.toggleCollapsed(id)}
+        >
+          <PluginCardBody cardKey={id} />
+        </DashboardCard>
+      )
+    }
     const def = SECTIONS[id]
     const Component = def.Component
     return (
@@ -179,6 +195,7 @@ export function Dashboard() {
           <p className={styles.dashSubtitle}>
             {data.totals.notes} note{data.totals.notes === 1 ? '' : 's'} · {data.totals.connections} link{data.totals.connections === 1 ? '' : 's'}
           </p>
+          <ScopeChip />
         </div>
         <div className={styles.dashboardActions}>
           <button type="button" className={styles.iconBtn} title="Refresh" aria-label="Refresh" aria-busy={refreshing} onClick={manualRefresh}>
@@ -208,11 +225,11 @@ export function Dashboard() {
         cols={GRID_COLS}
         rowHeight={ROW_HEIGHT}
         margin={GRID_MARGIN}
-        isResizable={(id) => !prefs.isCollapsed(id as SectionId)}
+        isResizable={(id) => !prefs.isCollapsed(id as DashboardItemId)}
         dragHandleSelector=".dashboard-drag-handle"
         onChange={onLayoutChange}
-        renderItem={(id) => renderSection(id as SectionId)}
-        itemLabel={(id) => SECTIONS[id as SectionId]?.title ?? id}
+        renderItem={(id) => renderSection(id as DashboardItemId)}
+        itemLabel={(id) => itemTitle(id as DashboardItemId) ?? id}
       />
 
       {customizing && <CustomizePanel onClose={() => setCustomizing(false)} />}

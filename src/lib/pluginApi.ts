@@ -64,6 +64,13 @@ export interface PluginUiApi {
    */
   registerBlockPanel: (panel: PluginBlockPanel) => void
   /**
+   * Add a card to the Home dashboard, described as blocks. It lands below the
+   * user's existing cards; they can move, resize, collapse or hide it like any
+   * other. Registering the same id again replaces its contents — that is how a
+   * card updates. At most 3 cards per plugin. Works on both runtimes.
+   */
+  registerDashboardCard: (card: PluginDashboardCard) => void
+  /**
    * Claim a fenced code language, e.g. ```` ```weather ````. When a note renders a
    * fence in that language the host calls `render` with its body and displays the
    * blocks that come back, instead of the code. Works on both runtimes for the
@@ -108,6 +115,18 @@ export interface PluginBlockPanel {
   title: string
   /** Blocks to show now. Registering the same id again replaces them, which is
    *  how a panel updates itself. */
+  blocks: PluginBlock[]
+  /** A `button` block was pressed. */
+  onAction?: (actionId: string) => void
+}
+
+/** A Home dashboard card described as blocks, rendered by the host. */
+export interface PluginDashboardCard {
+  /** Unique within your plugin. Letters, digits, . : - _ (max 64). */
+  id: string
+  /** Card header. Trimmed to 40 characters. */
+  title: string
+  /** Blocks to show now. Registering the same id again replaces them. */
   blocks: PluginBlock[]
   /** A `button` block was pressed. */
   onAction?: (actionId: string) => void

@@ -44,13 +44,14 @@ export async function loadImageForVision(filename: string, maxDim = VISION_MAX_D
   }
 }
 
-/** The first `maxPages` pages of a PDF asset, rendered to JPEG data URLs. */
+/** The given 1-based pages of a PDF asset (ones past the end skipped), rendered to
+ *  JPEG data URLs in the order asked. */
 export async function renderPdfPagesForVision(
   filename: string,
-  maxPages: number,
+  pageNumbers: number[],
   maxDim = VISION_MAX_DIM,
 ): Promise<string[]> {
-  if (maxPages <= 0) return []
+  if (pageNumbers.length === 0) return []
   try {
     // pdf.js is heavy — load it only when a scanned PDF actually needs rendering.
     const pdfjsLib = await import('pdfjs-dist')
@@ -58,8 +59,9 @@ export async function renderPdfPagesForVision(
     pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl
     const pdf = await pdfjsLib.getDocument(assetUrl(filename)).promise
     const pages: string[] = []
-    for (let i = 1; i <= Math.min(maxPages, pdf.numPages); i++) {
-      const page = await pdf.getPage(i)
+    for (const n of pageNumbers) {
+      if (n < 1 || n > pdf.numPages) continue
+      const page = await pdf.getPage(n)
       const base = page.getViewport({ scale: 1 })
       const viewport = page.getViewport({ scale: Math.min(2, maxDim / Math.max(base.width, base.height)) })
       const canvas = document.createElement('canvas')

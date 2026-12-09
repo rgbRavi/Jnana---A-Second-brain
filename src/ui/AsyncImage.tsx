@@ -11,12 +11,17 @@ interface Props {
   lazy?: boolean
 }
 
+// Images that have already loaded this session. A remounted embed (moving it,
+// re-rendering the editor line, switching tabs) skips the lazy placeholder for
+// these — the browser has the bytes cached, so the placeholder would only flash.
+const loaded = new Set<string>()
+
 export function AsyncImage({ filename, alt, className, lazy = true }: Props) {
-  const [visible, setVisible] = useState(!lazy)
+  const [visible, setVisible] = useState(!lazy || loaded.has(filename))
   const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (!lazy) {
+    if (!lazy || loaded.has(filename)) {
       setVisible(true)
       return
     }
@@ -36,7 +41,7 @@ export function AsyncImage({ filename, alt, className, lazy = true }: Props) {
     }
 
     return () => observer.disconnect()
-  }, [lazy])
+  }, [lazy, filename])
 
   if (!visible) {
     return (
@@ -63,6 +68,7 @@ export function AsyncImage({ filename, alt, className, lazy = true }: Props) {
         src={assetUrl(filename)}
         alt={alt || 'Note attachment'}
         className={className}
+        onLoad={() => loaded.add(filename)}
       />
     </div>
   )

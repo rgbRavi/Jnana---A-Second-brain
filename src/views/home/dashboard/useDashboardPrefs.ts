@@ -8,12 +8,17 @@
 
 import { useSyncExternalStore } from 'react'
 import type { SuggestionSource } from '../../../core/graph/suggestedLinks'
+import { listDashboardCards, subscribeContributions, type DashboardCardKey } from '../../../lib/pluginContributions'
 import {
   ALL_SECTIONS,
   DEFAULT_LAYOUT_ID,
   DEFAULT_SUGGEST_SOURCE,
   defaultGrid,
+  GRID_COLS,
+  isPluginItem,
+  PLUGIN_CARD_H,
   PRESET_LAYOUTS,
+  type DashboardItemId,
   type DashboardLayout,
   type DashboardPrefs,
   type GridItem,
@@ -26,22 +31,38 @@ const newId = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `layout-${Date.now()}`
 
 /** Ensure every section has a grid entry (drop unknown/dupes; fill missing from
- *  the default grid). Layouts from before the grid model fall back to default. */
-function normalizeLayout(l: DashboardLayout): DashboardLayout {
-  const known = new Set<SectionId>(ALL_SECTIONS)
+ *  the default grid). Layouts from before the grid model fall back to default.
+ *  Plugin card entries are kept even while their plugin isn't loaded, so a card
+ *  comes back where the user left it; each card in `pluginKeys` without an entry
+ *  is placed below everything (the grid's compaction pulls it up under the last
+ *  visible card). */
+export function normalizeLayout(l: DashboardLayout, pluginKeys: readonly DashboardCardKey[] = []): DashboardLayout {
+  const known = new Set<DashboardItemId>(ALL_SECTIONS)
+  const keep = (id: DashboardItemId) => known.has(id) || isPluginItem(id)
   const byId = new Map<SectionId, GridItem>()
+  const plugins = new Map<DashboardItemId, GridItem>()
   for (const it of l.grid ?? []) {
-    if (it && known.has(it.i) && !byId.has(it.i)) byId.set(it.i, it)
+    if (!it) continue
+    if (known.has(it.i)) {
+      if (!byId.has(it.i as SectionId)) byId.set(it.i as SectionId, it)
+    } else if (isPluginItem(it.i) && !plugins.has(it.i)) plugins.set(it.i, it)
   }
   if (byId.size < ALL_SECTIONS.length) {
-    for (const d of defaultGrid()) if (!byId.has(d.i)) byId.set(d.i, d)
+    for (const d of defaultGrid()) if (!byId.has(d.i as SectionId)) byId.set(d.i as SectionId, d)
   }
-  const grid = ALL_SECTIONS.map((id) => byId.get(id)!)
+  const grid = [...ALL_SECTIONS.map((id) => byId.get(id)!), ...plugins.values()]
+  for (const key of pluginKeys) {
+    if (plugins.has(key)) continue
+    const y = Math.max(0, ...grid.map((g) => g.y + g.h))
+    const item: GridItem = { i: key, x: 0, y, w: GRID_COLS / 2, h: PLUGIN_CARD_H, minW: 3, minH: 3 }
+    grid.push(item)
+    plugins.set(key, item)
+  }
   return {
     ...l,
     grid,
-    hidden: (l.hidden ?? []).filter((id) => known.has(id)),
-    collapsed: (l.collapsed ?? []).filter((id) => known.has(id)),
+    hidden: (l.hidden ?? []).filter(keep),
+    collapsed: (l.collapsed ?? []).filter(keep),
   }
 }
 
@@ -90,6 +111,14 @@ function subscribe(listener: () => void) {
 }
 const getSnapshot = () => prefs
 
+// Which plugin cards exist, and their titles, as a string: compared by value, so a
+// card that only updates its blocks (a ticking clock) doesn't re-render the
+// dashboard or GraphView — PluginCardBody subscribes for content on its own.
+const cardSignature = () =>
+  listDashboardCards()
+    .map((c) => `${c.key}\u0000${c.title}`)
+    .join('\n')
+
 function activeLayout(p: DashboardPrefs): DashboardLayout {
   return p.layouts.find((l) => l.id === p.activeLayoutId) ?? p.layouts[0]
 }
@@ -100,7 +129,7 @@ function mutateActive(fn: (l: DashboardLayout) => DashboardLayout) {
   commit({ ...prefs, layouts: prefs.layouts.map((l) => (l.id === active.id ? nextLayout : l)) })
 }
 
-const toggleInList = (list: SectionId[], id: SectionId) =>
+const toggleInList = (list: DashboardItemId[], id: DashboardItemId) =>
   list.includes(id) ? list.filter((x) => x !== id) : [...list, id]
 
 // ── Layout management (multiple saved layouts) ──
@@ -140,10 +169,10 @@ export interface DashboardPrefsApi {
   active: DashboardLayout
   layouts: LayoutMeta[]
   activeId: string
-  isHidden: (id: SectionId) => boolean
-  isCollapsed: (id: SectionId) => boolean
-  toggleHidden: (id: SectionId) => void
-  toggleCollapsed: (id: SectionId) => void
+  isHidden: (id: DashboardItemId) => boolean
+  isCollapsed: (id: DashboardItemId) => boolean
+  toggleHidden: (id: DashboardItemId) => void
+  toggleCollapsed: (id: DashboardItemId) => void
   /** Persist a new grid arrangement (drag-move / resize). */
   setGrid: (grid: GridItem[]) => void
   resetLayout: () => void
@@ -159,7 +188,12 @@ export interface DashboardPrefsApi {
 
 export function useDashboardPrefs(): DashboardPrefsApi {
   const p = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
-  const active = normalizeLayout(activeLayout(p))
+  // Re-render when a plugin card registers, goes away or is renamed (plugins load after boot).
+  useSyncExternalStore(subscribeContributions, cardSignature, cardSignature)
+  const active = normalizeLayout(
+    activeLayout(p),
+    listDashboardCards().map((c) => c.key),
+  )
   return {
     active,
     layouts: p.layouts.map((l) => ({ id: l.id, name: l.name, builtin: l.builtin })),

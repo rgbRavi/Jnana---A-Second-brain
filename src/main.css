@@ -168,9 +168,9 @@ body {
   font-size: 15px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
-  /* Firefox scrollbar (WebView is Chromium, but harmless and future-proof). */
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-hover) transparent;
+  /* No standard scrollbar-width/-color here: in Chromium 121+ (WebView2) either
+     one disables every ::-webkit-scrollbar rule below, bringing back the native
+     scrollbar with its arrow buttons. */
 }
 #root { height: 100%; }
 
@@ -199,6 +199,14 @@ body {
 
 ::-webkit-scrollbar-corner {
   background: transparent;
+}
+
+/* No up/down arrow buttons on any scrollbar (global; component scrollbars
+   must not re-add them). */
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* ───────────────────────────────────────────────────────────────────────────
@@ -240,6 +248,15 @@ body {
   min-height: 0;
   position: relative;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Holds the canvas below the optional ScopeChip so it keeps the remaining height. */
+.graph-view-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
 }
 
 /* Muted, centered empty/loading caption (search results, graph loading, …). */

@@ -148,8 +148,13 @@ export async function gatherWebContext(
         const page = await readPage(hit.url)
         if (page) add(hit.url, page, 'search')
       }
-    } catch {
-      notice = { kind: 'failed', text: 'Web lookup failed — answered without it.' }
+    } catch (e) {
+      // Rust rejects with fixed, URL-free strings ("…rejected the API key."); say which one.
+      // Anything else (a JS Error) may carry a URL, so it stays generic.
+      const text = typeof e === 'string' && !e.includes('://')
+        ? `Web lookup failed: ${e} Answered without it.`
+        : 'Web lookup failed — answered without it.'
+      notice = { kind: 'failed', text }
     }
   }
   if (!notice && !pages.length && !signal?.aborted && (searched || links.length)) {

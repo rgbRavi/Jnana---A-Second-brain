@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-// Bridge between the focused Working Notes EditorPane and the right-rail
+// Bridge between the focused Desk EditorPane and the right-rail
 // "Note tools" panel (ui/rail/NoteToolsPanel.tsx) — same pattern as
 // activeTable.ts. The pane publishes its tag/suggestion/media/format context
 // here; whichever pane was pressed or focused last owns it, and a pane clears

@@ -33,7 +33,7 @@ Jnana is a local-first desktop second brain for students, researchers, and indep
 
 ### Safe Asset Protocol
 
-**Built:** The custom `jnana-asset://` protocol validates filenames, rejects traversal, reflects CORS only for app origins, and supports byte ranges for video seeking.
+**Built:** The custom `jnana-asset://` protocol validates filenames, rejects traversal, reflects CORS only for app origins, and supports byte ranges for video seeking. On Linux, video and audio are served by a token-protected server on `127.0.0.1` instead, because WebKitGTK can't play media from a custom protocol.
 
 **User:** Imported files stay linked and usable inside notes, even if the original file moves.
 
@@ -63,11 +63,11 @@ Jnana is a local-first desktop second brain for students, researchers, and indep
 
 **User:** Press Ctrl/Command-K and go anywhere without hunting through sidebars.
 
-**Workflow example:** Type "graph" to open the graph, type a workspace name to switch projects, or search a note title and open it straight into Working Notes.
+**Workflow example:** Type "graph" to open the graph, type a workspace name to switch projects, or search a note title and open it straight onto the Desk.
 
-### Keyboard Shortcut for Working Notes
+### Keyboard Shortcut for the Desk
 
-**Built:** Ctrl/Command+Shift+E toggles the Working Notes desk from anywhere.
+**Built:** Ctrl/Command+Shift+E toggles the Desk from anywhere.
 
 **User:** One shortcut turns Jnana into a focused writing desk.
 
@@ -81,7 +81,7 @@ Jnana is a local-first desktop second brain for students, researchers, and indep
 
 ### Floating Composer
 
-**Built:** `NoteCreator` appears on capture-oriented surfaces and is suppressed on Working Notes and Canvas where those surfaces own their editor experience.
+**Built:** `NoteCreator` appears on capture-oriented surfaces and is suppressed on the Desk and Canvas where those surfaces own their editor experience.
 
 **User:** A quick note is always nearby without covering specialized work areas.
 
@@ -93,7 +93,7 @@ Jnana is a local-first desktop second brain for students, researchers, and indep
 
 ### Peek Modal
 
-**Built:** `NoteModal` opens a read-focused view from Home, Search, AI, Canvas, Graph, and Workspaces, with an expand toggle and "Edit in Working Notes" handoff.
+**Built:** `NoteModal` opens a read-focused view from Home, Search, AI, Canvas, Graph, and Workspaces, with an expand toggle and "Edit on Desk" handoff.
 
 **User:** Quickly inspect a note from anywhere, then jump into the editor only when you need to change it.
 
@@ -253,11 +253,11 @@ Jnana is a local-first desktop second brain for students, researchers, and indep
 
 **Workflow example:** Build a "paper comparison" table with columns for method, dataset, limitation, and next action; sort it by priority, export CSV for sharing, and keep the richer version in your research note.
 
-## 8. Working Notes Desk
+## 8. Desk Desk
 
 ### Tabbed Editor Desk
 
-**Built:** Working Notes stores a recursive layout tree of tab groups and split panes in `views/notes/working/layout.ts`, with localStorage persistence and reconciliation.
+**Built:** Desk stores a recursive layout tree of tab groups and split panes in `views/notes/working/layout.ts`, with localStorage persistence and reconciliation.
 
 **User:** Open several notes like a real writing desk instead of bouncing between cards.
 
@@ -283,7 +283,7 @@ Jnana is a local-first desktop second brain for students, researchers, and indep
 
 ### Wikilinks
 
-**Built:** `[[Title]]` links are parsed in TypeScript and synchronized by Rust `sync_links`, which diffs outbound links in SQLite.
+**Built:** `[[Title]]` links are parsed in TypeScript and synchronized by Rust `sync_links`, which diffs outbound links in SQLite. The placeholder title "Untitled" is never a link target.
 
 **User:** Connect ideas naturally by writing note titles in double brackets.
 
@@ -447,7 +447,7 @@ Jnana is a local-first desktop second brain for students, researchers, and indep
 
 ### Audio
 
-**Built:** Audio files import as assets; audio embeds render players and support timestamp markers.
+**Built:** Audio files import as assets; audio embeds render a themed player (15-second skips, speed, volume, Copy timestamp) and support timestamp markers.
 
 **User:** Keep lecture recordings next to the notes they explain.
 
@@ -471,7 +471,7 @@ Jnana is a local-first desktop second brain for students, researchers, and indep
 
 ### Clickable Timestamps
 
-**Built:** `[V0::HH:MM:SS]`, `[A0::HH:MM:SS]`, and related timestamp tokens map to document-order media players.
+**Built:** `[V0::HH:MM:SS]`, `[A0::HH:MM:SS]`, and related timestamp tokens map to document-order media players. Copy timestamp on the audio player produces the `[A…]` token for the current moment.
 
 **User:** Jump from a note sentence directly to the exact moment in a lecture or recording.
 
@@ -545,7 +545,7 @@ Jnana is a local-first desktop second brain for students, researchers, and indep
 
 ### Cloud or Local Whisper
 
-**Built:** Transcription targets an OpenAI-compatible backend; the repo includes a FastAPI/faster-whisper Docker server for local use.
+**Built:** Transcription targets an OpenAI-compatible backend; the repo includes a FastAPI/faster-whisper Docker server for local use. Until transcription is set up, the player's Transcribe icon is struck through and links to its setting.
 
 **User:** Choose cloud convenience or local/offline transcription.
 
@@ -981,7 +981,7 @@ Jnana is a local-first desktop second brain for students, researchers, and indep
 
 ### Writing Workflow
 
-1. Open source notes in split Working Notes panes.
+1. Open source notes in split Desk panes.
 2. Keep an outline note beside research notes.
 3. Use backlinks and graph focus to navigate context.
 4. Ask grounded AI for weak spots or open questions.
@@ -1016,7 +1016,7 @@ These are useful for product copy so claims stay trustworthy:
 - Scanned/image-only PDFs do not become searchable text unless OCR is added later.
 - Markdown export covers note text and assets, but not every app-specific metadata layer; full vault backup is the complete portable copy.
 - Plugin hardening such as signature verification, granular permission grants, and optional sandboxing is still a future hardening area.
-- Player-assisted timestamp writing and HEVC/H.265 transcoding are listed as deferred in progress docs.
+- Player-assisted timestamp writing for video (audio has Copy timestamp) and HEVC/H.265 transcoding are listed as deferred in progress docs.
 - Some Theme Studio density/motion/reading-scale controls exist ahead of full CSS consumption.
 
 ## 28. Short Product Copy Bank

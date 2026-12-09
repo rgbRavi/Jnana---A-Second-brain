@@ -122,6 +122,30 @@ export function noteSearchText(note: Note): string {
   return getNoteType(note)?.toSearchText?.(note) ?? note.content
 }
 
+/** What to call a note in a list/tab/card: its title, else the first line of
+ *  words in its text (markdown syntax stripped), else the type's label, else
+ *  "Untitled". A typed note whose plugin isn't loaded never shows its raw JSON. */
+export function noteDisplayTitle(note: Pick<Note, 'title' | 'content' | 'kind'>, max = 60): string {
+  const title = note.title?.trim()
+  // Creating a note with an empty title stores the literal "Untitled" (useNotes.create).
+  if (title && title !== 'Untitled') return title
+  const type = getNoteType(note)
+  const text = !note.kind ? note.content : type?.toSearchText?.(note as Note) ?? ''
+  for (const raw of (text ?? '').split('\n')) {
+    if (/^\s*(```|~~~)/.test(raw)) continue
+    const line = raw
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/\[\[([^\]|]+)(\|[^\]]*)?\]\]/g, '$1')
+      .replace(/\[([ch]):[^\]]*\]|\[\/[ch]\]|\[align:[a-z]+\]/g, '')
+      .replace(/^\s*(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+|>\s*)/, '')
+      .replace(/[*_`~|]/g, '')
+      .trim()
+    if (/[\p{L}\p{N}]/u.test(line)) return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line
+  }
+  return type ? `Untitled ${type.label.toLowerCase()}` : 'Untitled'
+}
+
 /** The text to scan for a note's outbound `[[wikilinks]]`: raw content for a
  *  plain note, the type's `toLinkText` for a typed note, else nothing. A `kind`
  *  whose plugin isn't loaded also yields nothing (its content is opaque). */

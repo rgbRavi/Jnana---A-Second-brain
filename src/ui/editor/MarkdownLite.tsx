@@ -2,18 +2,19 @@
 // Copyright (c) 2026 Jnana Project
 
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { openUrl } from '@tauri-apps/plugin-opener'
+import { openLink } from '../../lib/openLink'
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { Components } from 'react-markdown'
 import type { Element as HastElement } from 'hast'
-import { useNotesContext } from '../../context/NotesContext'
+import { useNotesApi } from '../../lib/notesBridge'
 import { saveNote } from '../../core/notes'
+import type { Note } from '../../types'
 import { DocRefChip } from './DocRefChip'
 import { remarkJnana } from '../../core/markdown/remarkJnana'
 import { remarkBreaks } from '../../core/markdown/remarkBreaks'
 import { colorAnyTokenRegex, highlightBackground, resolveColor } from '../../core/markdown/colors'
-import { getMediaLayout, alignmentTextAlign, type MediaLayout } from '../../core/mediaLayout'
+import { getMediaLayout, alignmentTextAlign, mediaRowStyle, mediaWeight, type MediaLayout } from '../../core/mediaLayout'
 import {
   AudioEmbed,
   CodeBlock,
@@ -28,6 +29,7 @@ import {
 } from './NoteEmbeds'
 import { WebEmbed } from '../WebEmbed'
 import { PluginFence } from '../plugins/PluginFence'
+import { NoteEmbedBox } from './NoteEmbedBox'
 import MdStyles from './MarkdownLite.module.css'
 
 interface Props {
@@ -36,7 +38,15 @@ interface Props {
   lazy?: boolean
   /** Enables fullscreen expand for PDF and image embeds (use in modal context) */
   fullscreen?: boolean
+  /** `${noteId}|${partKey}` of the note-embed boxes enclosing this render (loop/depth guard). */
+  embedChain?: string[]
+  /** How `![[note]]` embeds render: a full box (note bodies) or a one-line chip. */
+  embeds?: 'box' | 'chip'
+  /** When set, task-list checkboxes are enabled and call this with their 0-based document-order index. */
+  onToggleTask?: (index: number) => void
 }
+
+const NO_CHAIN: string[] = []
 
 const REMARK_PLUGINS = [remarkGfm, remarkJnana, remarkBreaks]
 
@@ -78,9 +88,14 @@ function renderColorTokens(text: string): ReactNode {
   return out.length === 1 ? out[0] : out
 }
 
-export function MarkdownLite({ content, noteId = '', lazy = true, fullscreen = false }: Props) {
+const EMPTY_NOTES: Note[] = []
+
+export function MarkdownLite({ content, noteId = '', lazy = true, fullscreen = false, embedChain = NO_CHAIN, embeds = 'chip', onToggleTask }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
-  const { notes } = useNotesContext()
+  const toggleRef = useRef(onToggleTask)
+  toggleRef.current = onToggleTask
+  const tasksOn = !!onToggleTask
+  const notes = useNotesApi()?.notes ?? EMPTY_NOTES
   // Read via ref, not directly in the `components` memo's deps below: NotesContext's
   // value object is recreated on every note save app-wide, so any component that
   // reads `notes` straight from context re-renders on every save regardless of
@@ -124,11 +139,22 @@ export function MarkdownLite({ content, noteId = '', lazy = true, fullscreen = f
     if (!media) return
     media.currentTime = seconds
     media.play()
-    media.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    wrapper.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }
 
   const components = useMemo(() => {
-    const img: Components['img'] = ({ alt, src, node }) => {
+    // Embeds sharing a line (data-row-keys, from remarkJnana) split its width by
+    // saved size — the read-mode twin of the editor's ResizableMediaFrame sizing.
+    const img: Components['img'] = (props) => {
+      const props_ = hastProperties(props.node)
+      const rowKeys = JSON.parse(String(props_['data-row-keys'] ?? '[]')) as string[]
+      if (rowKeys.length < 2) return embed(props)
+      const total = rowKeys.reduce((sum, k) => sum + mediaWeight(layoutMap.get(k)), 0)
+      const weight = mediaWeight(layoutMap.get(String(props_['data-media-key'] ?? '')))
+      return <span className={MdStyles.mediaRowItem} style={mediaRowStyle(rowKeys.length, weight, total)}>{embed(props)}</span>
+    }
+
+    const embed = ({ alt, src, node }: { alt?: string; src?: string; node?: HastElement }) => {
       const url = src ?? ''
       const mediaKey = String(hastProperties(node)['data-media-key'] ?? '')
       const layout = layoutMap.get(mediaKey)
@@ -161,16 +187,26 @@ export function MarkdownLite({ content, noteId = '', lazy = true, fullscreen = f
     // counterpart to the live editor's per-line text-align. Embeds are
     // inline-block (mediaLayoutStyle), so this shifts the whole row without
     // breaking a side-by-side arrangement.
-    const p: Components['p'] = ({ node, children }) => {
-      let textAlign: ReturnType<typeof alignmentTextAlign>
+    // A media paragraph of several lines arrives split into line spans
+    // (remarkJnana), so the alignment lands on the media's own line via `span`.
+    const mediaAlign = (node: HastElement | undefined) => {
       for (const child of node?.children ?? []) {
         if (child.type === 'element' && child.tagName === 'img') {
           const key = String((child.properties ?? {})['data-media-key'] ?? '')
           const aligned = alignmentTextAlign(layoutMap.get(key)?.alignment)
-          if (aligned) { textAlign = aligned; break }
+          if (aligned) return aligned
         }
       }
+      return undefined
+    }
+    const p: Components['p'] = ({ node, children }) => {
+      const textAlign = mediaAlign(node)
       return <p style={textAlign ? { textAlign } : undefined}>{children}</p>
+    }
+    // An explicit `[align:…]` on the line (already in `style`) wins.
+    const span: Components['span'] = ({ node, children, style }) => {
+      const textAlign = style?.textAlign ? undefined : mediaAlign(node)
+      return <span style={textAlign ? { ...style, textAlign } : style}>{children}</span>
     }
 
     const a: Components['a'] = ({ href = '', children }) => {
@@ -184,7 +220,7 @@ export function MarkdownLite({ content, noteId = '', lazy = true, fullscreen = f
           className={MdStyles.link}
           onClick={(e) => {
             e.preventDefault()
-            void openUrl(href)
+            void openLink(href, e.currentTarget.textContent ?? '')
           }}
         >
           {children}
@@ -259,8 +295,46 @@ export function MarkdownLite({ content, noteId = '', lazy = true, fullscreen = f
       return <TableEmbed csv={String(props.csv ?? '')} metaText={String(props.meta ?? '')} />
     }
 
+    const noteEmbed = ({ node }: { node?: HastElement }) => {
+      const props = hastProperties(node)
+      const key = String(props['data-media-key'] ?? '')
+      const box = (
+        <NoteEmbedBox
+          inner={String(props.inner ?? '')}
+          hostNoteId={noteId}
+          chain={embedChain}
+          mode={embeds}
+          editable={false}
+          width={layoutMap.get(key)?.width}
+          height={layoutMap.get(key)?.height}
+        />
+      )
+      const rowKeys = JSON.parse(String(props['data-row-keys'] ?? '[]')) as string[]
+      if (rowKeys.length < 2) return box
+      const total = rowKeys.reduce((sum, k) => sum + mediaWeight(layoutMap.get(k)), 0)
+      return <span className={MdStyles.mediaRowItem} style={mediaRowStyle(rowKeys.length, mediaWeight(layoutMap.get(key)), total)}>{box}</span>
+    }
+
+    // GFM renders task boxes as disabled inputs; enable them and report their
+    // index among this container's own boxes (nested embeds have their own root).
+    const input: Components['input'] = (props) => {
+      if (props.type !== 'checkbox' || !tasksOn) return <input {...props} />
+      return (
+        <input
+          type="checkbox"
+          checked={!!props.checked}
+          onChange={(e) => {
+            const own = Array.from(containerRef.current?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? [])
+              .filter((el) => el.closest('[data-task-root]') === containerRef.current)
+            toggleRef.current?.(own.indexOf(e.currentTarget))
+          }}
+        />
+      )
+    }
+
     return {
-      img, a, p, pre, code,
+      img, a, p, span, pre, code, input,
+      'jnana-note-embed': noteEmbed,
       'jnana-wikilink': wikilink,
       'jnana-timestamp': timestamp,
       'jnana-doc-ref': docRef,
@@ -269,10 +343,10 @@ export function MarkdownLite({ content, noteId = '', lazy = true, fullscreen = f
       'jnana-table': table,
     } as Components
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lazy, fullscreen, noteId, layoutMap])
+  }, [lazy, fullscreen, noteId, layoutMap, embedChain, embeds, tasksOn])
 
   return (
-    <div ref={containerRef} className={MdStyles.root}>
+    <div ref={containerRef} className={MdStyles.root} data-task-root="">
       <MemoizedMarkdown content={content} components={components} />
     </div>
   )

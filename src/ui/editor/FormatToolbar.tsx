@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
-import { Link2, Quote } from 'lucide-react'
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Link2, Quote } from 'lucide-react'
 import type { FormatKind } from '../../core/markdown/format'
 import { COLOR_PALETTE } from '../../core/markdown/colors'
 import type { LiveEditorHandle } from './LiveEditor'
@@ -13,7 +13,9 @@ interface Props {
   disabled?: boolean
 }
 
-const BUTTONS: { kind: FormatKind; label: ReactNode; title: string; style?: CSSProperties }[] = [
+type ButtonDef = { kind: FormatKind; label: ReactNode; title: string; style?: CSSProperties }
+
+const BUTTONS: ButtonDef[] = [
   { kind: 'bold', label: 'B', title: 'Bold', style: { fontWeight: 700 } },
   { kind: 'italic', label: 'I', title: 'Italic', style: { fontStyle: 'italic' } },
   { kind: 'strike', label: 'S', title: 'Strikethrough', style: { textDecoration: 'line-through' } },
@@ -27,25 +29,20 @@ const BUTTONS: { kind: FormatKind; label: ReactNode; title: string; style?: CSSP
   { kind: 'link', label: <Link2 size={15} />, title: 'Link' },
 ]
 
+export const ALIGN_BUTTONS: ButtonDef[] = [
+  { kind: 'alignLeft', label: <AlignLeft size={15} />, title: 'Align left' },
+  { kind: 'alignCenter', label: <AlignCenter size={15} />, title: 'Align centre' },
+  { kind: 'alignRight', label: <AlignRight size={15} />, title: 'Align right' },
+  { kind: 'alignJustify', label: <AlignJustify size={15} />, title: 'Justify' },
+]
+
 /** A row of markdown formatting buttons that wrap/prefix the live editor's
  *  current selection (see core/markdown/format.ts) — shared by NoteCreator,
  *  NoteItem's edit mode, and NoteModal's edit mode. */
 export function FormatToolbar({ editorRef, disabled }: Props) {
   return (
     <div className={styles.toolbar}>
-      {BUTTONS.map((b) => (
-        <button
-          key={b.kind}
-          type="button"
-          className={styles.btn}
-          style={b.style}
-          title={b.title}
-          disabled={disabled}
-          onClick={() => editorRef.current?.applyFormatAtSelection(b.kind)}
-        >
-          {b.label}
-        </button>
-      ))}
+      <FormatButtons buttons={BUTTONS} editorRef={editorRef} disabled={disabled} />
       <SwatchDropdown
         title="Text colour"
         glyph={<span className={styles.colorGlyph} aria-hidden="true">A</span>}
@@ -60,6 +57,33 @@ export function FormatToolbar({ editorRef, disabled }: Props) {
       />
     </div>
   )
+}
+
+/** Paragraph alignment (left / centre / right / justify) for the selected
+ *  lines — its own row so the Note tools rail can give it an Alignment section. */
+export function AlignToolbar({ editorRef, disabled }: Props) {
+  return (
+    <div className={styles.toolbar}>
+      <FormatButtons buttons={ALIGN_BUTTONS} editorRef={editorRef} disabled={disabled} />
+    </div>
+  )
+}
+
+function FormatButtons({ buttons, editorRef, disabled }: Props & { buttons: ButtonDef[] }) {
+  return buttons.map((b) => (
+    <button
+      key={b.kind}
+      type="button"
+      className={styles.btn}
+      style={b.style}
+      title={b.title}
+      aria-label={b.title}
+      disabled={disabled}
+      onClick={() => editorRef.current?.applyFormatAtSelection(b.kind)}
+    >
+      {b.label}
+    </button>
+  ))
 }
 
 interface SwatchDropdownProps {

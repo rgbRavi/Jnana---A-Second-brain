@@ -5,7 +5,7 @@ already moved on by the time this was built). **Vaults implemented too (v14)**, 
 Obsidian-style vaults** (each note/folder has a `vault_id`; a collapsible file-explorer sidebar with a
 vault switcher) — this **supersedes the "one global tree = one vault" decision below**, at the user's
 request. Vault scoping is now **app-wide**: /notes gallery, explorer, dashboard, main graph, search,
-workspaces, and AI/RAG all filter to the active vault (the working-notes desk / editor / command
+workspaces, and AI/RAG all filter to the active vault (the Desk / editor / command
 palette stay unscoped by design). **Vault import** + migrant-comfort items still to do.
 
 ### Why

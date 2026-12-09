@@ -16,7 +16,8 @@
  * and the rendering hooks (`registerNoteType`, `ui.registerWidget`,
  * `ui.registerRailPanel`) exist only on the main-thread runtime — calling them in a
  * `"runtime": "worker"` plugin throws. Everything declarative (`registerSettings`,
- * `registerBlockPanel`, `registerFence`) works on both runtimes.
+ * `registerBlockPanel`, `registerDashboardCard`, `registerFence`) works on both
+ * runtimes.
  */
 declare namespace Jnana {
   /** A note, as plugins see it. */
@@ -119,6 +120,19 @@ declare namespace Jnana {
    *  replaces its contents — that is how you update it. Both runtimes. */
   interface PluginBlockPanel {
     id: string
+    title: string
+    blocks: PluginBlock[]
+    /** A `button` block was pressed. */
+    onAction?: (actionId: string) => void
+  }
+
+  /** A Home dashboard card described as blocks. It lands below the user's cards,
+   *  and they can move, resize, collapse or hide it. Registering the same id again
+   *  replaces its contents. At most 3 per plugin. Both runtimes. */
+  interface PluginDashboardCard {
+    /** Unique within your plugin. Letters, digits, . : - _ (max 64). */
+    id: string
+    /** Card header. Trimmed to 40 characters. */
     title: string
     blocks: PluginBlock[]
     /** A `button` block was pressed. */
@@ -306,6 +320,8 @@ declare namespace Jnana {
     registerRailPanel(panel: PluginRailPanel): void
     /** Both runtimes. */
     registerBlockPanel(panel: PluginBlockPanel): void
+    /** Both runtimes. At most 3 per plugin. Registering the same id again replaces it. */
+    registerDashboardCard(card: PluginDashboardCard): void
     /** Both runtimes. */
     registerFence(fence: PluginFence): void
     /** Both runtimes. At most 3 per slot. Registering the same id again replaces it. */
@@ -331,6 +347,7 @@ declare namespace Jnana {
   type MotionAnchor =
     | 'sidebar' | 'sidebar.notes' | 'main' | 'composer' | 'composer.pill' | 'trash'
     | 'note' | 'notes.list' | 'editor' | 'folder' | 'graph' | 'rail'
+    | 'rail.links' | 'links.outgoing' | 'links.out'
 
   /**
    * `ctx.motion` — needs the `motion` permission, main-thread runtime only.
@@ -354,11 +371,13 @@ declare namespace Jnana {
     listen(anchor: MotionAnchor | string, type: string, handler: (el: HTMLElement, event: Event) => void): () => void
     /** min 250ms */
     every(ms: number, fn: () => void): () => void
-    idle(ms: number, fn: () => void): () => void
+    /** `fn` after `ms` with no input; `onWake`: first input after `fn` fired — use it to dismiss an idle effect (runs even under reduced motion). */
+    idle(ms: number, fn: () => void, onWake?: () => void): () => void
     /**
      * Claim an app moment — an event such as `note:trashing`, `note:created`,
      * `note:restored`, `note:favourited`, `note:tagged`, `note:moved`,
-     * `quiz:completed`, `composer:saving`, `route:changed` (list: lib/motion/moments.ts).
+     * `quiz:completed`, `composer:saving`, `route:changed`, `link:created`, `link:removed`,
+     * `vault:switched`, `workspace:scoped`, `pane:opened` (list: lib/motion/moments.ts).
      * Only ONE claimant plays per moment: the user's pick in Settings → Appearance →
      * Motion, else a third-party plugin over a built-in, else plugin-id order.
      * Use this, not `ctx.bus.on`, for anything you animate. Returns an unclaim. (v2)

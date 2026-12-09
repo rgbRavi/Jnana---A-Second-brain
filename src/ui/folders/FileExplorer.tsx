@@ -67,7 +67,7 @@ export function FileExplorer() {
 
   const activeVault = vaults.find((v) => v.id === activeVaultId)
 
-  // "Reveal in file explorer" (e.g. the Working Notes tab menu): un-collapse (or, in
+  // "Reveal in file explorer" (e.g. the Desk tab menu): un-collapse (or, in
   // auto-hide mode, pop it open for a moment), then hand the note to the tree — which
   // may only mount after this render.
   const { peek } = reveal

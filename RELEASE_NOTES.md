@@ -21,11 +21,12 @@ Jnana is a local-first desktop knowledge app for students and researchers, built
 - Hybrid markdown support: headings, bold/italic, lists, blockquotes, code, tables, strikethrough, task lists.
 - Live editor with formatting toolbar, context menu, and inline slash-command menu.
 - `[[wikilink]]` autocomplete with live note search and create-on-demand.
-- Working Notes desk with tabs, split panes, autosave, and restored layout on relaunch.
+- Desk with tabs, split panes, autosave, and restored layout on relaunch.
 - Peek modal for quick note reading, with full-screen expansion and jump-to-edit support.
 
 #### Media & Documents
 - Embed local images, video, audio, YouTube, PDFs, and web previews.
+- Themed audio player with 15-second skips, speed, volume, and Copy timestamp.
 - Persistent media layout with resize, alignment, and drag-to-arrange support in editor mode.
 - PDF viewer with thumbnail previews and highlight annotations.
 - Document import and conversion support for PDF and common office formats.
@@ -63,7 +64,7 @@ Jnana is a local-first desktop knowledge app for students and researchers, built
   consistent-snapshot backup/restore is available in Settings → Import / Export.
 
 ### Platform & Technology
-- Tauri v2 desktop shell for Windows.
+- Tauri v2 desktop shell: Windows 10/11 (tested); Linux and macOS 12+ (experimental).
 - React 19 + TypeScript frontend.
 - Rust backend with SQLite via `rusqlite` and custom commands.
 - `react-markdown` + `remark-gfm` with a custom plugin for app-specific markdown tokens.
@@ -72,7 +73,7 @@ Jnana is a local-first desktop knowledge app for students and researchers, built
 ### Notes
 - Everything is local-first; no user data is uploaded unless configured for cloud AI providers.
 - AI and transcription are optional; local Whisper server and Ollama support are available.
-- Current schema version is 18, with migrations supporting themes, media layout, workspaces, AI features, folders/vaults, plugins, and Trash/soft-delete.
+- Current schema version is 24, with migrations supporting themes, media layout, workspaces, AI features, folders/vaults, plugins, and Trash/soft-delete.
 
 ---
 

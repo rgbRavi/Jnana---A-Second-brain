@@ -6,7 +6,7 @@ import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { readText } from '@tauri-apps/plugin-clipboard-manager'
 import {
   Bot, Brain, ChevronRight, FileText, Globe, Image as ImageIcon, Lightbulb, MessageSquare, Microscope, MoreHorizontal, Music,
-  NotebookPen, Paperclip, Puzzle, Palette, ScrollText, SlidersHorizontal, Layers,
+  NotebookPen, Paperclip, Puzzle, Palette, SlidersHorizontal, Layers,
   Sparkles, Square, Wrench, X,
 } from 'lucide-react'
 import type { AiPreset, AiPresetView } from '../../types'
@@ -27,7 +27,6 @@ import { GroundingScope } from './GroundingScope'
 import type { AiLayer } from '../../core/ai/aiLayers'
 import { FocusedContent } from './FocusedMenu'
 import { StylesBody, SkillsBody } from './PresetPicker'
-import { RulesBody } from './RulesPicker'
 import styles from './Ai.module.css'
 
 interface Props {
@@ -69,7 +68,7 @@ interface Props {
   onPasteFiles: (files: File[]) => void
   /** Files dropped onto the composer from the OS. */
   onDropPaths: (paths: string[]) => void
-  // Capabilities: styles + skills (presets) and rules.
+  // Capabilities: styles + skills (presets).
   stylePresets: AiPreset[]
   skillPresets: AiPreset[]
   styleId: string
@@ -77,9 +76,6 @@ interface Props {
   skillIds: string[]
   onSkillIds: (ids: string[]) => void
   onPresetsChanged: () => void
-  vaultId: string
-  ruleIds: string[]
-  onRuleIds: (ids: string[]) => void
   // Focused (grounded) mode: arm an action over a note scope; the shared Send runs it.
   focus: FocusState
   onFocus: (updater: (f: FocusState) => FocusState) => void
@@ -209,15 +205,12 @@ function CapabilitiesContent(props: {
   skillIds: string[]
   onSkillIds: (ids: string[]) => void
   onPresetsChanged: () => void
-  vaultId: string
-  ruleIds: string[]
-  onRuleIds: (ids: string[]) => void
   convPrompt: string
   onConvPrompt: (v: string) => void
   onConvPromptCommit: () => void
   promptBase?: string
 }) {
-  const [view, setView] = useState<'root' | 'rules' | 'styles' | 'skills' | 'conversation'>('root')
+  const [view, setView] = useState<'root' | 'styles' | 'skills' | 'conversation'>('root')
   const activeStyle = props.stylePresets.find((s) => s.id === props.styleId)
   const skillCount = props.skillIds.filter((id) => props.skillPresets.some((s) => s.id === id)).length
   const back = () => setView('root')
@@ -227,14 +220,6 @@ function CapabilitiesContent(props: {
       <>
         <MenuHeader icon={<MessageSquare size={15} />} title="Conversation instructions" onBack={back} />
         <ConvPromptField {...props} />
-      </>
-    )
-  }
-  if (view === 'rules') {
-    return (
-      <>
-        <MenuHeader icon={<ScrollText size={15} />} title="Rules" onBack={back} />
-        <RulesBody vaultId={props.vaultId} selectedIds={props.ruleIds} onSelectedIds={props.onRuleIds} />
       </>
     )
   }
@@ -261,13 +246,6 @@ function CapabilitiesContent(props: {
         active={!!props.convPrompt.trim()}
         trailing={<ChevronRight size={13} />}
         onClick={() => setView('conversation')}
-      />
-      <MenuRow
-        icon={<ScrollText size={15} />} label="Rules"
-        badge={props.ruleIds.length || undefined}
-        trailing={<ChevronRight size={13} />}
-        active={props.ruleIds.length > 0}
-        onClick={() => setView('rules')}
       />
       <MenuRow
         icon={<Palette size={15} />} label="Response style"
@@ -431,9 +409,6 @@ export function ChatComposer({
   skillIds,
   onSkillIds,
   onPresetsChanged,
-  vaultId,
-  ruleIds,
-  onRuleIds,
   focus,
   onFocus,
   projectName,
@@ -469,6 +444,8 @@ export function ChatComposer({
       const el = document.elementFromPoint(p.x / dpr, p.y / dpr)
       return !!el && !!boxRef.current?.contains(el)
     }
+    // Browser dev / tests have no webview — nothing to subscribe to.
+    if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return () => {}
     void getCurrentWebview()
       .onDragDropEvent((event) => {
         const payload = event.payload
@@ -498,7 +475,7 @@ export function ChatComposer({
 
   const styleActive = stylePresets.some((s) => s.id === styleId)
   const skillCount = skillIds.filter((id) => skillPresets.some((s) => s.id === id)).length
-  const capBadge = ruleIds.length + skillCount + (styleActive ? 1 : 0) + (convPrompt.trim() ? 1 : 0)
+  const capBadge = skillCount + (styleActive ? 1 : 0) + (convPrompt.trim() ? 1 : 0)
   const activePreset = chatPresets.find((p) => p.id === activeChatPresetId)
   const presetLabel = activePreset?.name ?? (model.length > 24 ? model.slice(0, 23) + '…' : model || 'Model')
   const moreCount = (canThink && think ? 1 : 0) + (deepResearch ? 1 : 0) + (agent ? 1 : 0) + (webMode !== 'off' ? 1 : 0)
@@ -552,9 +529,6 @@ export function ChatComposer({
             skillIds={skillIds}
             onSkillIds={onSkillIds}
             onPresetsChanged={onPresetsChanged}
-            vaultId={vaultId}
-            ruleIds={ruleIds}
-            onRuleIds={onRuleIds}
             convPrompt={convPrompt}
             onConvPrompt={onConvPrompt}
             onConvPromptCommit={onConvPromptCommit}
@@ -648,7 +622,6 @@ export function ChatComposer({
         deepResearch={deepResearch}
         projectName={projectName}
         presetsOn={styleActive || skillCount > 0}
-        rulesOn={ruleIds.length > 0}
         onOpenFocused={() => setFocusedOpen(true)}
         onFocusOff={() => { onFocus((f) => ({ ...f, action: null })); closeFocusPanel() }}
         onAgentOff={() => onAgentChange(false)}
@@ -759,7 +732,6 @@ function ModeLine(props: {
   deepResearch: boolean
   projectName?: string
   presetsOn: boolean
-  rulesOn: boolean
   onOpenFocused: () => void
   aiLayers: AiLayer[]
   onAiLayersOpen?: () => void
@@ -768,7 +740,7 @@ function ModeLine(props: {
   onWebOff: () => void
   onDeepResearchOff: () => void
 }) {
-  const { focus, projectName, presetsOn, rulesOn } = props
+  const { focus, projectName, presetsOn } = props
   let icon: React.ReactNode
   let label: string
   let detail: React.ReactNode
@@ -786,7 +758,6 @@ function ModeLine(props: {
     grounded = true
     if (projectName) ignored.push('project instructions')
     if (presetsOn) ignored.push('styles & skills')
-    if (rulesOn) ignored.push('rules')
     const origin = quizOriginOf(focus)
     searchesNotes = origin === 'notes' && focus.scopeKind === 'topic'
     detail = focus.action === 'quiz' && origin !== 'notes'

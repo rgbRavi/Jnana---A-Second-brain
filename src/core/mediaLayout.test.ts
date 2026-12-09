@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const invokeMock = vi.fn()
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }))
 
-import { getMediaLayout, setMediaLayout, mediaLayoutStyle, alignmentTextAlign } from './mediaLayout'
+import { getMediaLayout, setMediaLayout, mediaLayoutStyle, alignmentTextAlign, mediaRowStyle, mediaWeight, rowWidthForDisplay } from './mediaLayout'
 
 describe('core/mediaLayout', () => {
   beforeEach(() => {
@@ -72,5 +72,21 @@ describe('alignmentTextAlign', () => {
     expect(alignmentTextAlign('center')).toBe('center')
     expect(alignmentTextAlign('right')).toBe('right')
     expect(alignmentTextAlign(undefined)).toBeUndefined()
+  })
+})
+
+describe('shared media rows', () => {
+  it('caps each embed at its weight share of the line, minus the gaps', () => {
+    expect(mediaRowStyle(2, 300, 900)?.maxWidth).toBe('calc((100% - 16px) * ' + 300 / 900 + ')')
+    expect(mediaRowStyle(1, 300, 300)).toBeUndefined()
+    expect(mediaWeight(undefined)).toBe(480)
+  })
+
+  it('maps a shown size back to the width that produces it', () => {
+    // Row fits: the width is what you see.
+    expect(rowWidthForDisplay(200, 300, 600)).toBe(200)
+    // Overfull: shown = available * w / (w + rest) must round-trip.
+    const w = rowWidthForDisplay(400, 300, 600)
+    expect((600 * w) / (w + 300)).toBeCloseTo(400)
   })
 })

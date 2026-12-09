@@ -13,7 +13,13 @@ vi.mock('../lib/noteTypes', () => ({
   getNoteType: (n: { kind?: string | null }) => (n.kind === 'canvas' ? { toExportMarkdown: (x: Note) => x.content } : undefined),
 }))
 
+vi.mock('./workspaces', async (orig) => ({
+  ...(await orig<typeof import('./workspaces')>()),
+  noteWorkspaceNames: vi.fn(async () => new Map()),
+}))
+
 import { invoke } from '@tauri-apps/api/core'
+import { noteWorkspaceNames } from './workspaces'
 import { toast } from '../lib/toast'
 import { exportNoteContent, exportNotes, safeName, toExportMarkdown } from './export'
 
@@ -76,6 +82,28 @@ describe('exportNoteContent', () => {
     expect(content.indexOf('---')).toBeLessThan(content.indexOf('# My Note'))
   })
 
+  it('frontmatter lists workspaces after tags', () => {
+    const { content } = exportNoteContent(note({ tags: ['study'] }), 'assets', undefined, () => ['Physics 201', 'Exam prep'])
+    expect(content).toContain('tags: ["study"]\nworkspaces: ["Exam prep", "Physics 201"]\nid:')
+  })
+
+  it('no workspaces, no line', () => {
+    const base = exportNoteContent(note()).content
+    expect(base).not.toContain('workspaces:')
+    expect(exportNoteContent(note(), 'assets', undefined, () => []).content).toBe(base)
+    expect(exportNoteContent(note(), 'assets', undefined, () => undefined).content).toBe(base)
+  })
+
+  it('control characters stay on one frontmatter line', () => {
+    const { content } = exportNoteContent(note({ title: 'a\nb\tc\u0001' }))
+    expect(content).toContain('title: "a\\nb\\tc\\x01"')
+  })
+
+  it('workspace names are YAML-safe', () => {
+    const { content } = exportNoteContent(note(), 'assets', undefined, () => ['a: b', 'say "hi"', ' lead'])
+    expect(content).toContain('workspaces: [" lead", "a: b", "say \\"hi\\""]')
+  })
+
   it('omits the tags line when there are none', () => {
     const { content } = exportNoteContent(note({ tags: [] }))
     expect(content).not.toContain('tags:')
@@ -132,6 +160,16 @@ describe('exportNoteContent', () => {
 })
 
 describe('exportNotes', () => {
+  it('still writes when membership cannot be read', async () => {
+    vi.mocked(noteWorkspaceNames).mockRejectedValueOnce(new Error('db locked'))
+    vi.mocked(invoke).mockResolvedValue({ written: 1, failed: [] })
+    const res = await exportNotes([mk('a', 'A')])
+    expect(res?.count).toBe(1)
+    const files = (vi.mocked(invoke).mock.calls[vi.mocked(invoke).mock.calls.length - 1][1] as { files: { content: string }[] }).files
+    expect(files).toHaveLength(1)
+    expect(files[0].content).not.toContain('workspaces:')
+  })
+
   it('counts written files and names the ones that failed', async () => {
     vi.mocked(invoke).mockResolvedValue({ written: 1, failed: ['B.md'] })
     const res = await exportNotes([mk('a', 'A'), mk('b', 'B')])

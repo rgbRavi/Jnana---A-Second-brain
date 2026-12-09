@@ -7,7 +7,8 @@ const openUrl = vi.fn()
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: (u: string) => openUrl(u) }))
 vi.mock('../ipc', () => ({ invoke: vi.fn() }))
 
-import { openWebPage } from './web'
+import { invoke } from '../ipc'
+import { fetchPageText, openWebPage } from './web'
 
 describe('openWebPage', () => {
   beforeEach(() => openUrl.mockReset())
@@ -17,5 +18,13 @@ describe('openWebPage', () => {
     expect(openUrl).not.toHaveBeenCalled()
     await openWebPage('https://a.b')
     expect(openUrl).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('fetchPageText', () => {
+  it('passes plain text through and parses HTML locally', async () => {
+    vi.mocked(invoke).mockResolvedValueOnce({ url: 'https://a.b/t.txt', contentType: 'text/plain', body: 'hello' })
+    expect(await fetchPageText('https://a.b/t.txt')).toEqual({ url: 'https://a.b/t.txt', title: '', text: 'hello' })
+    expect(invoke).toHaveBeenCalledWith('fetch_page_html', { url: 'https://a.b/t.txt' })
   })
 })

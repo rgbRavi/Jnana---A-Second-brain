@@ -3,6 +3,7 @@
 
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { invoke } from '../ipc'
+import { PAGE_MAX_CHARS, pageFromHtml } from './readable'
 
 export interface SearchHit {
   title: string
@@ -22,7 +23,14 @@ export interface PageText {
 export const webSearch = (query: string, count: number) =>
   invoke<SearchHit[]>('web_search', { query, count })
 
-export const fetchPageText = (url: string) => invoke<PageText>('fetch_page_text', { url })
+/** Fetch a page in Rust (public-address guard, 3 MiB cap) and read it here as Markdown. */
+export async function fetchPageText(url: string): Promise<PageText> {
+  const page = await invoke<{ url: string; contentType: string; body: string }>('fetch_page_html', { url })
+  if (page.contentType.startsWith('text/plain')) {
+    return { url: page.url, title: '', text: page.body.slice(0, PAGE_MAX_CHARS) }
+  }
+  return pageFromHtml(page.body, page.url)
+}
 
 /** Open a source in the system browser; anything but http(s) is ignored. */
 export async function openWebPage(url: string): Promise<void> {

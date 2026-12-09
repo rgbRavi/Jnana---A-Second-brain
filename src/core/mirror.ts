@@ -12,11 +12,12 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { DEFAULT_VAULT_ID, type Folder, type Note, type Vault } from '../types'
 import { getNoteType } from '../lib/noteTypes'
 import { toast } from '../lib/toast'
-import { log } from '../lib/logger'
+import { log, scopedLog } from '../lib/logger'
 import { exportNoteContent, safeName } from './export'
 import { listVaults } from './vaults'
 import { listFolders } from './folders'
 import { getAllNotes } from './notes'
+import { noteWorkspaceNames, workspaceNamesFor } from './workspaces'
 
 /** note id → `/`-separated path written for it, relative to the mirror folder. */
 export type MirrorIndex = Record<string, string>
@@ -202,6 +203,40 @@ function readNotes(): Promise<Note[]> {
   })
 }
 
+type Membership = Awaited<ReturnType<typeof noteWorkspaceNames>>
+// Workspace membership as last read. Saves reuse it; only mirrorMembership
+// (on workspace:changed) refreshes it and rewrites the notes that differ.
+let membership: Membership | null = null
+let membershipWarned = false
+/** The cached map, loaded on first use; unreadable membership just omits the field (warned once). */
+async function currentMembership(): Promise<Membership> {
+  if (membership) return membership
+  try {
+    return (membership = await noteWorkspaceNames())
+  } catch (err) {
+    if (!membershipWarned) {
+      membershipWarned = true
+      scopedLog('mirror').warn('workspace membership unreadable; mirroring without it', err)
+    }
+    return new Map()
+  }
+}
+
+/** Test hook: forget the cached membership. */
+export function resetMembershipCache(): void {
+  membership = null
+  membershipWarned = false
+}
+
+/** exportNoteContent's membership lookup for the given notes. */
+function workspacesFor(map: Membership, notes: Note[]): (id: string) => string[] {
+  const byId = new Map(notes.map((n) => [n.id, n]))
+  return (id) => {
+    const n = byId.get(id)
+    return n ? workspaceNamesFor(map, n) : []
+  }
+}
+
 async function titleLookup(): Promise<(id: string) => string | undefined> {
   if (!titles) titles = new Map((await readNotes()).map((n) => [n.id, n.title]))
   const map = titles
@@ -276,30 +311,34 @@ async function removeFiles(dir: string, names: string[]): Promise<void> {
   if (refused.length) reportRefused(refused, 'delete')
 }
 
+/** The write path for one note; runs inside the queue. Resolves false when the OS refused the write. */
+async function writeNote(dir: string, note: Note, prevTitle?: string): Promise<boolean> {
+  const plan = planSave(loadIndex(dir), note, await loadTree(false))
+  if (plan.remove && plan.removeFirst) await removeFiles(dir, [plan.remove])
+  if (plan.write) {
+    const { content, assets } = exportNoteContent(note, assetDirFor(plan.write), note.kind ? await titleLookup() : undefined, workspacesFor(await currentMembership(), [note]))
+    const refused = await exportFiles(dir, [{ name: plan.write, content }], assets)
+    // Keep the index entry (and the old copy, unless a case-only rename
+    // already removed it); the next save tries again.
+    if (refused.length) return false
+  }
+  if (plan.remove && !plan.removeFirst) await removeFiles(dir, [plan.remove])
+  saveIndex(dir, plan.index)
+  pending.delete(note.id)
+  // A renamed note changes the [[Title]] its canvases show; rewrite those (queued after this job).
+  const renamed = prevTitle !== undefined && prevTitle !== note.title
+  if ((plan.remove || renamed) && typed) {
+    for (const t of typed.values()) if (t.id !== note.id && (t.content ?? '').includes(note.id)) void mirrorNote(dir, t)
+  }
+  return true
+}
+
 /** Write (or rename/move) one note's file. Never rejects: failures are reported and caught up later. */
 export function mirrorNote(dir: string, note: Note): Promise<void> {
   const prevTitle = titles?.get(note.id)
   titles?.set(note.id, note.title)
   if (note.kind) typed?.set(note.id, note)
-  return enqueue(async () => {
-    const plan = planSave(loadIndex(dir), note, await loadTree(false))
-    if (plan.remove && plan.removeFirst) await removeFiles(dir, [plan.remove])
-    if (plan.write) {
-      const { content, assets } = exportNoteContent(note, assetDirFor(plan.write), note.kind ? await titleLookup() : undefined)
-      const refused = await exportFiles(dir, [{ name: plan.write, content }], assets)
-      // Keep the index entry (and the old copy, unless a case-only rename
-      // already removed it); the next save tries again.
-      if (refused.length) return
-    }
-    if (plan.remove && !plan.removeFirst) await removeFiles(dir, [plan.remove])
-    saveIndex(dir, plan.index)
-    pending.delete(note.id)
-    // A renamed note changes the [[Title]] its canvases show; rewrite those (queued after this job).
-    const renamed = prevTitle !== undefined && prevTitle !== note.title
-    if ((plan.remove || renamed) && typed) {
-      for (const t of typed.values()) if (t.id !== note.id && (t.content ?? '').includes(note.id)) void mirrorNote(dir, t)
-    }
-  }).then(
+  return enqueue(async () => void (await writeNote(dir, note, prevTitle))).then(
     () => succeeded(dir),
     (err) => failed(dir, err, note.id),
   )
@@ -340,6 +379,9 @@ export function mirrorAll(
     titles = new Map(notes.map((n) => [n.id, n.title]))
     typed = new Map(notes.filter((n) => n.kind).map((n) => [n.id, n]))
     const titleOf = (id: string) => titles?.get(id)
+    // A full rewrite re-reads membership: the cache is only kept fresh while mirroring is on.
+    if (rewrite) membership = null
+    const wsOf = workspacesFor(await currentMembership(), notes)
     const before = loadIndex(dir)
     let index = before
     const files = [{ name: MIRROR_README, content: README_TEXT }]
@@ -363,7 +405,7 @@ export function mirrorAll(
       if (plan.remove) (plan.removeFirst ? removeFirst.push(plan.remove) : removeAfter.push({ id: n.id, path: plan.remove }))
       const unchanged = plan.write === before[n.id]
       if (!plan.write || (unchanged && !rewrite && !pending.has(n.id))) continue
-      const out = exportNoteContent(n, assetDirFor(plan.write), titleOf)
+      const out = exportNoteContent(n, assetDirFor(plan.write), titleOf, wsOf)
       files.push({ name: plan.write, content: out.content })
       owner.set(plan.write, n.id)
       out.assets.forEach((a) => assets.add(a))
@@ -407,6 +449,82 @@ export async function remirror(dir: string): Promise<void> {
   } catch (err) {
     failed(dir, err)
   }
+}
+
+/**
+ * Bump whenever exported frontmatter/content format changes: every mirror gets
+ * one full rewrite at the next startup (see startupMirror).
+ * 3: v24 collections → tags (notes gained tags, so frontmatter changed).
+ */
+export const MIRROR_FORMAT = 3
+const FORMAT_KEY = 'jnana.mirror.format'
+
+/**
+ * Startup catch-up: a full rewrite once per MIRROR_FORMAT (so existing files gain
+ * new fields), otherwise a plain remirror. The format is recorded only after the
+ * rewrite succeeds, so a failure retries next launch. Never rejects.
+ */
+export async function startupMirror(dir: string): Promise<void> {
+  let stored = 0
+  try {
+    stored = Number(localStorage.getItem(FORMAT_KEY)) || 0
+  } catch { /* storage unavailable: rewrite */ }
+  if (stored >= MIRROR_FORMAT) return remirror(dir)
+  try {
+    await mirrorAll(dir, readNotes)
+    try {
+      localStorage.setItem(FORMAT_KEY, String(MIRROR_FORMAT))
+    } catch { /* retried next launch */ }
+  } catch (err) {
+    failed(dir, err)
+  }
+}
+
+/**
+ * After a workspace change: rewrite only the mirrored notes whose workspace
+ * names changed (a rename changes every member's). The first call just primes
+ * the cache and writes nothing. Never rejects.
+ */
+export function mirrorMembership(dir: string): Promise<void> {
+  return enqueue(async () => {
+    let next: Membership
+    try {
+      next = await noteWorkspaceNames()
+    } catch (err) {
+      if (!membershipWarned) {
+        membershipWarned = true
+        scopedLog('mirror').warn('workspace membership unreadable; keeping the last known', err)
+      }
+      return
+    }
+    const prev = membership
+    if (!prev) {
+      membership = next
+      return
+    }
+    // Sorted: list_workspaces orders by updated_at, so an icon/colour edit reorders the lists.
+    const raw = (m: Membership, id: string) => JSON.stringify((m.get(id) ?? []).map((w) => `${w.vaultId}\u0000${w.name}`).sort())
+    const index = loadIndex(dir)
+    const maybe = new Set([...prev.keys(), ...next.keys()].filter((id) => id in index && raw(prev, id) !== raw(next, id)))
+    const notes = maybe.size ? (await readNotes()).filter((n) => maybe.has(n.id)) : []
+    membership = next
+    let lost: unknown
+    for (const n of notes) {
+      if (workspaceNamesFor(prev, n).join('\n') === workspaceNamesFor(next, n).join('\n')) continue
+      // One bad file must not drop the rest; the cache already equals `next`, so mark it for catch-up.
+      try {
+        if (!(await writeNote(dir, n))) pending.add(n.id)
+      } catch (err) {
+        pending.add(n.id)
+        lost ??= err
+      }
+    }
+    // Rethrown once so the outage is reported once, and no catch-up runs while it's still down.
+    if (lost !== undefined) throw lost
+  }).then(
+    () => succeeded(dir),
+    (err) => failed(dir, err),
+  )
 }
 
 export async function pickMirrorFolder(): Promise<string | null> {

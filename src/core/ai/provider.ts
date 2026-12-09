@@ -406,7 +406,7 @@ export async function chatWithTools(
   messages: AgentMessage[],
   tools: ToolDef[],
   opts?: { temperature?: number },
-): Promise<{ content: string; toolCalls: ToolCall[] }> {
+): Promise<{ content: string; reasoning: string; toolCalls: ToolCall[] }> {
   const toolsPayload = tools.map((t) => ({
     type: 'function',
     function: { name: t.name, description: t.description, parameters: t.parameters },
@@ -426,11 +426,20 @@ export async function chatWithTools(
       body.tool_choice = 'auto'
     }
     const data = await aiPostJson<{
-      choices: { message: { content: string | null; tool_calls?: { id: string; function: { name: string; arguments: string } }[] } }[]
+      choices: {
+        message: {
+          content: string | null
+          reasoning_content?: string | null
+          reasoning?: string | null
+          tool_calls?: { id: string; function: { name: string; arguments: string } }[]
+        }
+      }[]
     }>('chat', '/chat/completions', body)
     const msg = data.choices[0]?.message
     return {
       content: msg?.content ?? '',
+      // DeepSeek `reasoning_content`, OpenRouter `reasoning` — shown apart, never in the reply.
+      reasoning: msg?.reasoning_content || msg?.reasoning || '',
       toolCalls: (msg?.tool_calls ?? []).map((tc) => ({
         id: tc.id,
         name: tc.function.name,
@@ -448,11 +457,12 @@ export async function chatWithTools(
   }
   if (toolsPayload.length) ollamaBody.tools = toolsPayload
   const data = await aiPostJson<{
-    message: { content?: string; tool_calls?: { id?: string; function: { name: string; arguments: unknown } }[] }
+    message: { content?: string; thinking?: string; tool_calls?: { id?: string; function: { name: string; arguments: unknown } }[] }
   }>('chat', '/api/chat', ollamaBody)
   const msg = data.message
   return {
     content: msg?.content ?? '',
+    reasoning: msg?.thinking ?? '',
     toolCalls: (msg?.tool_calls ?? []).map((tc, i) => ({
       id: tc.id ?? `call_${i}`,
       name: tc.function.name,

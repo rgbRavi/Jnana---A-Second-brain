@@ -6,6 +6,11 @@ import { Download, Folder, Trash2, X } from 'lucide-react'
 import { useNotesContext } from '../../context/NotesContext'
 import { DEFAULT_VAULT_ID, type Note } from '../../types'
 import { useActiveVaultId } from '../../hooks/useVaults'
+import { useScopedNoteIds } from '../../hooks/useScopedNoteIds'
+import { useWorkspaces } from '../../hooks/useWorkspaces'
+import { setWorkspaceScope } from '../../hooks/useWorkspaceScope'
+import { inScope } from '../../lib/scopeNotes'
+import { ScopeChip } from '../../ui/ScopeChip'
 import { NoteItem } from '../../ui/editor/NoteItem'
 import { NoteModal } from '../../ui/NoteModal'
 import { eventBus } from '../../lib/eventBus'
@@ -43,13 +48,17 @@ function ClearOnEscape({ onClear }: { onClear: () => void }) {
 }
 
 function Notes() {
-  const { notes: allNotes, loading, error, reload, update, remove, updateTags, create } = useNotesContext()
+  const { notes: allNotes, loading: notesLoading, error, reload, update, remove, updateTags, create } = useNotesContext()
   // The gallery is scoped to the active vault (Obsidian-style) — switching vaults
   // in the file explorer swaps which notes appear here.
   const activeVaultId = useActiveVaultId()
+  const { workspaceId, noteIds, loading: scopeLoading } = useScopedNoteIds()
+  const { workspaces } = useWorkspaces()
+  const scopeName = workspaceId ? workspaces.find((w) => w.id === workspaceId)?.name ?? 'this workspace' : null
+  const loading = notesLoading || scopeLoading
   const notes = useMemo(
-    () => allNotes.filter((n) => (n.vaultId ?? DEFAULT_VAULT_ID) === activeVaultId),
-    [allNotes, activeVaultId],
+    () => inScope(allNotes.filter((n) => (n.vaultId ?? DEFAULT_VAULT_ID) === activeVaultId), noteIds),
+    [allNotes, activeVaultId, noteIds],
   )
   const [expandedNoteId, setExpandedNoteId] = useState<string | null>(null)
   const [workspaceMenuNoteIds, setWorkspaceMenuNoteIds] = useState<string[] | null>(null)
@@ -241,6 +250,20 @@ function Notes() {
     )
   }, [selectedNotes, remove, clearSelection])
 
+  // Stable bulk-action bundle for the card context menu (reads live state via refs so
+  // memo(NoteItem) isn't defeated by every selection change).
+  const bulkRef = useRef({ size: 0, deleteSelected, downloadSelected, ids: [] as string[] })
+  bulkRef.current = { size: selected.size, deleteSelected, downloadSelected, ids: [...selected] }
+  const bulk = useMemo(
+    () => ({
+      size: () => bulkRef.current.size,
+      addToWorkspace: () => setWorkspaceMenuNoteIds(bulkRef.current.ids),
+      exportSelected: () => void bulkRef.current.downloadSelected(),
+      deleteSelected: () => void bulkRef.current.deleteSelected(),
+    }),
+    [],
+  )
+
   // All user tags across notes, for the tag picker.
   const allTags = useMemo(() => {
     const set = new Set<string>()
@@ -306,6 +329,8 @@ function Notes() {
       />
       {filtersOpen && <NotesFilterBar allTags={allTags} prefsKey={NOTES_PREFS_KEY} />}
 
+      <ScopeChip />
+
       <div className={NoteStyles.notesScroll} data-anchor="notes.list">
         {loading && <p className={NoteStyles.noteEmpty}>Loading…</p>}
         {!loading && error && (
@@ -316,19 +341,21 @@ function Notes() {
         )}
         {!loading && !error && notes.length === 0 && (
           <div className={NoteStyles.emptyState}>
-            <p>No notes in this vault yet.</p>
+            <p>{scopeName ? `No notes in ${scopeName} yet.` : 'No notes in this vault yet.'}</p>
             <button className={NoteStyles.emptyBtn} onClick={openComposer}>New note</button>
+            {scopeName && <button className={NoteStyles.emptyBtn} onClick={() => setWorkspaceScope(null)}>Show all notes</button>}
           </div>
         )}
         {!loading && !error && notes.length > 0 && visible.length === 0 && (
           <div className={NoteStyles.emptyState}>
-            <p>No notes match your search or filters.</p>
+            <p>{scopeName ? `No notes in ${scopeName} match.` : 'No notes match your search or filters.'}</p>
             <button
               className={NoteStyles.emptyBtn}
               onClick={() => { resetNotesFilter(NOTES_PREFS_KEY); setSearch('') }}
             >
               Clear filters
             </button>
+            {scopeName && <button className={NoteStyles.emptyBtn} onClick={() => setWorkspaceScope(null)}>Show all notes</button>}
           </div>
         )}
 
@@ -378,6 +405,7 @@ function Notes() {
               onExpand={handleExpand}
               selected={selected.has(note.id)}
               onSelect={handleSelect}
+              bulk={bulk}
             />
           ))}
         </div>

@@ -1,6 +1,192 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Copyright (c) 2026 Jnana Project */
 
+/* The viewer doesn't scroll itself — its host (fullscreen overlay, canvas node)
+   does. align-items: flex-start + auto margins on .page centre a page that fits
+   and let a zoomed page overflow to the right only, so its left edge stays
+   reachable (plain `center` would clip it). */
+.viewer {
+  background: var(--surface-2);
+  border-radius: var(--radius-md);
+  padding: 0 20px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.viewer:focus {
+  outline: none;
+}
+
+.controls {
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 25;
+  align-self: stretch;
+  /* Span the viewer's side padding too, so pages scroll fully under the bar. */
+  margin: 0 -20px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  /* Side padding keeps the overlay's corner × button clear of the bar. */
+  padding: 20px 48px 8px;
+  background: var(--surface-2);
+}
+
+/* Pinned to the sticky bar's top-right, so it never scrolls away. */
+.closeBtn {
+  position: absolute;
+  top: 16px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: var(--surface-3);
+  color: var(--text-1);
+  cursor: pointer;
+}
+
+.closeBtn:hover {
+  background: var(--surface-hover);
+  border-color: var(--border);
+}
+
+/* Single page / Scroll icon pill with a sliding thumb. */
+.segmented {
+  position: relative;
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--surface-3);
+}
+
+.segThumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 30px;
+  height: calc(100% - 4px);
+  border-radius: 999px;
+  background: var(--accent);
+  transition: transform var(--dur-base) var(--motion-ease);
+}
+
+.segmented[data-mode='scroll'] .segThumb {
+  transform: translateX(30px);
+}
+
+.segBtn {
+  position: relative; /* above the thumb */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: color var(--dur-base) var(--motion-ease);
+}
+
+.segBtn:hover:not(.segBtnActive) {
+  color: var(--text-1);
+}
+
+.segBtnActive {
+  color: var(--on-accent);
+}
+
+.divider {
+  height: 24px;
+  width: 1px;
+  background: var(--border);
+}
+
+.label {
+  color: var(--text-1);
+  font-size: 0.875rem;
+  white-space: nowrap;
+  min-width: 3ch;
+  text-align: center;
+}
+
+.numberField {
+  padding: 3px 4px;
+  margin: 0 2px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  color: var(--text-1);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.numberField:hover:not(:disabled) {
+  border-color: var(--border);
+}
+
+.numberField:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.loading {
+  align-self: center;
+  color: var(--text-2);
+  padding: 40px;
+}
+
+.page {
+  position: relative;
+  flex-shrink: 0;
+  margin: 0 auto;
+  overflow: hidden;
+  background: var(--surface-3);
+  box-shadow: var(--shadow-lg);
+  /* scrollIntoView lands the page below the sticky toolbar, not under it. */
+  scroll-margin-top: 72px;
+}
+
+/* Single mode hides the non-current pages (still mounted). */
+.pageHidden {
+  display: none;
+  opacity: 0;
+}
+
+/* Only during a mode switch: hidden pages fade out before collapsing (display
+   transitions discretely at the end), newly shown ones fade in from 0. Older
+   WebKit without allow-discrete / @starting-style just switches instantly. */
+.switching .page {
+  transition: opacity var(--dur-base) var(--motion-ease), display var(--dur-base) allow-discrete;
+}
+
+@starting-style {
+  .switching .page {
+    opacity: 0;
+  }
+}
+
+/* Fills the page shell, so during a zoom the old bitmap stretches to the new
+   size until the re-render lands. */
+.pageCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .toolBtn {
   display: inline-flex;
   align-items: center;
@@ -15,8 +201,19 @@
   white-space: nowrap;
 }
 
-.toolBtn:hover {
+.toolBtn:hover:not(:disabled) {
   border-color: var(--border);
+}
+
+.toolBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Icon + chevron (Markup dropdown): pull the chevron in. */
+.toolBtnTight {
+  gap: 2px;
+  padding-right: 6px;
 }
 
 .toolBtnActive {
@@ -46,6 +243,99 @@
 .swatchActive {
   border-color: var(--text-1);
   box-shadow: 0 0 0 1px var(--surface);
+}
+
+/* pdf.js text layer (selectable/copyable text), trimmed from pdfjs-dist's
+   web/pdf_viewer.css. pdf.js positions spans in % of the page and sizes them
+   from --total-scale-factor (set inline = viewport scale). The class names
+   pdf.js itself adds (markedContent, endOfContent, selecting) are global. */
+.textLayer {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: 5;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.textLayer > :not(:global(.markedContent)),
+.textLayer :global(.markedContent) span:not(:global(.markedContent)) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.textLayer :global(.markedContent) {
+  display: contents;
+}
+
+.textLayer span[role='img'] {
+  user-select: none;
+  cursor: default;
+}
+
+.textLayer ::selection {
+  /* color must stay transparent: a ::selection rule without it makes Chromium
+     paint the selected spans in its highlight-text colour, in a fallback font,
+     on top of the canvas glyphs — garbled doubled text. */
+  color: transparent;
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.textLayer br::selection {
+  background: transparent;
+}
+
+/* Keeps a drag-select from jumping to the end of the page in gaps. */
+.textLayer :global(.endOfContent) {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+
+.textLayer:global(.selecting) :global(.endOfContent) {
+  top: 0;
+}
+
+/* Mid-drag, the overlay's hit-boxes (links, highlights, pins, text boxes —
+   all later siblings) must not catch the pointer, or the selection jumps to
+   the end of the page. !important beats their inline pointer-events. */
+.textLayer:global(.selecting) ~ * {
+  pointer-events: none !important;
+}
+
+/* Invisible hit area over a PDF hyperlink; a faint accent wash on hover. */
+.pdfLink {
+  position: absolute;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  z-index: 9;
+}
+
+.pdfLink:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .inkLayer {

@@ -5,7 +5,12 @@
 
 mod commands;
 mod db;
+// Used on Linux only; also built for tests, so every platform checks it.
+#[cfg(any(target_os = "linux", test))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod media_server;
 
+use commands::agent_runs::*;
 use commands::ai::*;
 use commands::ai_presets::*;
 use commands::ai_rules::*;
@@ -145,7 +150,17 @@ fn main() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // WebKitGTK can't play media from `jnana-asset://` — see media_server.rs. If the
+    // server can't start, the app still runs, without playback; that is logged in
+    // `setup`, once the logger exists.
+    #[cfg(target_os = "linux")]
+    let (builder, media_error) = match media_server::start(db::safe_asset_file) {
+        Ok(base) => (builder.plugin(media_server::plugin(&base)), None),
+        Err(e) => (builder, Some(e)),
+    };
+
+    builder
         // Logging first so the database init/migrations below are captured. Writes
         // to stdout, a rotating file in the OS log dir, and the devtools console.
         .plugin(
@@ -177,7 +192,7 @@ fn main() {
         .manage(StreamCancels::default())
         // Initialize the database after the logger is installed so migrations and
         // any staged restore-swap are logged. Shared with all commands via state.
-        .setup(|app| {
+        .setup(move |app| {
             log::info!(
                 "Jnana starting — v{} ({} {}, {} build)",
                 env!("CARGO_PKG_VERSION"),
@@ -225,7 +240,12 @@ fn main() {
                 }
             }
             #[cfg(target_os = "linux")]
-            enable_linux_microphone(app);
+            {
+                if let Some(e) = &media_error {
+                    log::error!("media server failed to start; video and audio won't play: {e}");
+                }
+                enable_linux_microphone(app);
+            }
             Ok(())
         })
         .register_uri_scheme_protocol("jnana-asset", |_app, request| {
@@ -344,6 +364,7 @@ fn main() {
             import_media,
             convert_to_pdf,
             extract_text,
+            read_document_xml,
             read_table_file,
             register_media_ref,
             get_media_refs,
@@ -377,6 +398,7 @@ fn main() {
             remove_export_files,
             write_text_file,
             write_binary_file,
+            write_binary_file_raw,
             export_assets,
             get_storage_stats,
             create_backup,
@@ -395,17 +417,22 @@ fn main() {
             remove_workspace_note,
             set_workspace_note_pinned,
             list_note_workspace_ids,
-            list_collections,
-            save_collection,
-            delete_collection,
-            list_collection_note_ids,
-            add_collection_note,
-            remove_collection_note,
             list_folders,
             save_folder,
             delete_folder,
             move_folder,
             set_note_folder,
+            create_review_folder,
+            create_staged_note,
+            list_staged_notes,
+            approve_review_folder,
+            discard_staged_note,
+            discard_review_folder,
+            expire_review_folders,
+            save_agent_run,
+            list_agent_runs,
+            delete_agent_run,
+            mark_interrupted_runs,
             list_vaults,
             save_vault,
             delete_vault,
@@ -416,7 +443,7 @@ fn main() {
             save_canvas,
             rename_canvas,
             delete_canvas,
-            fetch_link_preview, fetch_page_text, web_search,
+            fetch_link_preview, fetch_page_html, web_search,
             save_note_embeddings,
             search_embeddings,
             delete_note_embeddings,

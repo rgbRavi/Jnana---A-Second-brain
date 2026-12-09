@@ -352,6 +352,19 @@
   color: var(--warning);
   flex-shrink: 0;
 }
+.showAll {
+  align-self: flex-start;
+  background: none;
+  border: none;
+  padding: var(--space-2xs) 0;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.showAll:hover {
+  color: var(--accent);
+}
 .linkBtn {
   background: none;
   border: none;
@@ -415,7 +428,6 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-md);
   transition: border-color var(--dur-fast) var(--motion-ease);
 }
 .card:hover {
@@ -783,7 +795,7 @@
 .graphCanvas {
   position: relative;
   flex: 1;
-  min-height: 260px;
+  min-height: 150px;
   border-radius: var(--radius-lg);
   overflow: hidden;
   background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 70%), var(--bg);

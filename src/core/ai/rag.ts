@@ -82,7 +82,9 @@ let retrievalScope: Set<string> | null = null
 
 /** Restrict (or, with null, unrestrict) all subsequent retrievals to these note ids. */
 export function setRetrievalScope(ids: Set<string> | null): void {
-  retrievalScope = ids && ids.size > 0 ? ids : null
+  // An empty set is a real scope (loading / failed / empty workspace): it matches nothing,
+  // it must never widen to the whole vault.
+  retrievalScope = ids
 }
 
 export function getRetrievalScope(): Set<string> | null {

@@ -4,6 +4,7 @@
 import { useMemo } from 'react'
 import type { Note } from '../../types'
 import { isAutoTag } from '../../core/tags'
+import { useAiEnabled } from '../../hooks/useAiEnabled'
 import { TagSuggestions } from './TagSuggestions'
 import { LinkSuggestions } from './LinkSuggestions'
 import styles from './Suggestions.module.css'
@@ -25,7 +26,8 @@ interface Props {
  * The AI tag + link suggestion pair, shared by every composer and the note
  * modal — two icon buttons on one line, each opening a checkbox dropdown (see
  * SuggestionMenu). Computes the tag vocabulary once; each button renders only if
- * its handler is provided.
+ * its handler is provided — and neither renders while AI is off (both need a
+ * model; this is the one gate for every composer, the modal and the rail).
  */
 export function ComposerSuggestions({ note, allNotes, currentTags, onAddTag, onAddLink }: Props) {
   const vocabulary = useMemo(
@@ -33,7 +35,9 @@ export function ComposerSuggestions({ note, allNotes, currentTags, onAddTag, onA
     [allNotes],
   )
 
-  if (!onAddTag && !onAddLink) return null
+  const aiEnabled = useAiEnabled()
+
+  if (!aiEnabled || (!onAddTag && !onAddLink)) return null
 
   return (
     <div className={styles.row}>

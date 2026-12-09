@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+use crate::commands::agent_runs::AgentRunRow;
 use crate::commands::ai_rules::RuleRow;
 use crate::commands::ai_workspace::{KnowledgeRow, PresetRow, ProjectRow};
 use crate::commands::canvas::CanvasRow;
 use crate::commands::folders::FolderRow;
 use crate::commands::vaults::VaultRow;
 use crate::commands::web::LinkPreview;
-use crate::commands::workspaces::{CollectionRow, WorkspaceNoteRow, WorkspaceRow};
+use crate::commands::workspaces::{WorkspaceNoteRow, WorkspaceRow};
 use crate::commands::chat::{ConversationMeta, ConversationRow};
 use crate::commands::media::RecentMediaRow;
 use crate::commands::notes::{NoteProgressRow, NoteRow};
@@ -49,7 +50,7 @@ pub fn insert_or_update_note(conn: &Connection, note: &NoteRow) -> Result<()> {
 pub fn fetch_all_notes(conn: &Connection) -> Result<Vec<NoteRow>> {
     let mut stmt = conn.prepare(
         "SELECT id, title, content, tags, created_at, updated_at, folder_id, vault_id, kind
-         FROM notes WHERE deleted_at IS NULL ORDER BY updated_at DESC",
+         FROM notes WHERE deleted_at IS NULL AND staged_at IS NULL ORDER BY updated_at DESC",
     )?;
     let rows = stmt.query_map([], |row| {
         Ok(NoteRow {
@@ -211,7 +212,7 @@ pub fn sync_links_for_note(
     {
         let mut stmt = tx.prepare(
             "SELECT id, title FROM notes
-             WHERE deleted_at IS NULL
+             WHERE deleted_at IS NULL AND staged_at IS NULL
                AND COALESCE(vault_id, 'vault-default') =
                    (SELECT COALESCE(vault_id, 'vault-default') FROM notes WHERE id = ?1)",
         )?;
@@ -544,7 +545,7 @@ pub fn delete_project_knowledge(conn: &Connection, id: &str) -> Result<()> {
 
 pub fn list_workspaces(conn: &Connection) -> Result<Vec<WorkspaceRow>> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, icon, color, description, vault_id, created_at, updated_at
+        "SELECT id, name, icon, color, description, vault_id, created_at, updated_at, archived_at
          FROM workspaces ORDER BY updated_at DESC",
     )?;
     let rows = stmt.query_map([], |row| {
@@ -557,6 +558,7 @@ pub fn list_workspaces(conn: &Connection) -> Result<Vec<WorkspaceRow>> {
             vault_id: row.get(5)?,
             created_at: row.get(6)?,
             updated_at: row.get(7)?,
+            archived_at: row.get(8)?,
         })
     })?;
     rows.collect()
@@ -564,21 +566,22 @@ pub fn list_workspaces(conn: &Connection) -> Result<Vec<WorkspaceRow>> {
 
 pub fn upsert_workspace(conn: &Connection, w: &WorkspaceRow) -> Result<()> {
     conn.execute(
-        "INSERT INTO workspaces (id, name, icon, color, description, vault_id, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        "INSERT INTO workspaces (id, name, icon, color, description, vault_id, created_at, updated_at, archived_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT(id) DO UPDATE SET
            name        = excluded.name,
            icon        = excluded.icon,
            color       = excluded.color,
            description = excluded.description,
-           updated_at  = excluded.updated_at",
-        params![w.id, w.name, w.icon, w.color, w.description, w.vault_id, w.created_at, w.updated_at],
+           updated_at  = excluded.updated_at,
+           archived_at = excluded.archived_at",
+        params![w.id, w.name, w.icon, w.color, w.description, w.vault_id, w.created_at, w.updated_at, w.archived_at],
     )?;
     Ok(())
 }
 
 pub fn delete_workspace(conn: &Connection, id: &str) -> Result<()> {
-    // Junctions (workspace_notes) and collections cascade; notes are untouched.
+    // Junctions (workspace_notes) cascade; notes are untouched.
     conn.execute("DELETE FROM workspaces WHERE id = ?1", params![id])?;
     Ok(())
 }
@@ -640,63 +643,6 @@ pub fn workspace_note_counts(conn: &Connection) -> Result<Vec<(String, i64)>> {
     rows.collect()
 }
 
-// ─── Collections ────────────────────────────────────────
-
-pub fn list_collections(conn: &Connection, workspace_id: &str) -> Result<Vec<CollectionRow>> {
-    let mut stmt = conn.prepare(
-        "SELECT id, workspace_id, name, created_at
-         FROM collections WHERE workspace_id = ?1 ORDER BY created_at",
-    )?;
-    let rows = stmt.query_map(params![workspace_id], |row| {
-        Ok(CollectionRow {
-            id: row.get(0)?,
-            workspace_id: row.get(1)?,
-            name: row.get(2)?,
-            created_at: row.get(3)?,
-        })
-    })?;
-    rows.collect()
-}
-
-pub fn upsert_collection(conn: &Connection, c: &CollectionRow) -> Result<()> {
-    conn.execute(
-        "INSERT INTO collections (id, workspace_id, name, created_at)
-         VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT(id) DO UPDATE SET name = excluded.name",
-        params![c.id, c.workspace_id, c.name, c.created_at],
-    )?;
-    Ok(())
-}
-
-pub fn delete_collection(conn: &Connection, id: &str) -> Result<()> {
-    conn.execute("DELETE FROM collections WHERE id = ?1", params![id])?;
-    Ok(())
-}
-
-pub fn list_collection_note_ids(conn: &Connection, collection_id: &str) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare(
-        "SELECT note_id FROM collection_notes WHERE collection_id = ?1 ORDER BY added_at DESC",
-    )?;
-    let rows = stmt.query_map(params![collection_id], |row| row.get(0))?;
-    rows.collect()
-}
-
-pub fn add_collection_note(conn: &Connection, collection_id: &str, note_id: &str, now: i64) -> Result<()> {
-    conn.execute(
-        "INSERT OR IGNORE INTO collection_notes (collection_id, note_id, added_at) VALUES (?1, ?2, ?3)",
-        params![collection_id, note_id, now],
-    )?;
-    Ok(())
-}
-
-pub fn remove_collection_note(conn: &Connection, collection_id: &str, note_id: &str) -> Result<()> {
-    conn.execute(
-        "DELETE FROM collection_notes WHERE collection_id = ?1 AND note_id = ?2",
-        params![collection_id, note_id],
-    )?;
-    Ok(())
-}
-
 // ─── Folders (virtual tree / vault) ─────────────────────
 
 pub fn list_folders(conn: &Connection) -> Result<Vec<FolderRow>> {
@@ -704,7 +650,8 @@ pub fn list_folders(conn: &Connection) -> Result<Vec<FolderRow>> {
     // Ordered so siblings come out in manual `position`, then name as a
     // deterministic tie-break.
     let mut stmt = conn.prepare(
-        "SELECT id, parent_id, name, position, vault_id, created_at, updated_at
+        "SELECT id, parent_id, name, position, vault_id, created_at, updated_at,
+                review_expires_at, agent_run_id
          FROM folders ORDER BY position, name COLLATE NOCASE",
     )?;
     let rows = stmt.query_map([], |row| {
@@ -716,9 +663,240 @@ pub fn list_folders(conn: &Connection) -> Result<Vec<FolderRow>> {
             vault_id: row.get(4)?,
             created_at: row.get(5)?,
             updated_at: row.get(6)?,
+            review_expires_at: row.get(7)?,
+            agent_run_id: row.get(8)?,
         })
     })?;
     rows.collect()
+}
+
+// ─── Agent review folders + staged notes ────────────────
+
+/// How long an unapproved review folder lives before it is discarded (15 days).
+pub const REVIEW_TTL_MS: i64 = 15 * 86_400_000;
+
+/// A top-level folder holding an agent run's staged notes until the user approves.
+pub fn create_review_folder(
+    conn: &Connection,
+    id: &str,
+    vault_id: &str,
+    name: &str,
+    run_id: &str,
+    now: i64,
+) -> Result<FolderRow> {
+    let expires = now + REVIEW_TTL_MS;
+    conn.execute(
+        "INSERT INTO folders (id, parent_id, name, position, vault_id, created_at, updated_at,
+                              review_expires_at, agent_run_id)
+         VALUES (?1, NULL, ?2, ?3, ?4, ?3, ?3, ?5, ?6)",
+        params![id, name, now, vault_id, expires, run_id],
+    )?;
+    Ok(FolderRow {
+        id: id.into(),
+        parent_id: None,
+        name: name.into(),
+        position: now,
+        vault_id: vault_id.into(),
+        created_at: now,
+        updated_at: now,
+        review_expires_at: Some(expires),
+        agent_run_id: Some(run_id.into()),
+    })
+}
+
+/// Insert a staged (hidden until approved) note into a review folder. The vault
+/// comes from the folder. The `Err` string is shown to the model.
+pub fn create_staged_note(
+    conn: &Connection,
+    id: &str,
+    folder_id: &str,
+    title: &str,
+    content: &str,
+    tags_json: &str,
+    now: i64,
+) -> std::result::Result<NoteRow, String> {
+    let gone = "The review folder no longer exists, so the note was not created.".to_string();
+    let vault_id: String = conn
+        .query_row(
+            "SELECT vault_id FROM folders WHERE id = ?1 AND review_expires_at IS NOT NULL",
+            params![folder_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .ok_or(gone)?;
+
+    let wanted = title.trim().to_lowercase();
+    let taken = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT title FROM notes
+                 WHERE deleted_at IS NULL
+                   AND ((staged_at IS NULL AND COALESCE(vault_id, 'vault-default') = ?1)
+                        OR (staged_at IS NOT NULL AND folder_id = ?2))",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![vault_id, folder_id], |r| r.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        let mut hit = false;
+        for t in rows {
+            if t.map_err(|e| e.to_string())?.trim().to_lowercase() == wanted {
+                hit = true;
+                break;
+            }
+        }
+        hit
+    };
+    if taken {
+        return Err(format!(
+            "A note titled \"{title}\" already exists. Pick a different title, or link to it with [[{title}]]."
+        ));
+    }
+
+    conn.execute(
+        "INSERT INTO notes (id, title, content, tags, created_at, updated_at, folder_id, vault_id, staged_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?5)",
+        params![id, title, content, tags_json, now, folder_id, vault_id],
+    )
+    .map_err(|e| format!("Failed to create note: {e}"))?;
+    fetch_note(conn, id).map_err(|e| e.to_string())
+}
+
+pub fn list_staged_notes(conn: &Connection, folder_id: &str) -> Result<Vec<NoteRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, title, content, tags, created_at, updated_at, folder_id, vault_id, kind
+         FROM notes WHERE folder_id = ?1 AND staged_at IS NOT NULL AND deleted_at IS NULL
+         ORDER BY created_at",
+    )?;
+    let rows = stmt.query_map(params![folder_id], |row| {
+        Ok(NoteRow {
+            id: row.get(0)?,
+            title: row.get(1)?,
+            content: row.get(2)?,
+            tags: row.get(3)?,
+            created_at: row.get(4)?,
+            updated_at: row.get(5)?,
+            folder_id: row.get(6)?,
+            vault_id: row.get(7)?,
+            kind: row.get(8)?,
+        })
+    })?;
+    rows.collect()
+}
+
+/// Make the folder's staged notes live and the folder an ordinary one, atomically.
+pub fn approve_review_folder(conn: &mut Connection, folder_id: &str) -> Result<Vec<NoteRow>> {
+    let tx = conn.transaction()?;
+    let approved = list_staged_notes(&tx, folder_id)?;
+    tx.execute(
+        "UPDATE notes SET staged_at = NULL
+         WHERE folder_id = ?1 AND staged_at IS NOT NULL AND deleted_at IS NULL",
+        params![folder_id],
+    )?;
+    tx.execute(
+        "UPDATE folders SET review_expires_at = NULL WHERE id = ?1",
+        params![folder_id],
+    )?;
+    tx.commit()?;
+    Ok(approved)
+}
+
+/// Trash a staged note. Clearing `staged_at` means a Trash restore yields a normal note.
+pub fn discard_staged_note(conn: &Connection, id: &str, now: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE notes SET deleted_at = ?2, staged_at = NULL WHERE id = ?1 AND staged_at IS NOT NULL",
+        params![id, now],
+    )?;
+    Ok(())
+}
+
+/// Trash every staged note in the folder, delete the folder, return the note count.
+pub fn discard_review_folder(conn: &mut Connection, folder_id: &str, now: i64) -> Result<usize> {
+    let tx = conn.transaction()?;
+    let n = tx.execute(
+        "UPDATE notes SET deleted_at = ?2, staged_at = NULL
+         WHERE folder_id = ?1 AND staged_at IS NOT NULL AND deleted_at IS NULL",
+        params![folder_id, now],
+    )?;
+    tx.execute("DELETE FROM folders WHERE id = ?1", params![folder_id])?;
+    tx.commit()?;
+    Ok(n)
+}
+
+pub fn expired_review_folder_ids(conn: &Connection, now: i64) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM folders WHERE review_expires_at IS NOT NULL AND review_expires_at < ?1",
+    )?;
+    let rows = stmt.query_map(params![now], |r| r.get(0))?;
+    rows.collect()
+}
+
+// ── Agent runs ──────────────────────────────────────────────────────────────
+
+pub fn upsert_agent_run(conn: &Connection, r: &AgentRunRow) -> Result<()> {
+    conn.execute(
+        "INSERT INTO agent_runs (id, agent_id, vault_id, prompt, status, steps, transcript, answer,
+                                 error, review_folder_id, step_count, note_count, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+         ON CONFLICT(id) DO UPDATE SET
+           prompt           = excluded.prompt,
+           status           = excluded.status,
+           steps            = excluded.steps,
+           transcript       = excluded.transcript,
+           answer           = excluded.answer,
+           error            = excluded.error,
+           review_folder_id = excluded.review_folder_id,
+           step_count       = excluded.step_count,
+           note_count       = excluded.note_count,
+           updated_at       = excluded.updated_at",
+        params![
+            r.id, r.agent_id, r.vault_id, r.prompt, r.status, r.steps, r.transcript, r.answer,
+            r.error, r.review_folder_id, r.step_count, r.note_count, r.created_at, r.updated_at
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn list_agent_runs(conn: &Connection) -> Result<Vec<AgentRunRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, agent_id, vault_id, prompt, status, steps, transcript, answer, error,
+                review_folder_id, step_count, note_count, created_at, updated_at
+         FROM agent_runs ORDER BY created_at DESC LIMIT 50",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(AgentRunRow {
+            id: r.get(0)?,
+            agent_id: r.get(1)?,
+            vault_id: r.get(2)?,
+            prompt: r.get(3)?,
+            status: r.get(4)?,
+            steps: r.get(5)?,
+            transcript: r.get(6)?,
+            answer: r.get(7)?,
+            error: r.get(8)?,
+            review_folder_id: r.get(9)?,
+            step_count: r.get(10)?,
+            note_count: r.get(11)?,
+            created_at: r.get(12)?,
+            updated_at: r.get(13)?,
+        })
+    })?;
+    rows.collect()
+}
+
+pub fn delete_agent_run(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute("DELETE FROM agent_runs WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+/// Runs still queued/running at startup were cut off by the app closing.
+pub fn mark_interrupted_runs(conn: &Connection, now: i64) -> Result<usize> {
+    conn.execute(
+        "UPDATE agent_runs SET status = 'interrupted', updated_at = ?1
+         WHERE status IN ('queued', 'running')",
+        params![now],
+    )
 }
 
 pub fn upsert_folder(conn: &Connection, f: &FolderRow) -> Result<()> {
@@ -1065,7 +1243,7 @@ pub fn recent_media(conn: &Connection, limit: i64, vault_id: Option<&str>) -> Re
                 "SELECT m.path, m.media_type, m.note_id, n.title, m.created_at
                  FROM media_refs m JOIN notes n ON n.id = m.note_id
                  WHERE n.vault_id = ?2
-                   AND n.deleted_at IS NULL
+                   AND n.deleted_at IS NULL AND n.staged_at IS NULL
                    AND instr(n.content, m.path) > 0
                  ORDER BY m.created_at DESC, m.rowid DESC
                  LIMIT ?1",
@@ -1077,7 +1255,7 @@ pub fn recent_media(conn: &Connection, limit: i64, vault_id: Option<&str>) -> Re
             let mut stmt = conn.prepare(
                 "SELECT m.path, m.media_type, m.note_id, n.title, m.created_at
                  FROM media_refs m JOIN notes n ON n.id = m.note_id
-                 WHERE n.deleted_at IS NULL
+                 WHERE n.deleted_at IS NULL AND n.staged_at IS NULL
                    AND instr(n.content, m.path) > 0
                  ORDER BY m.created_at DESC, m.rowid DESC
                  LIMIT ?1",
@@ -1567,6 +1745,122 @@ mod tests {
         conn
     }
 
+    fn add_note(conn: &Connection, id: &str, title: &str) {
+        conn.execute(
+            "INSERT INTO notes (id, title, content, tags, vault_id, created_at, updated_at)
+             VALUES (?1, ?2, '', '[]', 'vault-default', 1, 1)",
+            params![id, title],
+        )
+        .unwrap();
+    }
+
+    /// Second vault "v2" with a review folder "f" in it.
+    fn review_fixture() -> Connection {
+        let conn = setup_db();
+        conn.execute(
+            "INSERT INTO vaults (id, name, created_at, updated_at) VALUES ('v2', 'Second', 1, 1)",
+            [],
+        )
+        .unwrap();
+        create_review_folder(&conn, "f", "v2", "Review", "run1", 1000).unwrap();
+        conn
+    }
+
+    #[test]
+    fn create_staged_note_takes_vault_from_folder() {
+        let conn = review_fixture();
+        let f = list_folders(&conn).unwrap().into_iter().find(|f| f.id == "f").unwrap();
+        assert_eq!(f.review_expires_at, Some(1000 + REVIEW_TTL_MS));
+        assert_eq!(f.agent_run_id.as_deref(), Some("run1"));
+        let n = create_staged_note(&conn, "n1", "f", "Attention", "body", "[]", 2000).unwrap();
+        assert_eq!(n.vault_id.as_deref(), Some("v2"));
+        assert_eq!(n.folder_id.as_deref(), Some("f"));
+        assert!(fetch_all_notes(&conn).unwrap().is_empty());
+        assert_eq!(list_staged_notes(&conn, "f").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn create_staged_note_refuses_duplicate_titles() {
+        let conn = review_fixture();
+        conn.execute(
+            "INSERT INTO notes (id, title, content, tags, vault_id, created_at, updated_at)
+             VALUES ('live', ' attention ', '', '[]', 'v2', 1, 1)",
+            [],
+        )
+        .unwrap();
+        create_staged_note(&conn, "e", "f", "Encoder", "", "[]", 1).unwrap();
+        let e = create_staged_note(&conn, "x", "f", "Attention", "", "[]", 1).unwrap_err();
+        assert!(e.contains("already exists"));
+        assert!(create_staged_note(&conn, "y", "f", "encoder", "", "[]", 1).is_err());
+        // a note with the same title in another vault is fine
+        add_note(&conn, "other", "Only-in-default");
+        assert!(create_staged_note(&conn, "z", "f", "Only-in-default", "", "[]", 1).is_ok());
+    }
+
+    #[test]
+    fn create_staged_note_requires_review_folder() {
+        let conn = review_fixture();
+        assert!(create_staged_note(&conn, "a", "missing", "T", "", "[]", 1)
+            .unwrap_err()
+            .contains("no longer exists"));
+        conn.execute("UPDATE folders SET review_expires_at = NULL WHERE id = 'f'", []).unwrap();
+        assert!(create_staged_note(&conn, "a", "f", "T", "", "[]", 1).is_err());
+    }
+
+    #[test]
+    fn approve_makes_notes_live_and_folder_normal() {
+        let mut conn = review_fixture();
+        for (id, t) in [("n1", "A"), ("n2", "B"), ("n3", "C")] {
+            create_staged_note(&conn, id, "f", t, "", "[]", 1).unwrap();
+        }
+        discard_staged_note(&conn, "n3", 5).unwrap();
+        let approved = approve_review_folder(&mut conn, "f").unwrap();
+        assert_eq!(approved.len(), 2);
+        assert_eq!(fetch_all_notes(&conn).unwrap().len(), 2);
+        let f = list_folders(&conn).unwrap().into_iter().find(|f| f.id == "f").unwrap();
+        assert_eq!(f.review_expires_at, None);
+    }
+
+    #[test]
+    fn discard_and_expire_send_notes_to_trash() {
+        let mut conn = review_fixture();
+        create_staged_note(&conn, "n1", "f", "A", "", "[]", 1).unwrap();
+        create_staged_note(&conn, "n2", "f", "B", "", "[]", 1).unwrap();
+        discard_staged_note(&conn, "n1", 5).unwrap();
+        assert_eq!(fetch_trashed_notes(&conn, "v2").unwrap().len(), 1);
+        assert_eq!(
+            expired_review_folder_ids(&conn, REVIEW_TTL_MS + 1001).unwrap(),
+            vec!["f".to_string()]
+        );
+        assert!(expired_review_folder_ids(&conn, REVIEW_TTL_MS + 1000).unwrap().is_empty());
+        assert_eq!(discard_review_folder(&mut conn, "f", 9).unwrap(), 1);
+        assert!(list_folders(&conn).unwrap().iter().all(|f| f.id != "f"));
+        assert_eq!(fetch_trashed_notes(&conn, "v2").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn staged_notes_hidden_from_fetch_all_notes() {
+        let conn = setup_db();
+        add_note(&conn, "live", "Live");
+        add_note(&conn, "staged", "Staged");
+        conn.execute("UPDATE notes SET staged_at = 1 WHERE id = 'staged'", []).unwrap();
+        let ids: Vec<String> = fetch_all_notes(&conn).unwrap().into_iter().map(|n| n.id).collect();
+        assert_eq!(ids, vec!["live".to_string()]);
+    }
+
+    #[test]
+    fn sync_links_ignores_staged_targets() {
+        let mut conn = setup_db();
+        add_note(&conn, "src", "Source");
+        add_note(&conn, "tgt", "Target");
+        conn.execute("UPDATE notes SET staged_at = 1 WHERE id = 'tgt'", []).unwrap();
+        let (added, _) = sync_links_for_note(&mut conn, "src", &["Target".into()]).unwrap();
+        assert!(added.is_empty());
+        conn.execute("UPDATE notes SET staged_at = NULL WHERE id = 'tgt'", []).unwrap();
+        let (added, _) = sync_links_for_note(&mut conn, "src", &["Target".into()]).unwrap();
+        assert_eq!(added, vec!["tgt".to_string()]);
+    }
+
     #[test]
     fn conversation_system_prompt_round_trips() {
         let conn = setup_db();
@@ -1841,5 +2135,65 @@ mod tests {
         let (added, removed) = sync_links_for_note(&mut conn, "1", &vec!["does not exist".to_string()]).unwrap();
         assert!(added.is_empty());
         assert!(removed.is_empty());
+    }
+
+    #[test]
+    fn workspace_archived_at_round_trips() {
+        let conn = setup_db();
+        let mut w = WorkspaceRow {
+            id: "w1".into(),
+            name: "W".into(),
+            icon: "x".into(),
+            color: None,
+            description: "".into(),
+            vault_id: "vault-default".into(),
+            created_at: 1,
+            updated_at: 1,
+            archived_at: Some(5),
+        };
+        upsert_workspace(&conn, &w).unwrap();
+        assert_eq!(list_workspaces(&conn).unwrap()[0].archived_at, Some(5));
+        w.archived_at = None;
+        upsert_workspace(&conn, &w).unwrap();
+        assert_eq!(list_workspaces(&conn).unwrap()[0].archived_at, None);
+    }
+
+    fn run_row(id: &str, status: &str) -> AgentRunRow {
+        AgentRunRow {
+            id: id.into(), agent_id: "a".into(), vault_id: "vault-default".into(),
+            prompt: "p".into(), status: status.into(), steps: "[]".into(),
+            transcript: "[]".into(), answer: String::new(), error: None,
+            review_folder_id: None, step_count: 0, note_count: 0, created_at: 1, updated_at: 1,
+        }
+    }
+
+    #[test]
+    fn agent_run_round_trips() {
+        let conn = setup_db();
+        let mut r = run_row("r1", "running");
+        upsert_agent_run(&conn, &r).unwrap();
+        r.status = "done".into();
+        r.step_count = 3;
+        upsert_agent_run(&conn, &r).unwrap();
+        let rows = list_agent_runs(&conn).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].status, "done");
+        assert_eq!(rows[0].step_count, 3);
+        delete_agent_run(&conn, "r1").unwrap();
+        assert!(list_agent_runs(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn mark_interrupted_only_touches_active_runs() {
+        let conn = setup_db();
+        for (id, s) in [("r1", "running"), ("r2", "queued"), ("r3", "done")] {
+            upsert_agent_run(&conn, &run_row(id, s)).unwrap();
+        }
+        assert_eq!(mark_interrupted_runs(&conn, 5).unwrap(), 2);
+        let rows = list_agent_runs(&conn).unwrap();
+        let st = |id: &str| rows.iter().find(|r| r.id == id).unwrap().status.clone();
+        assert_eq!(st("r1"), "interrupted");
+        assert_eq!(st("r2"), "interrupted");
+        assert_eq!(st("r3"), "done");
     }
 }

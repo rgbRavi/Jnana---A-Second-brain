@@ -20,9 +20,10 @@ export interface Toast {
   /** 0..1 → render a determinate progress bar at the toast's foot; undefined → none. */
   progress?: number
   /**
-   * An inline link at the end of the message — e.g. "3 files downloaded here",
-   * where "here" opens the folder. Kept to one action: a toast is a
-   * notification, not a dialog.
+   * An inline link in the message — e.g. "3 files downloaded here", where
+   * "here" opens the folder. Rendered in place if the message contains `label`,
+   * else appended at the end. Kept to one action: a toast is a notification,
+   * not a dialog.
    */
   action?: { label: string; onClick: () => void }
 }

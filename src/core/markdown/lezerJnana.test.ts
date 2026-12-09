@@ -110,3 +110,23 @@ describe('lezerJnana', () => {
     })
   })
 })
+
+describe('lezerJnana note embeds', () => {
+  it('yields one JnanaNoteEmbed spanning ![[Bio]] and no wikilink', () => {
+    const text = 'x ![[Bio]] y'
+    const nodes = findAll(text, 'JnanaNoteEmbed')
+    expect(nodes.map((n) => sliceOf(text, n))).toEqual(['![[Bio]]'])
+    expect(findAll(text, 'JnanaWikilink')).toEqual([])
+  })
+
+  it('ignores empty embeds, inline code and fences', () => {
+    expect(findAll('![[ ]]', 'JnanaNoteEmbed')).toEqual([])
+    expect(findAll('`![[Bio]]`', 'JnanaNoteEmbed')).toEqual([])
+    expect(findAll('```\n![[Bio]]\n```', 'JnanaNoteEmbed')).toEqual([])
+  })
+
+  it('leaves plain images and wikilinks alone', () => {
+    expect(findAll('![a](u.png) [[Bio]]', 'JnanaNoteEmbed')).toEqual([])
+    expect(findAll('[[Bio]]', 'JnanaWikilink')).toHaveLength(1)
+  })
+})

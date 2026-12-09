@@ -25,7 +25,7 @@ interface Props {
   note: Note
   isOpen: boolean
   onClose: () => void
-  /** Kept for the inline "add link" suggestion; editing itself moves to Working Notes. */
+  /** Kept for the inline "add link" suggestion; editing itself moves to the Desk. */
   onUpdate?: (id: string, title: string, content: string, tags?: string[]) => Promise<Note | undefined>
   onUpdateTags?: (id: string, userTags: string[]) => Promise<void>
   /**
@@ -37,16 +37,26 @@ interface Props {
     onRestore: () => void
     onDeleteForever: () => void
   }
+  /**
+   * Viewing a staged note from an agent's review folder. Read-only like Trash;
+   * the menu offers Approve folder and Discard note instead.
+   */
+  reviewActions?: {
+    onDiscard: () => void
+    onApproveFolder: () => void
+    approveDisabledReason?: string
+  }
 }
 
 /**
  * A lightweight, read-focused **peek** of a note — used from Home, Search, AI,
  * the Canvas board, and the workspace views where clicking a note shouldn't rip
- * you out of that context. Editing lives on the Notes → Working Notes desk;
- * "Edit in Working Notes ↗" emits `note:navigate`, which the global handler in
+ * you out of that context. Editing lives on the Notes → Desk;
+ * "Edit on Desk ↗" emits `note:navigate`, which the global handler in
  * AppLayout turns into an open tab (routing to /notes as needed).
  */
-export function NoteModal({ note, isOpen, onClose, onUpdate, onUpdateTags, trashActions }: Props) {
+export function NoteModal({ note, isOpen, onClose, onUpdate, onUpdateTags, trashActions, reviewActions }: Props) {
+  const readOnly = !!(trashActions || reviewActions)
   const [expanded, setExpanded] = useState(false)
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null)
   const menuOpen = !!menuAt
@@ -73,10 +83,10 @@ export function NoteModal({ note, isOpen, onClose, onUpdate, onUpdateTags, trash
   const [isFavourite, setIsFavourite] = useState(false)
 
   useEffect(() => {
-    if (isOpen && !trashActions) {
+    if (isOpen && !readOnly) {
       fetchFavourites().then(ids => setIsFavourite(ids.includes(note.id)))
     }
-  }, [note.id, isOpen, trashActions])
+  }, [note.id, isOpen, readOnly])
 
   useEffect(() => {
     setExpanded(false)
@@ -85,7 +95,7 @@ export function NoteModal({ note, isOpen, onClose, onUpdate, onUpdateTags, trash
   // Track reading progress (max scroll fraction) and persist on close/note change.
   // Pointless for a trashed note — it isn't in any "continue reading" list.
   useEffect(() => {
-    if (trashActions) return
+    if (readOnly) return
     maxProgressRef.current = 0
     const noteId = note.id
     const probe = window.setTimeout(() => {
@@ -106,7 +116,17 @@ export function NoteModal({ note, isOpen, onClose, onUpdate, onUpdateTags, trash
     if (frac > maxProgressRef.current) maxProgressRef.current = Math.min(1, frac)
   }
 
-  const menuItems: MenuItem[] = [
+  const menuItems: MenuItem[] = reviewActions
+    ? [
+        {
+          label: 'Approve folder',
+          disabled: !!reviewActions.approveDisabledReason,
+          title: reviewActions.approveDisabledReason,
+          onClick: reviewActions.onApproveFolder,
+        },
+        { label: 'Discard note', danger: true, separator: true, onClick: reviewActions.onDiscard },
+      ]
+    : [
     trashActions
       ? { label: 'Restore', onClick: trashActions.onRestore }
       : {
@@ -203,9 +223,15 @@ export function NoteModal({ note, isOpen, onClose, onUpdate, onUpdateTags, trash
           <div className={NoteModalStyles.noteModalHeader}>
             <h2 id={titleId} className={NoteModalStyles.noteModalTitle}>{note.title || 'Untitled'}</h2>
             <div className={NoteModalStyles.noteModalHeaderActions}>
-              {!trashActions && (
-                <button className={NoteModalStyles.noteModalEditBtn} onClick={editInWorking} data-autofocus>
-                  <SquarePen size={14} /> Edit in Working Notes
+              {!readOnly && (
+                <button
+                  className={NoteModalStyles.noteModalEditBtn}
+                  onClick={editInWorking}
+                  data-autofocus
+                  title="Edit on Desk"
+                  aria-label="Edit on Desk"
+                >
+                  <SquarePen size={16} />
                 </button>
               )}
               <button
@@ -234,13 +260,16 @@ export function NoteModal({ note, isOpen, onClose, onUpdate, onUpdateTags, trash
               </button>
             </div>
           </div>
+          {reviewActions && (
+            <div className={NoteModalStyles.reviewBanner} role="note">From an agent run — read-only until you approve its folder.</div>
+          )}
           <TagEditor
             tags={note.tags}
             onChange={(userTags) => onUpdateTags?.(note.id, userTags)}
             disabled
             hideAutoTags
           />
-          {!trashActions && !getNoteType(note) && <ComposerSuggestions
+          {!readOnly && !getNoteType(note) && <ComposerSuggestions
             note={note}
             allNotes={notes}
             currentTags={currentUserTags}

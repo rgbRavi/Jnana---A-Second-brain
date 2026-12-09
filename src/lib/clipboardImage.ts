@@ -28,3 +28,27 @@ export async function readClipboardImage(): Promise<Uint8Array | null> {
     return null
   }
 }
+
+/** Re-encode a non-PNG image: PNG is the only image type every clipboard accepts. */
+async function toPng(blob: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(blob)
+  const canvas = document.createElement('canvas')
+  canvas.width = bitmap.width
+  canvas.height = bitmap.height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('canvas unavailable')
+  ctx.drawImage(bitmap, 0, 0)
+  bitmap.close()
+  return new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob((out) => (out ? resolve(out) : reject(new Error('could not encode PNG'))), 'image/png'),
+  )
+}
+
+/** Copy the image at `src` (a loadable URL) to the clipboard as PNG. */
+export async function copyImage(src: string): Promise<void> {
+  const res = await fetch(src)
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  const blob = await res.blob()
+  const png = blob.type === 'image/png' ? blob : await toPng(blob)
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+}

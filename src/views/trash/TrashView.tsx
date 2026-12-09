@@ -20,6 +20,7 @@ import { eventBus } from '../../lib/eventBus'
 import { toast } from '../../lib/toast'
 import { showConfirmDialog } from '../../lib/dialog'
 import { log } from '../../lib/logger'
+import { ContextMenu, type MenuItem } from '../../ui/ContextMenu'
 import styles from './TrashView.module.css'
 
 export default function TrashView() {
@@ -31,6 +32,8 @@ export default function TrashView() {
   /** The trashed note being previewed. Its body isn't in the list rows, so it's
    *  fetched on demand — `get_note` reads by id and doesn't filter out trash. */
   const [preview, setPreview] = useState<Note | null>(null)
+  /** Right-click / keyboard context menu for a row. */
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
 
   const openPreview = async (t: TrashedNote) => {
     try {
@@ -161,6 +164,30 @@ export default function TrashView() {
     else toast.success(`Deleted ${done} note${done === 1 ? '' : 's'}.`)
   }
 
+  /** A bulk menu when the row is part of a multi-selection, else a single-row menu. */
+  const openRowMenu = (x: number, y: number, t: TrashedNote) => {
+    const n = selected.size
+    if (n > 1 && selected.has(t.id)) {
+      setMenu({
+        x,
+        y,
+        items: [
+          { label: `Restore ${n}`, disabled: busy, onClick: () => void restoreMany(items.filter((i) => selected.has(i.id))) },
+          { label: `Delete ${n} forever`, danger: true, disabled: busy, onClick: () => void deleteSelectedForever() },
+        ],
+      })
+    } else {
+      setMenu({
+        x,
+        y,
+        items: [
+          { label: 'Restore', onClick: () => void restore(t) },
+          { label: 'Delete forever', danger: true, onClick: () => void deleteForever(t) },
+        ],
+      })
+    }
+  }
+
   const empty = async () => {
     const ok = await showConfirmDialog({
       title: 'Empty Trash?',
@@ -240,12 +267,28 @@ export default function TrashView() {
       ) : (
         <div className={styles.list}>
           {items.map((t) => (
-            <div key={t.id} className={`${styles.row} ${selected.has(t.id) ? styles.rowSelected : ''}`}>
+            <div
+              key={t.id}
+              className={`${styles.row} ${selected.has(t.id) ? styles.rowSelected : ''}`}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                openRowMenu(e.clientX, e.clientY, t)
+              }}
+            >
               <input
                 type="checkbox"
                 className={styles.checkbox}
                 checked={selected.has(t.id)}
                 onChange={() => toggleOne(t.id)}
+                onKeyDown={(e) => {
+                  // The checkbox is the row's focusable element; only its own keys open the menu.
+                  if (e.target !== e.currentTarget) return
+                  if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                    e.preventDefault()
+                    const r = e.currentTarget.getBoundingClientRect()
+                    openRowMenu(r.left, r.bottom + 4, t)
+                  }
+                }}
                 aria-label={`Select "${t.title || 'Untitled'}"`}
               />
               <span className={styles.rowTitle}>{t.title || 'Untitled'}</span>
@@ -268,6 +311,8 @@ export default function TrashView() {
           ))}
         </div>
       )}
+
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
 
       {preview && (
         <NoteModal

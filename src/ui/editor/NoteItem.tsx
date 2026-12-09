@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { memo, useRef, useLayoutEffect } from 'react'
+import { memo, useRef, useLayoutEffect, useState } from 'react'
+import { ContextMenu } from '../ContextMenu'
+import { noteMenuItems } from '../noteMenuItems'
 import { MarkdownLite } from './MarkdownLite'
-import { getNoteType, noteSearchText } from '../../lib/noteTypes'
+import { getNoteType, noteSearchText, noteDisplayTitle } from '../../lib/noteTypes'
 import { truncateMarkdown } from '../../core/markdown/preview'
 import type { Note } from '../../types'
 import { isAutoTag } from '../../core/tags'
@@ -39,6 +41,17 @@ interface Props {
    * the card leaves modifier-clicks to the caller instead of opening the note.
    */
   onSelect?: (id: string, mode: 'toggle' | 'range') => void
+  /**
+   * Bulk actions on the current multi-selection (Notes view). Must be a stable
+   * object whose members read live state, so memo() still holds. The context
+   * menu uses it when the right-clicked card is part of a selection of 2+.
+   */
+  bulk?: {
+    size: () => number
+    addToWorkspace: () => void
+    exportSelected: () => void
+    deleteSelected: () => void
+  }
 }
 
 /** Auto-tag → chip glyph + label, shown on non-default variants. */
@@ -65,7 +78,9 @@ function NoteItemImpl({
   onAddToWorkspace,
   selected,
   onSelect,
+  bulk,
 }: Props) {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const compact = variant === 'compact'
   const allUserTags = note.tags.filter((t) => !isAutoTag(t))
@@ -88,11 +103,44 @@ function NoteItemImpl({
     if (el) el.hidden = !el.querySelector('img') && !el.textContent?.trim()
   }, [previewBody, showBody])
 
+  const menuItems = () => {
+    const count = bulk?.size() ?? 0
+    if (bulk && selected && count > 1) {
+      return [
+        { label: `Add ${count} to workspace`, onClick: bulk.addToWorkspace },
+        { label: `Export ${count} selected`, onClick: bulk.exportSelected },
+        { label: `Delete ${count} selected`, danger: true, separator: true, onClick: bulk.deleteSelected },
+      ]
+    }
+    const lead = []
+    if (onTogglePin) lead.push({ label: pinned ? 'Unpin from workspace' : 'Pin to workspace', onClick: () => onTogglePin(note.id) })
+    if (onToggleFavourite) lead.push({ label: isFavourite ? 'Unfavourite' : 'Favourite', onClick: () => onToggleFavourite(note.id) })
+    if (onAddToWorkspace) lead.push({ label: 'Add to workspace', onClick: () => onAddToWorkspace(note.id) })
+    return noteMenuItems(note, { lead, onDelete: () => onRemove(note.id) }).map((i) =>
+      i.danger ? { ...i, label: removeTitle } : i,
+    )
+  }
+  const inEditor = (t: EventTarget) =>
+    t instanceof Element && !!t.closest('input, textarea, [contenteditable=""], [contenteditable="true"]')
+
   return (
     <div
       data-anchor="note"
       data-anchor-key={note.id}
       className={`${Styles.noteCard} ${Styles[variant]} ${selected ? Styles.noteCardSelected : ''}`}
+      onContextMenu={(e) => {
+        if (inEditor(e.target)) return
+        e.preventDefault()
+        setMenu({ x: e.clientX, y: e.clientY })
+      }}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget || inEditor(e.target)) return
+        if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+          e.preventDefault()
+          const r = e.currentTarget.getBoundingClientRect()
+          setMenu({ x: r.left, y: r.bottom })
+        }
+      }}
       onClick={(e) => {
         // Modifier-clicks build a selection; a plain click still opens the note.
         if (onSelect && (e.ctrlKey || e.metaKey)) {
@@ -116,15 +164,22 @@ function NoteItemImpl({
           type="button"
           className={Styles.noteCardTitle}
           title={note.title || undefined}
-          aria-label={`${note.title || 'Untitled'}${selected ? ', selected' : ''}`}
+          aria-label={`${noteDisplayTitle(note)}${selected ? ', selected' : ''}`}
           onKeyDown={(e) => {
+            if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+              e.preventDefault()
+              e.stopPropagation()
+              const r = e.currentTarget.getBoundingClientRect()
+              setMenu({ x: r.left, y: r.bottom })
+              return
+            }
             if (onSelect && e.key === ' ') {
               e.preventDefault()
               onSelect(note.id, e.shiftKey ? 'range' : 'toggle')
             }
           }}
         >
-          {note.title || 'Untitled'}
+          {noteDisplayTitle(note)}
         </button>
         <div className={Styles.noteCardActions} onClick={(e) => e.stopPropagation()}>
           {onTogglePin && (
@@ -162,8 +217,8 @@ function NoteItemImpl({
           <button
             className={Styles.noteCardAction}
             onClick={() => eventBus.emit('note:navigate', note)}
-            aria-label="Edit in Working Notes"
-            title="Edit in Working Notes"
+            aria-label="Edit on Desk"
+            title="Edit on Desk"
           >
             <PenLine size={14} />
           </button>
@@ -212,6 +267,12 @@ function NoteItemImpl({
         )}
         <time className={Styles.noteCardTime}>{new Date(note.updatedAt).toLocaleDateString()}</time>
       </div>
+      {menu && (
+        // Portaled menu events still bubble through React to the card (click would open the note).
+        <span onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+          <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={() => setMenu(null)} />
+        </span>
+      )}
     </div>
   )
 }

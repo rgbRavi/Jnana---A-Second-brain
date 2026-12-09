@@ -18,10 +18,14 @@ export interface SidebarPrefs {
   explorerAutoHide: boolean
   /** Nav sidebar rests as the icon-only rail and expands over the page on hover. */
   autoHide: boolean
+  /** Notes sub-tree (Desk) disclosure. */
+  notesExpanded: boolean
+  /** Open-workspaces sub-tree disclosure. */
+  wsExpanded: boolean
 }
 
 const STORAGE_KEY = 'jnana.sidebar.prefs'
-const DEFAULTS: SidebarPrefs = { collapsed: false, aiHistoryAutoHide: false, explorerAutoHide: false, autoHide: false }
+const DEFAULTS: SidebarPrefs = { collapsed: false, aiHistoryAutoHide: false, explorerAutoHide: false, autoHide: false, notesExpanded: true, wsExpanded: true }
 
 function load(): SidebarPrefs {
   try {

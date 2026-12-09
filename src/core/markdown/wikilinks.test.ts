@@ -9,6 +9,7 @@ import {
   normalizeTitle,
   pseudoNodeId,
   resolveNoteByTitle,
+  parseWikilink,
 } from './wikilinks'
 
 describe('extractWikilinkTitles', () => {
@@ -96,4 +97,19 @@ describe('renameWikilinks', () => {
   it('is a no-op for an empty source title', () => {
     expect(renameWikilinks('[[]] [[a]]', '  ', 'b')).toBe('[[]] [[a]]')
   })
+})
+
+describe('parseWikilink', () => {
+  it('plain', () => expect(parseWikilink(' Bio ')).toEqual({ title: 'Bio' }))
+  it('heading', () => expect(parseWikilink('Bio#Cells ')).toEqual({ title: 'Bio', part: { heading: 'Cells' } }))
+  it('block', () => expect(parseWikilink('Bio#^ab12')).toEqual({ title: 'Bio', part: { blockId: 'ab12' } }))
+  it('alias', () => expect(parseWikilink('Bio|biology')).toEqual({ title: 'Bio', alias: 'biology' }))
+  it('alias holding # and |', () => expect(parseWikilink('A|see #3 | x')).toEqual({ title: 'A', alias: 'see #3 | x' }))
+  it('same-note heading', () => expect(parseWikilink('#Cells')).toEqual({ title: '', part: { heading: 'Cells' } }))
+})
+it('extractWikilinkTitles strips parts, aliases and counts embeds', () => {
+  expect(extractWikilinkTitles('![[Bio#Cells]] [[Chem|c]] [[#Local]]')).toEqual(['Bio', 'Chem'])
+})
+it('renameWikilinks keeps part and alias', () => {
+  expect(renameWikilinks('![[Bio#^x1]] [[bio|b]]', 'Bio', 'Biology')).toBe('![[Biology#^x1]] [[Biology|b]]')
 })

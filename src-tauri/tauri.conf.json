@@ -19,11 +19,12 @@
         "minHeight": 600,
         "resizable": true,
         "fullscreen": false,
-        "decorations": true
+        "decorations": true,
+        "zoomHotkeysEnabled": true
       }
     ],
     "security": {
-      "csp": "default-src 'self' jnana-asset: http://jnana-asset.localhost; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; media-src 'self' jnana-asset: http://jnana-asset.localhost blob:; img-src 'self' data: jnana-asset: http://jnana-asset.localhost; frame-src https://www.youtube-nocookie.com https://www.youtube.com; fullscreen *"
+      "csp": "default-src 'self' jnana-asset: http://jnana-asset.localhost; connect-src 'self' jnana-asset: http://jnana-asset.localhost ipc: http://ipc.localhost; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; media-src 'self' jnana-asset: http://jnana-asset.localhost http://127.0.0.1:* blob:; img-src 'self' data: jnana-asset: http://jnana-asset.localhost; frame-src https://www.youtube-nocookie.com https://www.youtube.com; fullscreen *"
     }
   },
   "bundle": {

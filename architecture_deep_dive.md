@@ -168,19 +168,6 @@ erDiagram
         INTEGER added_at
     }
 
-    collections {
-        TEXT id PK
-        TEXT workspace_id "FK → workspaces.id"
-        TEXT name
-        INTEGER created_at
-    }
-
-    collection_notes {
-        TEXT collection_id PK "FK → collections.id"
-        TEXT note_id PK "FK → notes.id"
-        INTEGER added_at
-    }
-
     canvases {
         TEXT id PK
         TEXT workspace_id "FK → workspaces.id"
@@ -207,14 +194,11 @@ erDiagram
     media_refs ||--o{ annotations : "media_id"
     workspaces ||--o{ workspace_notes : "workspace_id"
     notes ||--o{ workspace_notes : "note_id"
-    workspaces ||--o{ collections : "workspace_id"
-    collections ||--o{ collection_notes : "collection_id"
-    notes ||--o{ collection_notes : "note_id"
     workspaces ||--o{ canvases : "workspace_id"
 ```
 
 > [!NOTE]
-> All foreign keys use `ON DELETE CASCADE`. Deleting a note removes its links, media_refs, and annotations — and its junction rows in `workspace_notes` / `collection_notes` (so the note leaves any workspace/collection without deleting peers). Deleting a workspace cascades to its `workspace_notes`, `collections`, and `canvases`, but the notes themselves stay global. Tags are stored as a JSON array string in `notes.tags`; a canvas is one JSON-Canvas document in `canvases.data`.
+> All foreign keys use `ON DELETE CASCADE`. Deleting a note removes its links, media_refs, and annotations — and its junction rows in `workspace_notes` (so the note leaves any workspace without deleting peers). Deleting a workspace cascades to its `workspace_notes` and `canvases`, but the notes themselves stay global. Tags are stored as a JSON array string in `notes.tags`; a canvas is one JSON-Canvas document in `canvases.data`. Migration v24 folded workspace collections into tags (one normalised tag per collection) and dropped `collections`/`collection_notes`.
 
 ---
 
@@ -337,11 +321,12 @@ graph LR
 | `annotation:created` | `Annotation` | `core/annotations.ts` | useAnnotations |
 | `annotation:updated` | `{ id, content }` | `core/annotations.ts` | useAnnotations |
 | `annotation:deleted` | `{ id }` | `core/annotations.ts` | useAnnotations |
-| `note:navigate` | `Note` | wikilinks, peek modal's "Edit in Working Notes" | AppLayout global handler → opens the note as a tab in Working Notes (routes to /notes) |
+| `note:navigate` | `Note` | wikilinks, peek modal's "Edit on Desk" | AppLayout global handler → opens the note as a tab on the Desk (routes to /notes) |
+| `settings:reveal` | `{ tab, anchor, label }` | TranscribeButton (a widget has no router) | AppLayout → opens the tab and scrolls to the setting |
 | `note:opened` | `Note` | views | useSaveLastOpened |
 | `composer:open` | `null` | `openComposer()` | NoteCreator |
 | `composer:record` / `composer:import` | `null` | dashboard quick-actions | AddContentMenu |
-| `workspace:changed` | `null` | `core/workspaces.ts` (every mutation) | useWorkspaces, useWorkspaceNotes, useCollections |
+| `workspace:changed` | `null` | `core/workspaces.ts` (every mutation) | useWorkspaces, useWorkspaceNotes |
 | `plugin:registered` | `{ id }` | `PluginRegistry` | — |
 
 > [!NOTE]
@@ -436,6 +421,8 @@ flowchart TD
     
     subgraph Serving["Asset Serving"]
         AssetsDir -->|"jnana-asset:// protocol"| URIHandler["Rust URI Scheme Handler"]
+        AssetsDir -->|"Linux video/audio: 127.0.0.1 + token"| MediaServer["media_server.rs"]
+        MediaServer --> WebView
         URIHandler -->|"Range header support"| Streaming["HTTP 206 Partial Content"]
         URIHandler -->|"Full file"| FullResp["HTTP 200"]
         Streaming --> WebView["WebView Rendering"]
@@ -455,6 +442,8 @@ flowchart TD
 
 > [!TIP]
 > The `jnana-asset://` custom URI protocol handler in Rust supports **HTTP 206 Partial Content** with Range headers, enabling smooth video seeking without downloading the entire file. This is critical for the Plyr-based video player.
+>
+> WebKitGTK can't play media from a custom scheme, so on Linux `<video>`/`<audio>` load from `media_server.rs` over loopback HTTP. Use `mediaUrl()` for media elements and `assetUrl()` for everything else.
 
 ---
 
@@ -731,16 +720,18 @@ Jnana---A-Second-brain/
 │   │   │   └── PdfViewer.tsx     # pdfjs canvas + annotation overlay
 │   │   ├── AsyncImage.tsx        # Lazy-loaded image via custom protocol
 │   │   ├── AsyncVideo.tsx        # Simple lazy video element
+│   │   ├── AsyncAudio.tsx        # Audio player (own controls over a hidden <audio>)
 │   │   ├── AsyncYouTube.tsx      # YouTube iframe embed (offline-aware)
-│   │   ├── NoteModal.tsx         # Read-focused peek (Edit → Working Notes); expandable
+│   │   ├── NoteModal.tsx         # Read-focused peek (Edit → Desk); expandable
 │   │   ├── SearchDocs.tsx        # Search UI with result cards
 │   │   └── TagEditor.tsx         # Tag input (auto vs user tag chips)
 │   └── themes/
-│       └── default.css           # CSS custom property definitions
+│       └── (default.css removed — tokens live in src/main.css)
 │
 ├── src-tauri/                    # Rust Backend
 │   ├── src/
 │   │   ├── main.rs               # Tauri builder, URI handler, command registration
+│   │   ├── media_server.rs       # Linux-only loopback server for video/audio
 │   │   ├── lib.rs                # Mobile entry point (unused)
 │   │   ├── commands/
 │   │   │   ├── mod.rs            # Module declarations

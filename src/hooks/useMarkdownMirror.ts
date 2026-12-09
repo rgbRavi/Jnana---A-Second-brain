@@ -4,7 +4,7 @@
 import { useEffect, useRef } from 'react'
 import type { Note } from '../types'
 import { eventBus } from '../lib/eventBus'
-import { mirrorNote, unmirrorNote, remirror } from '../core/mirror'
+import { mirrorNote, unmirrorNote, remirror, startupMirror, mirrorMembership } from '../core/mirror'
 import { useGeneralSettings } from './useGeneralSettings'
 
 /** Changes that move notes between the mirror's vault/folder directories. */
@@ -26,7 +26,7 @@ export function useMarkdownMirror(): void {
   useEffect(() => {
     if (started.current) return
     started.current = true
-    if (mirrorDir) void remirror(mirrorDir)
+    if (mirrorDir) void startupMirror(mirrorDir)
   }, [mirrorDir])
 
   useEffect(() => {
@@ -38,11 +38,19 @@ export function useMarkdownMirror(): void {
       window.clearTimeout(timer)
       timer = window.setTimeout(() => void remirror(mirrorDir), TREE_DEBOUNCE_MS)
     }
+    let wsTimer: number | undefined
+    const onWorkspaces = () => {
+      window.clearTimeout(wsTimer)
+      wsTimer = window.setTimeout(() => void mirrorMembership(mirrorDir), TREE_DEBOUNCE_MS)
+    }
+    eventBus.on('workspace:changed', onWorkspaces)
     eventBus.on('note:saved', onSaved)
     eventBus.on('note:deleted', onDeleted)
     TREE_EVENTS.forEach((e) => eventBus.on(e, onTree))
     return () => {
       window.clearTimeout(timer)
+      window.clearTimeout(wsTimer)
+      eventBus.off('workspace:changed', onWorkspaces)
       eventBus.off('note:saved', onSaved)
       eventBus.off('note:deleted', onDeleted)
       TREE_EVENTS.forEach((e) => eventBus.off(e, onTree))

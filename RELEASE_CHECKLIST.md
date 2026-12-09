@@ -75,8 +75,10 @@ release; **High** before a public release; **Medium/Low** are non-blocking.
   produced `Jnana_0.1.0_x64_en-US.msi` + `Jnana_0.1.0_x64-setup.exe` (correct name, exit 0) and the
   release `jnana.exe` boots (`Jnana starting — v0.1.0`, window up, frontend loaded). Linux
   (AppImage/deb/rpm) + macOS (dmg) still need a build+open check — covered by CI's `tauri build`
-  matrix for the *build* half; opening them needs a real machine. *(Note: the benign
-  "IPC custom protocol failed → postMessage" WebView2 warning is pre-existing Tauri behavior.)*
+  matrix for the *build* half. The Linux `.deb` has been opened under WSL (Ubuntu 24.04); real Linux
+  hardware and macOS are still to do. *(Correction: "IPC custom protocol failed → postMessage" was
+  not benign. The CSP lacked `ipc:` in `connect-src`, so raw uploads failed in packaged builds; fixed.
+  Two such lines still appear at startup on Linux, cause unknown, with uploads working.)*
 
 ---
 
@@ -125,7 +127,7 @@ All confirmed unfinished in code; label "Planned", don't advertise as shipping.
 - 🟡 **Code syntax highlighting** — [highlight.ts](src/core/markdown/highlight.ts) is a documented
   no-op; renders plain monospace. Ship as-is (graceful).
 - ⬜ **Tables** — "not implemented yet" toast in the editor. Cut the menu entry or gate behind beta.
-- ⬜ **Player-assisted timestamp writing**, **HEVC/H.265 transcoding**, **edge-drop-to-split** —
+- ⬜ **Player-assisted timestamp writing for video** (audio has Copy timestamp), **HEVC/H.265 transcoding**, **edge-drop-to-split** —
   not built; document as planned.
 
 ---

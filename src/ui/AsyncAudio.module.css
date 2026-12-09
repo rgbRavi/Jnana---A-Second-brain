@@ -1,0 +1,143 @@
+/* Measures the embed itself, which the user can resize, not the window. */
+.player {
+  container-type: inline-size;
+  width: 100%;
+}
+
+/* One row with the timeline taking the slack; see the container queries below. */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm) var(--space-md);
+  min-height: 36px; /* the play button, so the lazy placeholder doesn't shift the note */
+  font-family: var(--font-body);
+  color: var(--text-2);
+}
+
+.note {
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+
+.transport,
+.extras,
+.timeline {
+  display: flex;
+  align-items: center;
+}
+
+.transport,
+.extras {
+  gap: var(--space-2xs);
+}
+
+.timeline {
+  flex: 1 1 13rem;
+  min-width: 0;
+  gap: var(--space-sm);
+}
+
+/* The 14px thumb overhangs the track by half at each end: hence the margins.
+   Re-pointing the slider's tokens, scoped here: an unplayed track that shows up on
+   a card, and a volume level that doesn't compete with the one accent (progress). */
+.seek {
+  flex: 1;
+  min-width: 0;
+  margin: 0 7px;
+  --surface-3: var(--border-hover);
+}
+
+.volume {
+  width: 56px;
+  margin: 0 7px;
+  --surface-3: var(--border-hover);
+  --accent: var(--text-2);
+}
+
+.time {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.playBtn,
+.iconBtn,
+.speedBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--motion-ease), color var(--dur-fast) var(--motion-ease);
+}
+
+.playBtn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--surface-3);
+  color: var(--text-1);
+}
+
+.playBtn:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* A triangle's visual centre sits left of its box. */
+.playIcon {
+  transform: translateX(1px);
+}
+
+.iconBtn,
+.speedBtn {
+  height: 28px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+}
+
+.iconBtn {
+  width: 28px;
+}
+
+.speedBtn {
+  min-width: 2.75rem;
+  padding: 0 var(--space-xs);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.iconBtn:hover:not(:disabled),
+.speedBtn:hover,
+.speedBtn[aria-expanded='true'] {
+  background: var(--surface-3);
+  color: var(--text-1);
+}
+
+.iconBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Two rows: controls, then the timeline. */
+@container (max-width: 600px) {
+  .timeline {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .extras {
+    margin-left: auto;
+  }
+}
+
+/* Too small for everything: keep play, speed and mute. */
+@container (max-width: 380px) {
+  .skip,
+  .volume {
+    display: none;
+  }
+}
