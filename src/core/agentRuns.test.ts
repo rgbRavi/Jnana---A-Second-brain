@@ -10,8 +10,9 @@ import { invoke } from '@tauri-apps/api/core'
 import { eventBus } from '../lib/eventBus'
 import {
   approveReviewFolder, createReviewFolder, createStagedNote, discardStagedNote, discardReviewFolder,
-  listAgentRuns, saveAgentRun, isReviewFolder, reviewDaysLeft, titleClashes,
+  listAgentRuns, saveAgentRun, isReviewFolder, reviewDaysLeft, titleClashes, runReviewSweep,
 } from './agentRuns'
+import { toast } from '../lib/toast'
 import type { AgentRun } from './ai/agent/agents'
 
 const mock = vi.mocked(invoke)
@@ -89,5 +90,35 @@ describe('pure helpers', () => {
     const staged = [note('1', ' Physics ', 'v1'), note('2', 'Chem', 'v1'), note('3', 'Bio', 'v1')]
     const live = [note('9', 'physics', 'v1'), note('8', 'chem', 'v2')]
     expect(titleClashes(staged, live).map((n) => n.id)).toEqual(['1'])
+  })
+})
+
+describe('runReviewSweep', () => {
+  const folder = (id: string, exp: number | null) => ({ id, reviewExpiresAt: exp }) as unknown as Folder
+  it('toasts expired count, then one warning for folders within 3 days', async () => {
+    const info = vi.spyOn(toast, 'info').mockImplementation(() => undefined as never)
+    mock.mockResolvedValueOnce(2)
+    mock.mockResolvedValueOnce([folder('a', DAY * 2), folder('b', DAY * 3), folder('c', DAY * 9), folder('d', null)])
+    await runReviewSweep(0)
+    expect(info.mock.calls.map((c) => c[0])).toEqual([
+      '2 unapproved review folders expired \u2014 their notes are in Trash.',
+      '2 review folders expire within 3 days.',
+    ])
+    info.mockRestore()
+  })
+  it('uses singular copy', async () => {
+    const info = vi.spyOn(toast, 'info').mockImplementation(() => undefined as never)
+    mock.mockResolvedValueOnce(1)
+    mock.mockResolvedValueOnce([folder('a', DAY)])
+    await runReviewSweep(0)
+    expect(info.mock.calls.map((c) => c[0])).toEqual([
+      '1 unapproved review folder expired \u2014 its notes are in Trash.',
+      '1 review folder expires within 3 days.',
+    ])
+    info.mockRestore()
+  })
+  it('never throws when the sweep rejects', async () => {
+    mock.mockRejectedValueOnce(new Error('boom'))
+    await expect(runReviewSweep(0)).resolves.toBeUndefined()
   })
 })

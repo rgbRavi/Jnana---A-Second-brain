@@ -6,6 +6,8 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { eventBus } from "./lib/eventBus";
 import { log, logEvent } from "./lib/logger";
 import { purgeExpiredTrash } from "./core/notes";
+import { initRunManager } from "./core/ai/agent/runManager";
+import { runReviewSweep } from "./core/agentRuns";
 import { installCloseGuard } from "./core/closeGuard";
 import { foldLegacyRulesOnce } from "./core/aiRules";
 import { openNoteInWorking, useNotesSubView, getNotesSubView, setNotesSubView } from "./views/notes/working/useWorkingLayout";
@@ -113,6 +115,13 @@ function AppInner() {
             log.error('trash purge failed', e),
         )
         // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [])
+    // Agent runs: mark stale runs interrupted, then expire review folders at launch and daily.
+    useEffect(() => {
+        void initRunManager().catch((e) => log.error('Agent run manager init failed', e))
+        void runReviewSweep()
+        const t = window.setInterval(() => void runReviewSweep(), 86_400_000)
+        return () => window.clearInterval(t)
     }, [])
     // Flush pending autosaves before the window closes (see core/closeGuard).
     useEffect(() => installCloseGuard(), [])

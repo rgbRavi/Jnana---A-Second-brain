@@ -8,6 +8,9 @@ import { invoke } from './ipc'
 import type { Folder, Note } from '../types'
 import type { AgentRun } from './ai/agent/agents'
 import { eventBus } from '../lib/eventBus'
+import { toast } from '../lib/toast'
+import { log } from '../lib/logger'
+import { listFolders } from './folders'
 
 export async function createReviewFolder(vaultId: string, name: string, runId: string): Promise<Folder> {
   const f = await invoke<Folder>('create_review_folder', { vaultId, name, runId })
@@ -80,4 +83,22 @@ export function titleClashes(staged: Note[], live: Note[]): Note[] {
   const key = (n: Note) => `${n.vaultId ?? ''}\u0000${n.title.trim().toLowerCase()}`
   const taken = new Set(live.map(key))
   return staged.filter((n) => taken.has(key(n)))
+}
+
+/** Expire overdue review folders (notes go to Trash) and warn about ones expiring soon. Never throws. */
+export async function runReviewSweep(now = Date.now()): Promise<void> {
+  try {
+    const n = await expireReviewFolders()
+    if (n > 0) {
+      toast.info(n === 1
+        ? '1 unapproved review folder expired \u2014 its notes are in Trash.'
+        : `${n} unapproved review folders expired \u2014 their notes are in Trash.`)
+    }
+    const soon = (await listFolders()).filter(
+      (f) => isReviewFolder(f) && reviewDaysLeft(f.reviewExpiresAt as number, now) <= 3,
+    ).length
+    if (soon > 0) toast.info(soon === 1 ? '1 review folder expires within 3 days.' : `${soon} review folders expire within 3 days.`)
+  } catch (e) {
+    log.error('Review folder sweep failed', e)
+  }
 }
