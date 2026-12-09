@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Jnana Project
+
+// Rust-calling service for agent review folders (staged notes) and persisted
+// background-run records. Run rows travel with steps/transcript as JSON strings.
+
+import { invoke } from './ipc'
+import type { Folder, Note } from '../types'
+import type { AgentRun } from './ai/agent/agents'
+import { eventBus } from '../lib/eventBus'
+
+export async function createReviewFolder(vaultId: string, name: string, runId: string): Promise<Folder> {
+  const f = await invoke<Folder>('create_review_folder', { vaultId, name, runId })
+  eventBus.emit('folder:changed', { id: f.id })
+  return f
+}
+
+export async function createStagedNote(folderId: string, title: string, content: string, tags: string[]): Promise<Note> {
+  const n = await invoke<Note>('create_staged_note', { folderId, title, content, tags })
+  eventBus.emit('review:changed', { folderId })
+  return n
+}
+
+export function listStagedNotes(folderId: string): Promise<Note[]> {
+  return invoke<Note[]>('list_staged_notes', { folderId })
+}
+
+export async function approveReviewFolder(folderId: string): Promise<Note[]> {
+  const notes = await invoke<Note[]>('approve_review_folder', { folderId })
+  for (const n of notes) eventBus.emit('note:saved', n)
+  eventBus.emit('folder:changed', { id: folderId })
+  eventBus.emit('review:changed', { folderId })
+  return notes
+}
+
+export async function discardStagedNote(id: string, folderId: string): Promise<void> {
+  await invoke<void>('discard_staged_note', { id })
+  eventBus.emit('review:changed', { folderId })
+}
+
+export async function discardReviewFolder(folderId: string): Promise<number> {
+  const n = await invoke<number>('discard_review_folder', { folderId })
+  eventBus.emit('folder:deleted', { id: folderId })
+  eventBus.emit('review:changed', { folderId })
+  return n
+}
+
+export function expireReviewFolders(): Promise<number> {
+  return invoke<number>('expire_review_folders')
+}
+
+type WireRun = Omit<AgentRun, 'steps' | 'transcript'> & { steps: string; transcript: string }
+
+export async function saveAgentRun(run: AgentRun): Promise<void> {
+  const wire: WireRun = { ...run, steps: JSON.stringify(run.steps), transcript: JSON.stringify(run.transcript) }
+  await invoke<void>('save_agent_run', { run: wire })
+}
+
+export async function listAgentRuns(): Promise<AgentRun[]> {
+  const rows = await invoke<WireRun[]>('list_agent_runs')
+  return rows.map((r) => ({ ...r, steps: JSON.parse(r.steps), transcript: JSON.parse(r.transcript) }))
+}
+
+export async function deleteAgentRun(id: string): Promise<void> {
+  await invoke<void>('delete_agent_run', { id })
+}
+
+export function markInterruptedRuns(): Promise<number> {
+  return invoke<number>('mark_interrupted_runs')
+}
+
+export const isReviewFolder = (f: Folder): boolean => f.reviewExpiresAt != null
+
+const DAY = 86_400_000
+export const reviewDaysLeft = (expiresAt: number, now: number): number =>
+  Math.max(0, Math.ceil((expiresAt - now) / DAY))
+
+/** Staged notes whose title (trimmed, case-insensitive) matches a live note in the same vault. */
+export function titleClashes(staged: Note[], live: Note[]): Note[] {
+  const key = (n: Note) => `${n.vaultId ?? ''}\u0000${n.title.trim().toLowerCase()}`
+  const taken = new Set(live.map(key))
+  return staged.filter((n) => taken.has(key(n)))
+}

@@ -31,6 +31,10 @@ export interface Folder {
   vaultId: string
   createdAt: number
   updatedAt: number
+  /** Set on agent review folders: when the staged notes auto-expire (ms epoch). */
+  reviewExpiresAt?: number | null
+  /** The agent run that produced this review folder. */
+  agentRunId?: string | null
 }
 
 /** An Obsidian-style vault — the top-level container. Each note and folder
