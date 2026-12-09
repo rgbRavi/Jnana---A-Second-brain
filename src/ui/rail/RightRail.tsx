@@ -10,7 +10,7 @@
 // composer full). Mirrors the FileExplorer second-sidebar + persisted-store pattern.
 
 import { useCallback, useEffect, useState, useSyncExternalStore, type ComponentType } from 'react'
-import { ChevronsRight, Link2, PanelRightClose, Plug, SlidersHorizontal, Sparkles, Table } from 'lucide-react'
+import { Bot, ChevronsRight, Link2, PanelRightClose, Plug, SlidersHorizontal, Sparkles, Table } from 'lucide-react'
 import {
   getRailPanelsVersion,
   listRailPanels,
@@ -30,6 +30,8 @@ import { TableToolPanel } from './TableToolPanel'
 import { FocusedScopePanel } from './FocusedScopePanel'
 import { NoteToolsPanel } from './NoteToolsPanel'
 import { LinksPanel } from './LinksPanel'
+import { AgentRunsPanel } from './AgentRunsPanel'
+import { eventBus } from '../../lib/eventBus'
 import { useActiveNote } from '../../lib/activeNote'
 import { dismissToast, toast } from '../../lib/toast'
 import styles from './RightRail.module.css'
@@ -301,7 +303,13 @@ export function RightRail() {
 
 /** Register the built-in rail panels. Called once at boot from main.tsx (next to
  *  registerBuiltinPlugins). Kept here so the lib registry stays UI-free. */
+let railOpenWired = false
 export function registerBuiltinRailPanels(): void {
+  if (!railOpenWired) {
+    railOpenWired = true
+    eventBus.on('rail:open', ({ id }: { id: string }) => openRailPanel(id))
+  }
+  registerRailPanel({ id: 'agent-runs', title: 'Agent runs', icon: Bot, order: 40, Component: AgentRunsPanel })
   registerRailPanel({
     id: 'table-tools',
     title: 'Table tools',
