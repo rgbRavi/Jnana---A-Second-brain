@@ -18,6 +18,8 @@ export interface AgentRunResult {
   answer: string
   steps: AgentStep[]
   proposals: ProposedAction[]
+  /** The model's own reasoning across every round (thinking models only), blank-line separated. */
+  reasoning: string
 }
 
 const SYSTEM = `You are Jnana's note-taking agent, operating over the user's personal knowledge base.
@@ -41,6 +43,8 @@ export async function runAgent(
   notes: Note[],
   opts: {
     onStep?: (s: AgentStep) => void
+    /** Each round's reasoning as it arrives (thinking models only). */
+    onReasoning?: (r: string) => void
     maxSteps?: number
     extraTools?: AgentTool[]
     signal?: AbortSignal
@@ -59,6 +63,14 @@ export async function runAgent(
 
   const proposals: ProposedAction[] = []
   const steps: AgentStep[] = []
+  const thoughts: string[] = []
+  const think = (r: string | undefined) => {
+    const t = r?.trim()
+    if (!t) return
+    thoughts.push(t)
+    opts.onReasoning?.(t)
+  }
+  const reasoning = () => thoughts.join('\n\n')
 
   // De-duplicate staged writes so the model can't queue the same change twice.
   const seen = new Set<string>()
@@ -100,9 +112,10 @@ export async function runAgent(
 
   for (let i = 0; i < maxSteps; i++) {
     if (opts.signal?.aborted) break
-    const { content, toolCalls } = await chatWithTools(config, messages, toolDefs)
+    const { content, reasoning: r, toolCalls } = await chatWithTools(config, messages, toolDefs)
+    think(r)
     if (toolCalls.length === 0) {
-      return { answer: content, steps, proposals }
+      return { answer: content, steps, proposals, reasoning: reasoning() }
     }
     messages.push({ role: 'assistant', content, toolCalls })
     for (const call of toolCalls) {
@@ -127,7 +140,7 @@ export async function runAgent(
   }
 
   // Stopped by the user: no further model call — keep the steps and the last narration.
-  if (opts.signal?.aborted) return { answer: steps[steps.length - 1]?.thought ?? '', steps, proposals }
+  if (opts.signal?.aborted) return { answer: steps[steps.length - 1]?.thought ?? '', steps, proposals, reasoning: reasoning() }
 
   // Reached the step cap — get a tool-free final answer.
   const final = await chatWithTools(
@@ -135,9 +148,11 @@ export async function runAgent(
     [...messages, { role: 'user', content: 'Stop using tools and give your final answer now.' }],
     [],
   )
+  think(final.reasoning)
   return {
     answer: final.content || '(The agent reached its step limit without a final answer.)',
     steps,
     proposals,
+    reasoning: reasoning(),
   }
 }

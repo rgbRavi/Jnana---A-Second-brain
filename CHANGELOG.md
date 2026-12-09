@@ -7,6 +7,8 @@ All notable changes to Jnana are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **Agent mode shows the model's reasoning.** With a thinking model (DeepSeek, OpenRouter reasoning
+  models, Ollama thinking models) each round's reasoning appears in the reply's Thinking block, as in chat.
 - **Better web reading and two new search providers.** Web pages are read with Readability and kept
   as Markdown (headings, lists, code) instead of flat text; new web search providers Ollama (needs usage
   credits or a plan) and Exa.

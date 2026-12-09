@@ -32,6 +32,17 @@ describe('runAgent', () => {
     expect(res.proposals[0].title).toBe('Summary')
   })
 
+  it("collects every round's reasoning, reporting it as it arrives", async () => {
+    chatWithTools.mockReset()
+    chatWithTools
+      .mockResolvedValueOnce({ content: '', reasoning: 'look up alpha', toolCalls: [{ id: '1', name: 'read_note', args: { note: 'Alpha' } }] })
+      .mockResolvedValueOnce({ content: 'Done.', reasoning: 'enough to answer', toolCalls: [] })
+    const live: string[] = []
+    const res = await runAgent(config, 'q', [], notes, { onReasoning: (r) => live.push(r) })
+    expect(live).toEqual(['look up alpha', 'enough to answer'])
+    expect(res.reasoning).toBe('look up alpha\n\nenough to answer')
+  })
+
   it('systemExtra is appended to the system prompt', async () => {
     chatWithTools.mockReset()
     chatWithTools.mockResolvedValueOnce({ content: 'ok', toolCalls: [] })

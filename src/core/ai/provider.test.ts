@@ -11,7 +11,7 @@ vi.mock('@tauri-apps/api/core', () => ({
   },
 }))
 
-import { getChatProvider, streamChat } from './provider'
+import { chatWithTools, getChatProvider, streamChat } from './provider'
 import type { AiConfig } from '../../types'
 
 type Msg = { type: 'chunk'; text: string } | { type: 'done' }
@@ -91,5 +91,23 @@ describe('streamChat', () => {
     ])
     expect(r.thoughts).toBe('pondering')
     expect(r.out).toBe('reply')
+  })
+})
+
+describe('chatWithTools reasoning', () => {
+  const reply = (body: unknown) => invokeMock.mockReset().mockResolvedValue({ status: 200, body: JSON.stringify(body) })
+  it('returns DeepSeek reasoning_content and OpenRouter reasoning, never in the reply', async () => {
+    const config = { chatProvider: 'openai', chatModel: 'm' } as AiConfig
+    reply({ choices: [{ message: { content: 'hi', reasoning_content: 'deep thought' } }] })
+    expect(await chatWithTools(config, [], [])).toMatchObject({ content: 'hi', reasoning: 'deep thought' })
+    reply({ choices: [{ message: { content: 'hi', reasoning: 'router thought' } }] })
+    expect((await chatWithTools(config, [], [])).reasoning).toBe('router thought')
+    reply({ choices: [{ message: { content: 'hi' } }] })
+    expect((await chatWithTools(config, [], [])).reasoning).toBe('')
+  })
+  it('returns Ollama thinking', async () => {
+    reply({ message: { content: 'hi', thinking: 'local thought' } })
+    const r = await chatWithTools({ chatProvider: 'ollama', chatModel: 'm' } as AiConfig, [], [])
+    expect(r).toMatchObject({ content: 'hi', reasoning: 'local thought' })
   })
 })

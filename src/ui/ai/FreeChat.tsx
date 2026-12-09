@@ -773,6 +773,13 @@ export function FreeChat({
           if (last && last.role === 'assistant') next[next.length - 1] = { ...last, steps: [...(last.steps ?? []), compactWebStep(s)] }
           return next
         })
+      // A thinking model's reasoning, round by round, into the reply's Thinking block.
+      const onReasoning = (r: string) =>
+        patchThread(convId, (p) => {
+          const last = p[p.length - 1]
+          if (last?.role !== 'assistant') return p
+          return [...p.slice(0, -1), { ...last, reasoning: last.reasoning ? `${last.reasoning}\n\n${r}` : r }]
+        })
       try {
         if (hybrid) {
           // Hybrid: the agent decides when to search/read, within the web-tool budget.
@@ -783,6 +790,7 @@ export function FreeChat({
             .join('\n\n')
           const result = await runAgent(config, userTurn.content, history, notes, {
             onStep,
+            onReasoning,
             signal: controller.signal,
             rulesSystem: refreshFired ? rulesBlock : undefined,
             leadingSystem: userSystem,
@@ -806,6 +814,7 @@ export function FreeChat({
           const systemExtra = [block, cited ? CITATION_INSTRUCTIONS : '', attached].filter(Boolean).join('\n\n')
           const result = await runAgent(config, userTurn.content, history, notes, {
             onStep,
+            onReasoning,
             signal: controller.signal,
             rulesSystem: refreshFired ? rulesBlock : undefined,
             leadingSystem: userSystem,
@@ -820,6 +829,7 @@ export function FreeChat({
         } else {
           const result = await runAgent(config, userTurn.content, history, notes, {
             onStep,
+            onReasoning,
             signal: controller.signal,
             rulesSystem: refreshFired ? rulesBlock : undefined,
             leadingSystem: userSystem,
