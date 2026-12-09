@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { Note, Folder } from '../types'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
+vi.mock('./tags', async (orig) => ({ ...(await orig<typeof import('./tags')>()), inferTags: vi.fn(async () => ['has:link']) }))
 
 import { invoke } from '@tauri-apps/api/core'
 import { eventBus } from '../lib/eventBus'
@@ -16,7 +17,7 @@ import { toast } from '../lib/toast'
 import type { AgentRun } from './ai/agent/agents'
 
 const mock = vi.mocked(invoke)
-const note = (id: string, title: string, vaultId = 'v1') => ({ id, title, vaultId }) as Note
+const note = (id: string, title: string, vaultId = 'v1') => ({ id, title, vaultId, tags: [] }) as unknown as Note
 const DAY = 86_400_000
 const wireRun = {
   id: 'r', agentId: 'a', vaultId: 'v', prompt: 'p', status: 'done', steps: '[]', transcript: '[]',
@@ -28,6 +29,8 @@ beforeEach(() => mock.mockReset())
 describe('review folders', () => {
   it('approveReviewFolder emits note:saved for every approved note, then folder/review changed', async () => {
     mock.mockResolvedValueOnce([note('a', 'A'), note('b', 'B')])
+    mock.mockImplementation(async (cmd: string, args?: unknown) =>
+      cmd === 'save_note' ? (args as { note: Note }).note : undefined)
     const events: string[] = []
     const hs: [string, (x: never) => void][] = [
       ['note:saved', (n: Note) => events.push('saved:' + n.id)],
@@ -39,6 +42,22 @@ describe('review folders', () => {
     hs.forEach(([e, h]) => eventBus.off(e, h))
     expect(mock).toHaveBeenCalledWith('approve_review_folder', { folderId: 'f' })
     expect(events).toEqual(['saved:a', 'saved:b', 'folder', 'review'])
+    const saved = mock.mock.calls.filter(([c]) => c === 'save_note').map(([, a]) => (a as { note: Note }).note)
+    expect(saved.map((n) => n.tags)).toEqual([['has:link'], ['has:link']])
+  })
+
+  it('a failing save still emits note:saved with the original note', async () => {
+    const a = { ...note('a', 'A'), tags: ['x'] } as Note
+    mock.mockReset()
+    mock.mockResolvedValueOnce([a])
+    mock.mockRejectedValueOnce(new Error('boom'))
+    const seen: Note[] = []
+    const h = (n: Note) => seen.push(n)
+    eventBus.on('note:saved', h)
+    const out = await approveReviewFolder('f')
+    eventBus.off('note:saved', h)
+    expect(seen).toEqual([a])
+    expect(out).toEqual([a])
   })
 
   it('createReviewFolder / createStagedNote / discards emit and pass args', async () => {
@@ -86,6 +105,11 @@ describe('pure helpers', () => {
     expect(isReviewFolder({ reviewExpiresAt: null } as Folder)).toBe(false)
     expect(isReviewFolder({} as Folder)).toBe(false)
   })
+  it('titleClashes treats a missing vaultId as the default vault', () => {
+    const live = [{ id: 'l', title: 'Same' } as Note]
+    expect(titleClashes([note('s', 'same', 'vault-default')], live).map((n) => n.id)).toEqual(['s'])
+  })
+
   it('titleClashes matches trimmed, case-insensitive titles in the same vault only', () => {
     const staged = [note('1', ' Physics ', 'v1'), note('2', 'Chem', 'v1'), note('3', 'Bio', 'v1')]
     const live = [note('9', 'physics', 'v1'), note('8', 'chem', 'v2')]

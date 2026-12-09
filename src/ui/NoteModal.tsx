@@ -261,7 +261,7 @@ export function NoteModal({ note, isOpen, onClose, onUpdate, onUpdateTags, trash
             </div>
           </div>
           {reviewActions && (
-            <div className={NoteModalStyles.noteModalTime}>From an agent run — read-only until you approve its folder.</div>
+            <div className={NoteModalStyles.reviewBanner} role="note">From an agent run — read-only until you approve its folder.</div>
           )}
           <TagEditor
             tags={note.tags}

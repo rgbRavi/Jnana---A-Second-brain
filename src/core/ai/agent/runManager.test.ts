@@ -97,6 +97,12 @@ describe('runManager', () => {
     expect(m.toast.error).toHaveBeenCalled()
   })
 
+  it('toasts honestly about how many notes were written', async () => {
+    await launchRun(KB, 'p', 'v')
+    await flush()
+    expect(m.toast.success).toHaveBeenCalledWith(expect.stringMatching(/finished \u2014 no notes were written\.$/))
+  })
+
   it('flags a run that never used tools', async () => {
     await launchRun(KB, 'p', 'v')
     await flush()

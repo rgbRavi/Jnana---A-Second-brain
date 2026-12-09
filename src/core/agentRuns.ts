@@ -5,12 +5,14 @@
 // background-run records. Run rows travel with steps/transcript as JSON strings.
 
 import { invoke } from './ipc'
-import type { Folder, Note } from '../types'
+import { DEFAULT_VAULT_ID, type Folder, type Note } from '../types'
 import type { AgentRun } from './ai/agent/agents'
 import { eventBus } from '../lib/eventBus'
 import { toast } from '../lib/toast'
 import { log } from '../lib/logger'
 import { listFolders } from './folders'
+import { inferTags, isAutoTag } from './tags'
+import { saveNote } from './notes'
 
 export async function createReviewFolder(vaultId: string, name: string, runId: string): Promise<Folder> {
   const f = await invoke<Folder>('create_review_folder', { vaultId, name, runId })
@@ -29,8 +31,19 @@ export function listStagedNotes(folderId: string): Promise<Note[]> {
 }
 
 export async function approveReviewFolder(folderId: string): Promise<Note[]> {
-  const notes = await invoke<Note[]>('approve_review_folder', { folderId })
-  for (const n of notes) eventBus.emit('note:saved', n)
+  const approved = await invoke<Note[]>('approve_review_folder', { folderId })
+  const notes: Note[] = []
+  for (const note of approved) {
+    try {
+      const auto = await inferTags(note)
+      // saveNote emits note:saved itself.
+      notes.push(await saveNote({ ...note, tags: [...auto, ...note.tags.filter((t) => !isAutoTag(t))] }))
+    } catch (e) {
+      log.error('Tagging approved note failed', e)
+      eventBus.emit('note:saved', note)
+      notes.push(note)
+    }
+  }
   eventBus.emit('folder:changed', { id: folderId })
   eventBus.emit('review:changed', { folderId })
   return notes
@@ -80,7 +93,7 @@ export const reviewDaysLeft = (expiresAt: number, now: number): number =>
 
 /** Staged notes whose title (trimmed, case-insensitive) matches a live note in the same vault. */
 export function titleClashes(staged: Note[], live: Note[]): Note[] {
-  const key = (n: Note) => `${n.vaultId ?? ''}\u0000${n.title.trim().toLowerCase()}`
+  const key = (n: Note) => `${n.vaultId ?? DEFAULT_VAULT_ID}\u0000${n.title.trim().toLowerCase()}`
   const taken = new Set(live.map(key))
   return staged.filter((n) => taken.has(key(n)))
 }

@@ -36,7 +36,9 @@ export async function approveFolder(folder: Folder, live: Note[]): Promise<boole
       clashes.length > 0 &&
       !(await showConfirmDialog({
         title: 'Approve this review folder?',
-        message: `${clashes.length} notes share a title with notes you already have. Approve anyway?`,
+        message: clashes.length === 1
+          ? '1 note shares a title with a note you already have. Approve anyway?'
+          : `${clashes.length} notes share a title with notes you already have. Approve anyway?`,
         confirmLabel: 'Approve',
       }))
     )
@@ -97,7 +99,9 @@ export function ReviewNotes({ folder }: { folder: Folder }) {
       links > 0 &&
       !(await showConfirmDialog({
         title: 'Discard this note?',
-        message: `${links} notes in this review link here. Discard anyway?`,
+        message: links === 1
+          ? '1 note in this review links here. Discard anyway?'
+          : `${links} notes in this review link here. Discard anyway?`,
         confirmLabel: 'Discard',
         danger: true,
       }))
@@ -139,7 +143,7 @@ export function ReviewNotes({ folder }: { folder: Folder }) {
           onClose={() => setOpen(null)}
           reviewActions={{
             onDiscard: () => void discardNote(open),
-            onApproveFolder: () => void approveFolder(folder, live),
+            onApproveFolder: () => void approveFolder(folder, live).then((ok) => { if (ok) setOpen(null) }),
             approveDisabledReason: active ? APPROVE_WAIT : undefined,
           }}
         />

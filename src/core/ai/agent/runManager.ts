@@ -167,10 +167,13 @@ async function execute(id: string): Promise<void> {
     const name = def?.name ?? 'Agent'
     if (error != null) toast.error(`${name} stopped: ${error}`)
     else if (!ctrl.signal.aborted) {
-      toast.success(`${name} finished — ${cur.noteCount} notes to review`, undefined, {
-        label: 'Review',
-        onClick: () => eventBus.emit('rail:open', { id: 'agent-runs' }),
-      })
+      if (cur.noteCount === 0) toast.success(`${name} finished \u2014 no notes were written.`)
+      else {
+        toast.success(`${name} finished \u2014 ${cur.noteCount === 1 ? '1 note' : `${cur.noteCount} notes`} to review`, undefined, {
+          label: 'Review',
+          onClick: () => eventBus.emit('rail:open', { id: 'agent-runs' }),
+        })
+      }
     }
   }
   controllers.delete(id)

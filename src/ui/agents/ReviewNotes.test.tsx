@@ -25,8 +25,11 @@ vi.mock('../../core/agentRuns', async (orig) => ({
 }))
 // The peek needs a full notes context; stub it down to its review actions.
 vi.mock('../NoteModal', () => ({
-  NoteModal: ({ note, reviewActions }: { note: Note; reviewActions: { onDiscard: () => void } }) => (
-    <button onClick={reviewActions.onDiscard}>peek-discard {note.title}</button>
+  NoteModal: ({ note, reviewActions }: { note: Note; reviewActions: { onDiscard: () => void; onApproveFolder: () => void } }) => (
+    <>
+      <button onClick={reviewActions.onDiscard}>peek-discard {note.title}</button>
+      <button onClick={reviewActions.onApproveFolder}>peek-approve {note.title}</button>
+    </>
   ),
 }))
 
@@ -68,7 +71,7 @@ describe('ReviewNotes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve folder' }))
     await waitFor(() => expect(showConfirmDialog).toHaveBeenCalledTimes(1))
     expect(vi.mocked(showConfirmDialog).mock.calls[0][0].message).toBe(
-      '1 notes share a title with notes you already have. Approve anyway?',
+      '1 note shares a title with a note you already have. Approve anyway?',
     )
     await Promise.resolve()
     expect(runs.approveReviewFolder).not.toHaveBeenCalled()
@@ -88,6 +91,14 @@ describe('ReviewNotes', () => {
     await waitFor(() => expect(showConfirmDialog).toHaveBeenCalled())
     expect(vi.mocked(showConfirmDialog).mock.calls[0][0].message).toBe('2 notes in this review link here. Discard anyway?')
     await waitFor(() => expect(runs.discardStagedNote).toHaveBeenCalledWith('a', 'f1'))
+  })
+
+  it('closes the peek after a successful approve from it', async () => {
+    vi.mocked(runs.listStagedNotes).mockResolvedValue([note('a', 'Alpha')])
+    render(<ReviewNotes folder={folder} />)
+    fireEvent.click(await screen.findByText('Alpha'))
+    fireEvent.click(screen.getByText('peek-approve Alpha'))
+    await waitFor(() => expect(screen.queryByText('peek-approve Alpha')).toBeNull())
   })
 
   it('toasts and keeps the list when approve fails', async () => {

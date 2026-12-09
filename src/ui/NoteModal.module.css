@@ -160,6 +160,15 @@
   border-top: 1px solid var(--border);
 }
 
+.reviewBanner {
+  font-size: 0.75rem;
+  color: var(--text-2);
+  margin-top: var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-radius: var(--radius-sm);
+}
+
 .noteModalHeader {
   display: flex;
   align-items: flex-start;
