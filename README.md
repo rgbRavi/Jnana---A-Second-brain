@@ -36,7 +36,7 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
   strikethrough, task lists) alongside the app's own embed/wikilink/timestamp/colour tokens
 - **Live editor** (Obsidian/Typora-style) — syntax markers hidden while you type; bold appears
   bold, headings are styled, media embeds render inline; raw markdown revealed near the cursor for
-  quick edits; used everywhere you write (new note, card edit, and the Working Notes editor)
+  quick edits; used everywhere you write (new note, card edit, and the Desk editor)
 - A **formatting toolbar** and **right-click context menu** in the editor — bold/italic/headings/
   lists/quote/code-block/link from the toolbar; formatting, cut/copy/paste/paste-as-plain-text, and
   import-at-cursor from the right-click menu
@@ -57,11 +57,29 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
   Obsidian/Bear), while code blocks stay literal
 - **`[[` autocomplete** — start a wikilink and pick from a live, searchable list of notes; if the
   title doesn't exist yet, choose **Create** to link a new note (materialized on first click)
-- **Working Notes** — a tabbed, splittable editor "desk" under **Notes → Working Notes** (or
+- **Note embeds** — show a whole note, a section or a single block inside another note with
+  `![[Note]]`, `![[Note#Heading]]` or `![[Note#^id]]`; edit it in place, resize it and set embeds side
+  by side, and they count as links and backlinks. The `[[` picker lists headings and blocks, and the
+  `/` menu has **Embed note**
+- **Desk** — a tabbed, splittable editor "desk" under **Notes → Desk** (or
   **Ctrl/⌘+Shift+E**): open notes as tabs, split panes and drag notes between them, edit two notes
-  side by side, and autosave as you type. Tabs and the split layout are restored on relaunch.
+  side by side, and autosave as you type. Tabs and the split layout are restored on relaunch, and
+  switching tabs keeps your cursor and scroll position. **Ctrl+Tab / Ctrl+Shift+Tab** (or
+  Ctrl+PgDn/PgUp) cycle tabs, **Ctrl+Shift+T** reopens a closed tab, **Alt+1…9** jumps to a pane, and
+  double-clicking a divider evens the panes out. Narrow panes fold their header and tab actions so
+  nothing falls off the edge.
+- **Find & replace in a note** — **Ctrl/⌘+F** in the editor (match case, regex, whole word, replace all)
+- **Quick Note** — the "Click to take a note" pill on Home and Notes opens a capture sheet;
+  **Ctrl/⌘+Enter** saves it. An unsaved draft is kept (even across a restart or crash) until you
+  save or discard it
+- **Comfortable reading width** — text is capped to a readable column, centred; **⋮ → Full width**
+  turns it off. Edit mode shows a word count and when the note was last edited.
+- **Right-click menus everywhere** — note cards (bulk actions when several are selected), tabs, the
+  file explorer, the graph and its list view, Links-panel rows, wikilinks and images, Trash and
+  Workspaces all share one note menu (Open · Open in split · Reveal in file explorer · Rename · Delete,
+  plus anything plugins add); **Shift+F10** opens it from the keyboard
 - **Peek modal** — clicking a note anywhere else (Home, Search, AI, Canvas, workspaces) opens a
-  quick read view; **Edit in Working Notes ↗** jumps it to the desk. Expand it to fill the content
+  quick read view; **Edit on Desk ↗** jumps it to the desk. Expand it to fill the content
   area with the ⤢/⤡ toggle.
 - **Wikilinks** (`[[Title]]`) that become graph edges, kept in sync efficiently on the Rust side
 - **Search, two ways** — a **Keyword** mode (MiniSearch across titles, tags, and content, with
@@ -85,14 +103,18 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
 ### Workspaces
 - **Named groups** that organize notes without separate vaults — a note can live in many workspaces,
   and removing it from one only drops the association (it stays in All Notes)
-- Each workspace has its own **Dashboard** (scoped stats + pinned/recent/continue/imports),
+- Each workspace has an **Overview** (what to pick up next, plus what needs tidying),
   **Notes** (the full filter/sort/view-mode toolbar), a **scoped Graph** (just this workspace's
-  notes + the links between them), **Canvas**, and **Insights** (orphans, untagged, needs-indexing,
-  suggested links)
-- **Collections** — lightweight sub-groups inside a workspace that chip-filter its notes
+  notes + the links between them), and **Canvas**
+- **Tag chips** filter a workspace's notes by the tags they carry. Template workspaces start empty; tags are how you sub-group
 - Templates (Research / Course / Writing / …), per-workspace icon & colour, note-count badges,
   pinned + open workspaces in the sidebar (each workspace reopens on the tab you left it on), and
   quick-note capture straight into the active workspace
+- **Pick a workspace to focus on** — the switcher at the top of the sidebar narrows Home, Notes, the
+  Graph, search and AI to that workspace (a chip shows where you are; "Show all notes" undoes it).
+  Search never hides a match: results outside the workspace still appear under "Outside …". Links
+  and opening a note work as always, and deleting the workspace or switching vaults returns you to
+  All notes
 
 ### Canvas (freeform board)
 - A pannable / zoomable **spatial board per workspace** — drop **note cards**, text cards,
@@ -102,9 +124,10 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
 - Multiple named canvases per workspace; stored in the portable [JSON Canvas](https://jsoncanvas.org) shape
 
 ### Command palette
-- Global **Ctrl/⌘-`** to fuzzy-jump to any note, switch workspaces, or run a command
-  (including **Open Working Notes**)
-- **Ctrl/⌘+Shift+E** — jump to the Working Notes desk from anywhere (toggles back to the gallery
+- Global **Ctrl/⌘+K** (Ctrl/⌘-` also works) to jump to any note, switch workspaces, or run a
+  command (including **Open Desk**). Opens on your recent notes; title matches rank first,
+  a typo is forgiven, and when nothing matches you can **create a note** from what you typed
+- **Ctrl/⌘+Shift+E** — jump to the Desk from anywhere (toggles back to the gallery
   when you're already there)
 
 ### Media
@@ -114,7 +137,8 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
   file itself is untouched). Compact **thumbnail preview** in note cards (click to open the full viewer);
   PDF embeds are resizable/draggable in the editor like images
 - **Local video** — imported and streamed through a custom asset protocol (with range/seek support)
-- **Audio** — import or **record from your mic**, with a clean player
+- **Audio** — import or **record from your mic**, with a themed player: 15-second skips, speed,
+  volume, and **Copy timestamp**
 - **Images** — upload + embed, with a lightbox
 - **YouTube** — privacy-enhanced (`youtube-nocookie`) embeds
 - **Paste or drop anything in** — a screenshot, or a video/audio/PDF/document copied *or dragged* from
@@ -125,18 +149,20 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
 - **Web pages** — `![webpage](url)` embeds a link-preview card (title/description/image/favicon,
   fetched + cached on the Rust side) with a best-effort in-app **Live view**
 - **Timestamps** — clickable `[V0::HH:MM:SS]` (video) and `[A0::HH:MM:SS]` (audio) markers that
-  seek the matching player, indexed in document order
+  seek the matching player, indexed in document order. **Copy timestamp** on an audio player copies
+  the marker for the current moment, ready to paste into the note
 - **Resize & align media** — hover any embedded image, video, audio, or YouTube in the live editor
-  to reveal a resize handle (drag to size) and alignment buttons (left/center/right); alignment
-  justifies the whole row, so it never knocks a side-by-side pair apart; sizes persist without
-  touching your markdown
+  to reveal a resize handle (drag to size); align a media line like any other line (Note tools →
+  Alignment, or right-click → Align), which justifies the whole row without knocking a side-by-side
+  pair apart; sizes persist without touching your markdown
 - **Drag to arrange media** — grab a media's grip (⠿) and drag it onto another embed: drop on its
   left/right edge to place them **side by side**, or top/bottom to **stack** them; a guide shows
   where it'll land. ▲/▼ buttons still nudge a block up or down (order lives in markdown; layout
   metadata follows independently)
 
 ### Documents
-- Import PDFs directly, convert `doc`/`docx`/`odt` → PDF (LibreOffice/Pandoc), or extract text
+- Import PDFs directly, extract the text of `docx`/`odt` files (built in), or convert `doc`/`docx`/`odt`
+  → PDF (needs LibreOffice)
 - Import **spreadsheets/data files** (`csv`/`xlsx`/`xls`) either as an **editable table** (parsed into
   a `table` block — the dialog shows the size; `.xlsx`/`.xls` convert via LibreOffice, first sheet) or
   as an **"open externally" chip** that opens the file in your default app (Excel/Numbers/LibreOffice)
@@ -144,7 +170,8 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
 
 ### Voice transcription
 - Transcribe any audio clip to searchable, AI-analyzable text — **in the background**, with a
-  progress tray in the sidebar
+  progress tray in the sidebar. Until it's set up, the player's Transcribe icon is struck through and
+  links to the setting
 - Choose **cloud** (OpenAI Whisper) or a **local Whisper server** (OpenAI-compatible, e.g.
   faster-whisper — a ready-to-run Docker setup is included in [`whisper-server/`](whisper-server/))
 
@@ -169,29 +196,29 @@ through Rust to only the host you configured.
 - **Local vector store** — embeddings live in SQLite; semantic search runs in-process (no vector DB)
 - **Hybrid providers** — chat and embeddings are independent: e.g. embed locally with Ollama while
   chatting through a cloud API
-- **Workspace scope** — point AI chat (and Search) at the whole vault or a single workspace
-- **Adaptive Rules** — write reusable instructions ("Rules"), tick which apply per chat or per project
-  (a project shares its rules with every chat under it), and Jnana keeps re-injecting them so the AI
-  stays on-instruction deep into long conversations. How and when rules refresh — and how they're
-  selected — is configurable in **Settings → How the AI answers**, and all the AI-powered options
-  fall back safely to the cheap defaults when no AI is set up
+- **Workspace scope** — the sidebar workspace switcher also points AI chat at the whole vault or a single workspace
+- **Instruction reminders** — your system prompt, chat instructions and project instructions are
+  re-sent to the model every few messages (or once a chat gets long), so the AI stays on-instruction
+  deep into long conversations. The cadence is configurable in **Settings → How the AI answers →
+  Reminders**. (Rules from earlier versions were moved into your instructions automatically.)
 - **Index staleness** — flags notes edited since they were last indexed, with a one-click re-index
 - **One chat, grounding on demand** — a normal streaming chat, plus **Analyze / Ask / Quiz** over a
   topic, a time range, or any set of notes you tick. A line above the composer always says what Send
   will do; starters on an empty chat set up a quiz on this week's notes, a question over your notes, or
   an analysis of your last saved note
 - **Quiz from the web or the AI's own knowledge** — beyond your notes, build a quiz from pasted links, a
-  web search (bring your own Brave/Tavily/SearXNG), or the model's knowledge; answers are checked against the sources
+  web search (bring your own Ollama/Exa/Brave/Tavily/SearXNG), or the model's knowledge; answers are checked against the sources
   when possible (labelled when not), and you can dispute any question
 - **Web access in chat** — Off, **Always search**, or **Let the model decide** (Agent with web tools);
-  search goes through your own Brave / Tavily / SearXNG setup, and replies show checked citations or
+  search goes through your own Ollama / Exa / Brave / Tavily / SearXNG setup, and replies show checked citations or
   just the list of sources
 - **Provider presets** — save named setups for Chat, Embedding, Transcription, Deep research and Web
   search (each keeps its own key, stored Rust-side), and switch between them in Settings or from the
   chat composer
 - **Your own system prompt** — optional global, per-preset (replaces the global one) and per-conversation
   (added on top) instructions for chat and Agent; Analyze / Ask / Quiz stay grounded and ignore them
-- **Shows the model's thinking** — reasoning models stream their thinking into a collapsible block
+- **Shows the model's thinking** — reasoning models stream their thinking into a collapsible block, in chat
+  and in Agent mode (where web pages Jnana read up front also show as steps)
   (tell Jnana a model reasons if it doesn't recognise it)
 - **Customisable composer** — show, hide and reorder the chat toolbar's controls in **Settings → How the AI answers**
 - **Reads as much as your model can** — choose how much note text the AI may read (**Settings →
@@ -205,10 +232,10 @@ through Rust to only the host you configured.
 
 ### Export
 - Export a single note or **all notes** to Markdown; each file carries YAML frontmatter (title, tags,
-  created/updated), media references are rewritten to a relative `assets/` folder (copied alongside),
+  workspaces, created/updated), media references are rewritten to a relative `assets/` folder (copied alongside),
   and tables/embeds export portably (Obsidian/VS Code friendly).
 - Markdown export is intentionally scoped to the note text + media. Presentation/metadata that lives
-  outside the note — PDF highlights, canvas, workspace membership, media layout — is **not** in the
+  outside the note — PDF highlights, canvas, media layout — is **not** in the
   Markdown; use **Settings → Import / Export → "Export full vault (.zip)"** for a complete, restorable
   copy of everything.
 - **Live Markdown mirror** (Settings → Import / Export → "Mirror to folder…") — every save also updates
@@ -316,8 +343,9 @@ See [PLAN.md](PLAN.md) for the live roadmap. Highlights:
 
 ### Platforms
 - **Windows 10/11** — tested.
-- **Linux** and **macOS 12+** — build in CI and carry the platform fixes (asset URLs, recording
-  format, microphone access), but haven't been run on real hardware yet; treat them as experimental.
+- **Linux** and **macOS 12+** — experimental. Both build in CI and carry the platform fixes (asset
+  URLs, recording format, microphone access). Linux has been run under WSL (Ubuntu 24.04) but not on
+  real hardware, and needs Ubuntu 22.04 / Debian 12 or newer (glibc 2.35); macOS hasn't been run yet.
   On Linux, video/audio playback uses GStreamer: the `.deb` pulls in the plugins it needs and the
   AppImage bundles them; on Fedora, H.264/AAC also need `gstreamer1-libav` from RPM Fusion. macOS
   builds are unsigned for now, so Gatekeeper asks you to allow them (Settings → Privacy & Security
@@ -325,14 +353,15 @@ See [PLAN.md](PLAN.md) for the live roadmap. Highlights:
   address); a **Watch on YouTube** link under each video opens it in your browser.
 
 ### Prerequisites
-- Node.js 18+
+- Node.js 20.19+ or 22.12+ (required by Vite 7)
 - Rust + Cargo
 - Microsoft C++ Build Tools (on Windows)
 - On Linux: the [Tauri v2 system packages](https://v2.tauri.app/start/prerequisites/#linux)
   (`libwebkit2gtk-4.1-dev` and friends)
 
 Optional, per feature:
-- **LibreOffice** / **Pandoc** — document conversion & text extraction
+- **LibreOffice** — converting documents to PDF and reading `.xlsx`/`.xls`
+- **Pandoc** — text from other formats (`rtf`, `epub`, …) attached to AI chats; `docx`/`odt` need nothing
 - **Ollama** — local chat and/or embedding models (fully offline AI)
 - A **local Whisper server** — offline transcription (see [`whisper-server/`](whisper-server/))
 
@@ -395,7 +424,9 @@ whisper-server/  optional local transcription server (FastAPI + faster-whisper, 
   `hooks/useTheme.ts`), persisted to SQLite (`themes` table) with a localStorage mirror for a
   flash-free boot; `theme:changed` lets the graph re-theme its accent-derived node colors.
 - Local assets are served via a custom `jnana-asset://` protocol; filenames are validated to
-  prevent path traversal, and external opens go through a scoped `open_asset` command.
+  prevent path traversal, and external opens go through a scoped `open_asset` command. On Linux,
+  video and audio come from a loopback-only HTTP server with a per-launch token instead
+  (`src-tauri/src/media_server.rs`), because WebKitGTK can't play media from a custom protocol.
 - AI settings and keys live in a Rust-side config file; provider requests are proxied through Rust
   and constrained to the configured host (chat / embedding / transcription each independent).
 - One structured, redacted logging pipeline (`lib/logger.ts`) feeds the rotating log file and the

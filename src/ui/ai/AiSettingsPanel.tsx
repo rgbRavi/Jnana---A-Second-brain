@@ -2,13 +2,15 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { ChevronDown, ChevronRight, X } from 'lucide-react'
 import type { AiConfig, AiProviderKind, IndexStats, Note } from '../../types'
 import {
   withChatProviderDefaults,
   withEmbeddingProviderDefaults,
   withTranscriptionProviderDefaults,
   withDeepResearchProviderDefaults,
+  forgetModel,
   getModelHistory,
   rememberModel,
   testAiConnection,
@@ -22,7 +24,8 @@ import { toast } from '../../lib/toast'
 import { plural } from '../../lib/plural'
 import { log } from '../../lib/logger'
 import { registerCloseFlush } from '../../core/closeGuard'
-import { SettingSelect, SettingToggle } from '../settings/SettingControls'
+import { SettingSelect, SettingToggle, useAnchoredMenu } from '../settings/SettingControls'
+import controlStyles from '../settings/SettingControls.module.css'
 import { SettingActions, SettingButton, SettingField, SettingPanel, SettingSection, hintId, settingAnchor, settingInputClass } from '../settings/SettingLayout'
 import { PresetBar } from './PresetBar'
 import { AiSetupGuide } from './AiSetupGuide'
@@ -120,6 +123,16 @@ export function DraftText({
   multiline?: boolean
 } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'onBlur'> &
   Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange' | 'onBlur'>) {
+  const { draft, change, flush } = useDraft(value, onCommit)
+  return multiline ? (
+    <textarea {...rest} value={draft} onChange={(e) => change(e.target.value)} onBlur={flush} />
+  ) : (
+    <input {...rest} value={draft} onChange={(e) => change(e.target.value)} onBlur={flush} onKeyDown={(e) => e.key === 'Enter' && flush()} />
+  )
+}
+
+/** DraftText's draft state: `change` edits and schedules a commit, `flush` commits now. */
+function useDraft(value: string, onCommit: (v: string) => void) {
   const [draft, setDraft] = useState(value)
   const dirty = useRef(false)
   const draftRef = useRef(draft)
@@ -153,10 +166,197 @@ export function DraftText({
     clearTimeout(timer.current)
     timer.current = setTimeout(flush, 400)
   }
-  return multiline ? (
-    <textarea {...rest} value={draft} onChange={(e) => change(e.target.value)} onBlur={flush} />
-  ) : (
-    <input {...rest} value={draft} onChange={(e) => change(e.target.value)} onBlur={flush} onKeyDown={(e) => e.key === 'Enter' && flush()} />
+  return { draft, change, flush }
+}
+
+/**
+ * Model name: free text plus a themed list of names used before (filtered as you
+ * type, all of them from the chevron or ↓). A name is remembered only when it's
+ * settled — Enter, leaving the field, or picking it — never mid-typing. Each row
+ * has a remove button (Shift+Delete on the highlighted row) for typos and old models.
+ * Exported for testing.
+ */
+export function ModelField({
+  id,
+  value,
+  onCommit,
+  historyKey,
+  describedBy,
+}: {
+  id: string
+  value: string
+  onCommit: (v: string) => void
+  historyKey?: ModelKind
+  describedBy?: string
+}) {
+  const { draft, change, flush } = useDraft(value, onCommit)
+  const [history, setHistory] = useState<string[]>(() => (historyKey ? getModelHistory(historyKey) : []))
+  const [open, setOpen] = useState(false)
+  const [showAll, setShowAll] = useState(false)
+  const [active, setActive] = useState(-1)
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const listId = useId()
+  const current = draft.trim()
+  const q = current.toLowerCase()
+  const shown = showAll || !q ? history : history.filter((m) => m.toLowerCase().includes(q))
+  const visible = open && shown.length > 0
+  const rect = useAnchoredMenu(visible, () => setOpen(false), wrapRef, menuRef)
+  const activeRow = active < shown.length ? active : -1
+
+  useEffect(() => {
+    if (visible && activeRow >= 0) document.getElementById(`${listId}-${activeRow}`)?.scrollIntoView?.({ block: 'nearest' })
+  }, [visible, activeRow, listId])
+
+  const remember = (v: string) => {
+    if (!historyKey || !v.trim()) return
+    rememberModel(historyKey, v)
+    setHistory(getModelHistory(historyKey))
+  }
+  const forget = (v: string) => {
+    if (!historyKey) return
+    forgetModel(historyKey, v)
+    setHistory(getModelHistory(historyKey))
+  }
+  const pick = (v: string) => {
+    change(v)
+    flush()
+    remember(v)
+    setOpen(false)
+    inputRef.current?.focus()
+  }
+  const openAll = () => {
+    setShowAll(true)
+    setActive(-1)
+    setOpen(true)
+  }
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      if (!visible) openAll()
+      else setActive((i) => Math.min(shown.length - 1, i + 1))
+    } else if (e.key === 'ArrowUp' && visible) {
+      e.preventDefault()
+      setActive((i) => Math.max(0, i - 1))
+    } else if (e.key === 'Enter') {
+      if (visible && activeRow >= 0) {
+        e.preventDefault()
+        pick(shown[activeRow])
+      } else {
+        flush()
+        remember(current)
+        setOpen(false)
+      }
+    } else if (e.key === 'Escape' && visible) {
+      e.preventDefault()
+      e.stopPropagation()
+      setOpen(false)
+    } else if (e.key === 'Delete' && e.shiftKey && visible && activeRow >= 0) {
+      e.preventDefault()
+      forget(shown[activeRow])
+    } else if (e.key === 'Tab') {
+      setOpen(false)
+    }
+  }
+
+  return (
+    <>
+      <div ref={wrapRef} className={styles.modelCombo}>
+        <input
+          ref={inputRef}
+          id={id}
+          className={settingInputClass}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={visible}
+          aria-controls={visible ? listId : undefined}
+          aria-activedescendant={visible && activeRow >= 0 ? `${listId}-${activeRow}` : undefined}
+          aria-describedby={describedBy}
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={200}
+          placeholder="Type or pick a model…"
+          value={draft}
+          onChange={(e) => {
+            change(e.target.value)
+            setShowAll(false)
+            setActive(-1)
+            setOpen(true)
+          }}
+          onBlur={(e) => {
+            flush()
+            remember(e.target.value)
+            setOpen(false)
+          }}
+          onKeyDown={onKeyDown}
+        />
+        {history.length > 0 && (
+          <button
+            type="button"
+            tabIndex={-1}
+            className={styles.modelComboToggle}
+            title="Models used before"
+            aria-label="Models used before"
+            // pointerdown + preventDefault keeps focus (and the draft) in the input
+            onPointerDown={(e) => {
+              e.preventDefault()
+              inputRef.current?.focus()
+              if (visible) setOpen(false)
+              else openAll()
+            }}
+          >
+            <ChevronDown size={15} strokeWidth={1.75} className={visible ? controlStyles.selectChevronOpen : undefined} />
+          </button>
+        )}
+      </div>
+      {visible &&
+        rect &&
+        createPortal(
+          <div
+            ref={menuRef}
+            id={listId}
+            role="listbox"
+            aria-label="Models used before"
+            className={controlStyles.selectMenu}
+            style={{ top: rect.top, left: rect.left, width: rect.width, transform: rect.drop === 'up' ? 'translateY(-100%)' : undefined }}
+          >
+            {shown.map((m, i) => (
+              <div
+                key={m}
+                id={`${listId}-${i}`}
+                role="option"
+                aria-selected={m === current}
+                data-active={i === activeRow || undefined}
+                className={`${controlStyles.selectRow} ${i === activeRow ? controlStyles.selectRowActive : ''} ${m === current ? controlStyles.selectRowSelected : ''}`}
+                onPointerDown={(e) => {
+                  e.preventDefault()
+                  pick(m)
+                }}
+                onPointerEnter={() => setActive(i)}
+              >
+                <span className={controlStyles.selectRowLabel} title={m}>{m}</span>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  className={styles.modelForget}
+                  title="Remove from this list (Shift+Delete)"
+                  aria-label={`Remove ${m} from this list`}
+                  onPointerDown={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    forget(m)
+                  }}
+                >
+                  <X size={13} strokeWidth={2} aria-hidden />
+                </button>
+              </div>
+            ))}
+          </div>,
+          document.body,
+        )}
+    </>
   )
 }
 
@@ -268,11 +468,9 @@ interface ProviderSectionProps {
  *  The model field is a combobox — free text plus a dropdown of names used before. */
 function ProviderSection(p: ProviderSectionProps) {
   const uid = useId()
-  const [suggestions, setSuggestions] = useState<string[]>(() => (p.historyKey ? getModelHistory(p.historyKey) : []))
   const [testing, setTesting] = useState(false)
   // The failure reason outlives its toast for this session (connectionStatus stores only ok/at).
   const [failure, setFailure] = useState<string | null>(null)
-  const listId = p.historyKey ? `models-${p.historyKey}` : undefined
   const keyAtRisk = p.hasKey && !p.apiKey
   const changeProvider = async (v: string) => {
     if (v === p.provider) return
@@ -330,28 +528,13 @@ function ProviderSection(p: ProviderSectionProps) {
       )}
 
       <SettingField label={p.modelLabel} htmlFor={modelId} hint={p.modelHint} hintVisible={!!p.modelHint}>
-        <DraftText
+        <ModelField
           id={modelId}
-          className={settingInputClass}
           value={p.model}
-          list={listId}
-          maxLength={200}
-          placeholder="Type or pick a model…"
-          onCommit={(v) => {
-            p.onModel(v)
-            if (p.historyKey && v.trim()) {
-              rememberModel(p.historyKey, v)
-              setSuggestions(getModelHistory(p.historyKey))
-            }
-          }}
+          onCommit={p.onModel}
+          historyKey={p.historyKey}
+          describedBy={p.modelHint ? hintId(modelId) : undefined}
         />
-        {listId && (
-          <datalist id={listId}>
-            {suggestions.map((s) => (
-              <option key={s} value={s} />
-            ))}
-          </datalist>
-        )}
       </SettingField>
       {p.extra}
       {p.testTarget && (
@@ -411,12 +594,19 @@ function ProviderSection(p: ProviderSectionProps) {
 }
 
 const WEB_SEARCH_OPTIONS = [
+  { value: 'ollama', label: 'Ollama web search' },
+  { value: 'exa', label: 'Exa — free credits to start' },
   { value: 'brave', label: 'Brave Search' },
   { value: 'tavily', label: 'Tavily' },
   { value: 'searxng', label: 'SearXNG (self-hosted)' },
 ]
 
-/** Web search backend: provider + key (brave/tavily) or base URL (searxng). No model. */
+const WEB_SEARCH_KEY_HINTS: Partial<Record<AiConfig['webSearchProvider'], string>> = {
+  ollama: 'Create a key at ollama.com/settings/keys. Web search needs usage credits or an Ollama plan.',
+  exa: 'Create a key at dashboard.exa.ai.',
+}
+
+/** Web search backend: provider + key (brave/tavily/ollama/exa) or base URL (searxng). No model. */
 function WebSearchSection({ config, set }: { config: AiConfig; set: <K extends keyof AiConfig>(k: K, v: AiConfig[K]) => void | Promise<boolean> }) {
   const uid = useId()
   const searx = config.webSearchProvider === 'searxng'
@@ -466,13 +656,18 @@ function WebSearchSection({ config, set }: { config: AiConfig; set: <K extends k
             hint="The address of your SearXNG server."
           />
         ) : (
-          <KeyField
-            id={`${uid}-key`}
-            hasKey={!!config.hasWebSearchApiKey}
-            onCommit={(v) => set('webSearchApiKey', v)}
-            target="webSearch"
-            placeholder="API key"
-          />
+          <>
+            <KeyField
+              id={`${uid}-key`}
+              hasKey={!!config.hasWebSearchApiKey}
+              onCommit={(v) => set('webSearchApiKey', v)}
+              target="webSearch"
+              placeholder="API key"
+            />
+            {WEB_SEARCH_KEY_HINTS[config.webSearchProvider] && (
+              <p className={styles.statusLine}>{WEB_SEARCH_KEY_HINTS[config.webSearchProvider]}</p>
+            )}
+          </>
         )}
       </div>
     </details>
@@ -671,7 +866,7 @@ export function AiSettingsPanel({ config, onChange, stats, indexing, notes, stal
           <ProviderSection
             title="Transcription"
             keyTarget="transcription"
-            hint="Used by the Transcribe button under an audio clip; runs in the background."
+            hint="Used by the Transcribe button on an audio player; runs in the background."
             provider={config.transcriptionProvider}
             options={[
               { value: 'openai', label: 'OpenAI Whisper (cloud)' },

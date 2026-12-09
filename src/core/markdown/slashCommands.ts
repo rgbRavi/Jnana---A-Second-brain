@@ -18,6 +18,8 @@ export type SlashAction =
   | { kind: 'import'; which: ImportWhich }
   // Insert `[[]]` and open the note-picker between the brackets.
   | { kind: 'wikilink' }
+  // Insert `![[]]` and open the note-picker between the inner brackets.
+  | { kind: 'embed-note' }
   // Wrap the selection (or drop an empty span ready to type) in a colour /
   // highlight token — routes to LiveEditor's applyColor/applyHighlight helper.
   | { kind: 'color'; variant: 'color' | 'highlight'; color: string }
@@ -49,6 +51,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
 
   // Insert
   { id: 'wikilink', label: 'Link to note', icon: '🔗', keywords: ['link', 'wikilink', 'note', 'connect', 'reference'], group: 'Insert', action: { kind: 'wikilink' } },
+  { id: 'embed-note', label: 'Embed note', icon: '🧩', keywords: ['embed', 'transclude', 'note'], group: 'Insert', action: { kind: 'embed-note' } },
   { id: 'divider', label: 'Divider', icon: '―', keywords: ['divider', 'rule', 'separator', 'hr'], group: 'Insert', action: { kind: 'insert', markdown: '\n\n---\n\n' } },
   { id: 'table', label: 'Table', icon: '▦', keywords: ['table', 'grid', 'csv', 'spreadsheet', 'row', 'column'], group: 'Insert', action: { kind: 'table' } },
   { id: 'image', label: 'Image', icon: '📷', keywords: ['image', 'picture', 'photo'], group: 'Insert', action: { kind: 'import', which: 'image' } },

@@ -685,59 +685,16 @@
   background: var(--surface-2);
 }
 
+/* The margin + top padding also keep the editor frame's hover toolbar clear of the
+   play button. The fixed width stops the inline-block frame shrinking to nothing. */
 .noteAudioWrapper {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-md);
+  width: 44rem;
+  max-width: 100%;
   margin: 1rem 0;
-  width: 100%;
-  background: rgba(30, 30, 36, 0.4);
-  padding: var(--space-lg);
-  border-radius: 1rem;
-  border: 1px solid rgba(var(--wash-rgb), 0.05);
-  box-shadow: inset 0 1px 0 rgba(var(--wash-rgb), 0.02);
-}
-
-.noteAudio {
-  width: 100%;
-  border-radius: 0.5rem;
-  outline: none;
-}
-
-.noteAudioTranscribe {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 15%, transparent) 0%, color-mix(in srgb, var(--accent) 5%, transparent) 100%);
-  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-  color: var(--accent);
-  border-radius: 0.5rem;
-  padding: 0.45rem var(--space-lg);
-  font-size: 0.8rem;
-  font-family: var(--font-body);
-  font-weight: 500;
-  cursor: pointer;
-  transition: all var(--dur-base) var(--motion-ease);
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.noteAudioTranscribe:hover:not(:disabled) {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 25%, transparent) 0%, color-mix(in srgb, var(--accent) 10%, transparent) 100%);
-  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 15%, transparent);
-}
-
-.noteAudioTranscribe:active:not(:disabled) {
-  transform: translateY(0);
-}
-
-.noteAudioTranscribe:disabled {
-  opacity: 0.5;
-  cursor: default;
-  background: transparent;
-  border-color: var(--border);
-  color: var(--text-3);
+  padding: max(var(--space-lg), 20px) var(--space-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
 }
 
 /* Wikilink Button Styles */
@@ -893,3 +850,19 @@
   width: 100%;
 }
 
+
+/* One of several embeds sharing a markdown line (width from mediaRowStyle). */
+.mediaRowItem {
+  display: inline-block;
+  vertical-align: top;
+}
+
+.mediaRowItem > * {
+  max-width: 100%;
+}
+
+/* An image with a saved width fills it (scaled), uncapped in height. */
+.noteImageSized {
+  width: 100%;
+  max-height: none;
+}

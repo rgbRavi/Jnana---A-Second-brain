@@ -23,6 +23,7 @@ const subs = new Map();
 const commands = new Map();
 const actions = new Map();
 const panels = new Map();
+const cards = new Map();
 const fences = new Map();
 const pending = new Map();
 let seq = 0;
@@ -106,6 +107,11 @@ function buildContext(pluginId, granted) {
         // the app. Registering the same id again replaces it — that is an update.
         panels.set(panel.id, panel.onAction || null);
         say({ k: 'panel', id: panel.id, title: panel.title, blocks: panel.blocks || [] });
+      },
+      registerDashboardCard(card) {
+        // Same shape as a block panel, aimed at the Home dashboard instead of the rail.
+        cards.set(card.id, card.onAction || null);
+        say({ k: 'card', id: card.id, title: card.title, blocks: card.blocks || [] });
       },
       registerFence(fence) {
         fences.set(fence.lang, fence.render);
@@ -196,6 +202,15 @@ self.onmessage = (e) => {
     }
   } else if (m.k === 'action') {
     const onAction = panels.get(m.panelId);
+    if (onAction) {
+      try {
+        onAction(m.actionId);
+      } catch (err) {
+        report(err);
+      }
+    }
+  } else if (m.k === 'cardAction') {
+    const onAction = cards.get(m.cardId);
     if (onAction) {
       try {
         onAction(m.actionId);

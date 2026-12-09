@@ -6,6 +6,7 @@
 // can drag to move and drag any edge/corner to resize; the grid auto-compacts.
 
 import type { SuggestionSource } from '../../../core/graph/suggestedLinks'
+import type { DashboardCardKey } from '../../../lib/pluginContributions'
 
 export type SectionId =
   | 'quickActions'
@@ -18,6 +19,12 @@ export type SectionId =
   | 'recentImports'
   | 'backgroundTasks'
   | 'activityHeatmap'
+
+/** A grid item: a built-in section, or a plugin card (`plugin:<pluginId>:<cardId>`). */
+export type DashboardItemId = SectionId | DashboardCardKey
+export const isPluginItem = (id: unknown): id is DashboardCardKey => typeof id === 'string' && id.startsWith('plugin:')
+/** Starting height (rows) of a plugin card the dashboard hasn't placed before. */
+export const PLUGIN_CARD_H = 8
 
 /** Canonical section set + default order. New widgets are appended here. */
 export const ALL_SECTIONS: SectionId[] = [
@@ -41,7 +48,7 @@ export const COLLAPSED_H = 2
 
 /** One widget's grid placement (units, not pixels — matches RGL LayoutItem). */
 export interface GridItem {
-  i: SectionId
+  i: DashboardItemId
   x: number
   y: number
   w: number
@@ -55,8 +62,8 @@ export interface DashboardLayout {
   name: string
   /** Grid placement for every section (hidden ones keep a position for when shown). */
   grid: GridItem[]
-  hidden: SectionId[]
-  collapsed: SectionId[]
+  hidden: DashboardItemId[]
+  collapsed: DashboardItemId[]
   builtin?: boolean
 }
 
@@ -72,18 +79,25 @@ export const DEFAULT_SUGGEST_SOURCE: SuggestionSource = 'tags'
 
 /** Sensible default heights (grid rows) per widget. */
 const DEFAULT_H: Record<SectionId, number> = {
-  quickActions: 4,
+  quickActions: 9,
   dailySummary: 4,
   continueLearning: 8,
-  favourites: 7,
-  insights: 6,
-  graphSnapshot: 15,
+  favourites: 8,
+  insights: 7,
+  graphSnapshot: 12,
   projects: 7,
-  recentImports: 7,
-  activityHeatmap: 5,
+  recentImports: 9,
+  activityHeatmap: 8,
   backgroundTasks: 4,
 }
-const MIN_H: Partial<Record<SectionId, number>> = { graphSnapshot: 6 }
+const MIN_H: Partial<Record<SectionId, number>> = {
+  quickActions: 6,
+  favourites: 6,
+  insights: 6,
+  activityHeatmap: 6,
+  recentImports: 6,
+  graphSnapshot: 9,
+}
 
 /** Lay all sections out in two half-width columns, packed shortest-column-first. */
 export function defaultGrid(sections: SectionId[] = ALL_SECTIONS): GridItem[] {

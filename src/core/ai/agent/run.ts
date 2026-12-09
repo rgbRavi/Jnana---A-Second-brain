@@ -3,7 +3,7 @@
 
 // src/core/ai/agent/run.ts
 import { chatWithTools, type AgentMessage } from '../provider'
-import { NATIVE_TOOLS, type AgentTool, type ProposedAction, type ToolContext } from './tools'
+import { FatalToolError, NATIVE_TOOLS, type AgentTool, type ProposedAction, type ToolContext } from './tools'
 import type { AiConfig, Note } from '../../../types'
 
 export interface AgentStep {
@@ -18,10 +18,14 @@ export interface AgentRunResult {
   answer: string
   steps: AgentStep[]
   proposals: ProposedAction[]
+  /** The model's own reasoning across every round (thinking models only), blank-line separated. */
+  reasoning: string
 }
 
 const SYSTEM = `You are Jnana's note-taking agent, operating over the user's personal knowledge base.
-- Use the tools to ground every claim in the user's actual notes — never invent note contents; search and read first.
+- When the request is about the user's notes, ground claims in them with the tools — never invent note contents; search and read first.
+- Search notes only when they bear on the request. If it's answered by web pages or attachments you were given, answer from those.
+- Don't remark on what the user's notes do or don't cover (e.g. "your notes have nothing on this") unless they ask.
 - IMPORTANT: every time you call a tool, also write one short sentence of reasoning in your reply text saying what you're about to do and why, so the user can follow your thinking. Never call tools silently.
 - Writes (create_note, append_to_note, set_note_tags, link_notes) are only *proposed* and require the user's confirmation, so propose genuinely useful changes when appropriate.
 - Don't propose creating a note that already exists (search first); prefer linking and reusing existing titles.
@@ -39,6 +43,8 @@ export async function runAgent(
   notes: Note[],
   opts: {
     onStep?: (s: AgentStep) => void
+    /** Each round's reasoning as it arrives (thinking models only). */
+    onReasoning?: (r: string) => void
     maxSteps?: number
     extraTools?: AgentTool[]
     signal?: AbortSignal
@@ -48,15 +54,31 @@ export async function runAgent(
     systemExtra?: string
     /** The user's own system prompt — sent as the very first system turn, before SYSTEM. */
     leadingSystem?: string
+    /** Replaces the native tool set (`extraTools` is still appended). */
+    tools?: AgentTool[]
+    /** Replaces the built-in SYSTEM prompt (`systemExtra` is still appended). */
+    system?: string
+    /** Continue from this transcript; userText, history, leadingSystem and rulesSystem are ignored. */
+    resume?: AgentMessage[]
+    /** Called with the full transcript after each round's tool results are appended. */
+    onCheckpoint?: (messages: AgentMessage[]) => void
   } = {},
 ): Promise<AgentRunResult> {
-  const tools = [...NATIVE_TOOLS, ...(opts.extraTools ?? [])]
+  const tools = [...(opts.tools ?? NATIVE_TOOLS), ...(opts.extraTools ?? [])]
   const maxSteps = opts.maxSteps ?? 8
   const byName = new Map(tools.map((t) => [t.def.name, t]))
   const toolDefs = tools.map((t) => t.def)
 
   const proposals: ProposedAction[] = []
   const steps: AgentStep[] = []
+  const thoughts: string[] = []
+  const think = (r: string | undefined) => {
+    const t = r?.trim()
+    if (!t) return
+    thoughts.push(t)
+    opts.onReasoning?.(t)
+  }
+  const reasoning = () => thoughts.join('\n\n')
 
   // De-duplicate staged writes so the model can't queue the same change twice.
   const seen = new Set<string>()
@@ -86,21 +108,23 @@ export async function runAgent(
     },
   }
 
-  const messages: AgentMessage[] = [
+  const sys = opts.system ?? SYSTEM
+  const messages: AgentMessage[] = opts.resume ? [...opts.resume] : [
     ...(opts.leadingSystem ? [{ role: 'system' as const, content: opts.leadingSystem }] : []),
-    { role: 'system', content: opts.systemExtra ? `${SYSTEM}\n\n${opts.systemExtra}` : SYSTEM },
+    { role: 'system', content: opts.systemExtra ? `${sys}\n\n${opts.systemExtra}` : sys },
     ...(opts.rulesSystem ? [{ role: 'system' as const, content: opts.rulesSystem }] : []),
     ...history,
     { role: 'user', content: userText },
   ]
   // Tail-refresh: repeat rules right before the newest user turn.
-  if (opts.rulesSystem) messages.splice(messages.length - 1, 0, { role: 'system', content: opts.rulesSystem })
+  if (!opts.resume && opts.rulesSystem) messages.splice(messages.length - 1, 0, { role: 'system', content: opts.rulesSystem })
 
   for (let i = 0; i < maxSteps; i++) {
     if (opts.signal?.aborted) break
-    const { content, toolCalls } = await chatWithTools(config, messages, toolDefs)
+    const { content, reasoning: r, toolCalls } = await chatWithTools(config, messages, toolDefs)
+    think(r)
     if (toolCalls.length === 0) {
-      return { answer: content, steps, proposals }
+      return { answer: content, steps, proposals, reasoning: reasoning() }
     }
     messages.push({ role: 'assistant', content, toolCalls })
     for (const call of toolCalls) {
@@ -114,6 +138,7 @@ export async function runAgent(
         try {
           result = await tool.run(call.args, ctx)
         } catch (e) {
+          if (e instanceof FatalToolError) throw e
           result = `Tool error: ${e instanceof Error ? e.message : String(e)}`
         }
       }
@@ -122,10 +147,11 @@ export async function runAgent(
       opts.onStep?.(step)
       messages.push({ role: 'tool', content: result, toolCallId: call.id, name: call.name })
     }
+    opts.onCheckpoint?.([...messages])
   }
 
   // Stopped by the user: no further model call — keep the steps and the last narration.
-  if (opts.signal?.aborted) return { answer: steps[steps.length - 1]?.thought ?? '', steps, proposals }
+  if (opts.signal?.aborted) return { answer: steps[steps.length - 1]?.thought ?? '', steps, proposals, reasoning: reasoning() }
 
   // Reached the step cap — get a tool-free final answer.
   const final = await chatWithTools(
@@ -133,9 +159,11 @@ export async function runAgent(
     [...messages, { role: 'user', content: 'Stop using tools and give your final answer now.' }],
     [],
   )
+  think(final.reasoning)
   return {
     answer: final.content || '(The agent reached its step limit without a final answer.)',
     steps,
     proposals,
+    reasoning: reasoning(),
   }
 }

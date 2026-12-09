@@ -1,6 +1,6 @@
 # Jnana - Progress Log
 
-## Status: Phases 1–3 complete; live editor, media layout, context menu, Working Notes (tabbed/split editor) + peek modal, text colour + highlight, **tables (inline grid editor + header colour)**, and performance improvements landed; release-hardening pass done. **Settings redesign shipped** — full-bleed chrome-free Settings with a left section nav + origin-returning Back button, a new **General** tab (`useGeneralSettings`: startup view, confirm-before-delete, date format, week start), restructured About, and **theme-native form controls** (`SettingSelect`/`SettingSlider`/`SettingToggle` in [SettingControls.tsx](src/ui/settings/SettingControls.tsx)) replacing every OS-default select/slider/checkbox. **Trash / soft-delete + retention shipped** — `notes.deleted_at` (migrate_v18), soft-delete on remove, a `/trash` view (Restore / Delete forever / Empty Trash), a `trashRetentionDays` setting, and a boot-time expiry purge. Heavy routes are now **lazy-loaded** (React.lazy + Suspense) to trim the cold-start bundle. **AI search + PDF text indexing shipped** — the Search view has a **keyword/AI toggle** (AI mode runs debounced semantic retrieval over the local RAG, de-duped per note, workspace-scoped), and **PDF contents are now searchable** by both keyword and AI: pdf.js extracts a note's `![pdf]` attachment text into an `attachment_text` table (migrate_v20, schema v20) on `note:saved`, feeding both the MiniSearch keyword index and the RAG chunker. **Adaptive Rules shipped** — user-authored **Rules** (a per-vault `ai_rules` library, migrate_v21, **schema v21**) selected per **session** (`conversations.rule_ids`) and per **project** (`ai_project_rules`, inherited by the project's chats), re-injected **front + tail** in AI chat/agent to hold instruction fidelity in long threads; refresh + selection are configurable strategies under a new **Settings → How the AI answers** (counters, plus experimental conversation-drift, rule-violation LLM-judge, and relevance-ranked `rag-topK`), each **degrading gracefully to the cheap defaults** when no AI is configured, with a local metrics ring buffer for A/B. **AI view reliability + UX pass shipped (2026-09-17)** — grounded requests stream (fixes 30s gateway 500s), replies keep running across chat/view switches, retry keeps answer versions, keyboard-reachable message menus, explicit mutually-exclusive modes with a mode line, markdown replies, a user-set note-context token budget with semantic passage selection, PDF text + images/scanned PDFs sent to vision models, image paste/drop in chat, multi-note quiz scope, and an opt-in glass theme effect (see [PLAN.md](PLAN.md)). **Motion plugins shipped** — a `motion` permission and a recoverable `ctx.motion` runtime (anchors, before-events, caps, fault limit, `mod+alt+m` panic chord, safe mode after an unclean launch, backup-before-install), per-moment conflict handling, and two built-in effects (crumple-to-bin, letter-to-Notes; off by default). **Plugin UI actions shipped** — `ctx.ui.registerAction` on both runtimes puts plugin items into note menus, the editor pane header and the sidebar, drawn by Jnana. **Markdown mirror shipped** — an opt-in, one-way live copy of every note as `.md` in a folder the user picks (SQLite stays the source of truth). **Release polish pass (2026-11-12)** — unknown routes fall back to Home, every Settings tab deep-links (`/settings/*`) and the last tab is remembered, Esc on a stacked confirm no longer closes the modal under it, more overlays close on Esc, a 900×600 minimum window, failed chat/project/preset/workspace writes now say so instead of updating the UI anyway, and **pending autosaves flush before the window closes** (`core/closeGuard.ts`). **Structured logging + Developer Log shipped** — one redacted, structured pipeline (`lib/logger.ts`) for app, plugins and Rust, an IPC wrapper tracing every command (`core/ipc.ts`), a Developer Log viewer (Settings → Developer), write-only `ctx.log` for plugins (built-in Canvas and Quiz included), a "doesn't log" note in the install prompt, and 5 × 5 MB log rotation (see [docs/logging.md](docs/logging.md)). **AI web access, presets and system prompts shipped (2026-11-13)** — chat web modes (Off / Always search / Let the model decide) through Rust `web_search` (Brave / Tavily / SearXNG) + `fetch_page_text` with checked citations or a sources list; quizzes from pasted links, web search or model knowledge with answer verification and dispute re-check; per-section provider presets (Chat, Embedding, Transcription, Deep research, Web search) stored Rust-side with write-only keys; optional global / preset / per-conversation system prompts for chat + Agent (`conversations.system_prompt`, migrate_v22, **schema v22**); reasoning display; composer toolbar show/hide + reorder. **Next up:** auto-backup; further settings features (storage maintenance, app lock, …) planned in [docs/superpowers/plans/](docs/superpowers/plans/).
+## Status: Phases 1–3 complete; live editor, media layout, context menu, Desk (tabbed/split editor) + peek modal, text colour + highlight, **tables (inline grid editor + header colour)**, and performance improvements landed; release-hardening pass done. **Settings redesign shipped** — full-bleed chrome-free Settings with a left section nav + origin-returning Back button, a new **General** tab (`useGeneralSettings`: startup view, confirm-before-delete, date format, week start), restructured About, and **theme-native form controls** (`SettingSelect`/`SettingSlider`/`SettingToggle` in [SettingControls.tsx](src/ui/settings/SettingControls.tsx)) replacing every OS-default select/slider/checkbox. **Trash / soft-delete + retention shipped** — `notes.deleted_at` (migrate_v18), soft-delete on remove, a `/trash` view (Restore / Delete forever / Empty Trash), a `trashRetentionDays` setting, and a boot-time expiry purge. Heavy routes are now **lazy-loaded** (React.lazy + Suspense) to trim the cold-start bundle. **AI search + PDF text indexing shipped** — the Search view has a **keyword/AI toggle** (AI mode runs debounced semantic retrieval over the local RAG, de-duped per note, workspace-scoped), and **PDF contents are now searchable** by both keyword and AI: pdf.js extracts a note's `![pdf]` attachment text into an `attachment_text` table (migrate_v20, schema v20) on `note:saved`, feeding both the MiniSearch keyword index and the RAG chunker. **Adaptive Rules shipped** — user-authored **Rules** (a per-vault `ai_rules` library, migrate_v21, **schema v21**) selected per **session** (`conversations.rule_ids`) and per **project** (`ai_project_rules`, inherited by the project's chats), re-injected **front + tail** in AI chat/agent to hold instruction fidelity in long threads; refresh + selection are configurable strategies under a new **Settings → How the AI answers** (counters, plus experimental conversation-drift, rule-violation LLM-judge, and relevance-ranked `rag-topK`), each **degrading gracefully to the cheap defaults** when no AI is configured, with a local metrics ring buffer for A/B. **AI view reliability + UX pass shipped (2026-09-17)** — grounded requests stream (fixes 30s gateway 500s), replies keep running across chat/view switches, retry keeps answer versions, keyboard-reachable message menus, explicit mutually-exclusive modes with a mode line, markdown replies, a user-set note-context token budget with semantic passage selection, PDF text + images/scanned PDFs sent to vision models, image paste/drop in chat, multi-note quiz scope, and an opt-in glass theme effect (see [PLAN.md](PLAN.md)). **Motion plugins shipped** — a `motion` permission and a recoverable `ctx.motion` runtime (anchors, before-events, caps, fault limit, `mod+alt+m` panic chord, safe mode after an unclean launch, backup-before-install), per-moment conflict handling, and two built-in effects (crumple-to-bin, letter-to-Notes; off by default). **Plugin UI actions shipped** — `ctx.ui.registerAction` on both runtimes puts plugin items into note menus, the editor pane header and the sidebar, drawn by Jnana. **Markdown mirror shipped** — an opt-in, one-way live copy of every note as `.md` in a folder the user picks (SQLite stays the source of truth). **Release polish pass (2026-11-12)** — unknown routes fall back to Home, every Settings tab deep-links (`/settings/*`) and the last tab is remembered, Esc on a stacked confirm no longer closes the modal under it, more overlays close on Esc, a 900×600 minimum window, failed chat/project/preset/workspace writes now say so instead of updating the UI anyway, and **pending autosaves flush before the window closes** (`core/closeGuard.ts`). **Structured logging + Developer Log shipped** — one redacted, structured pipeline (`lib/logger.ts`) for app, plugins and Rust, an IPC wrapper tracing every command (`core/ipc.ts`), a Developer Log viewer (Settings → Developer), write-only `ctx.log` for plugins (built-in Canvas and Quiz included), a "doesn't log" note in the install prompt, and 5 × 5 MB log rotation (see [docs/logging.md](docs/logging.md)). **AI web access, presets and system prompts shipped (2026-11-13)** — chat web modes (Off / Always search / Let the model decide) through Rust `web_search` (Brave / Tavily / SearXNG) + `fetch_page_text` with checked citations or a sources list; quizzes from pasted links, web search or model knowledge with answer verification and dispute re-check; per-section provider presets (Chat, Embedding, Transcription, Deep research, Web search) stored Rust-side with write-only keys; optional global / preset / per-conversation system prompts for chat + Agent (`conversations.system_prompt`, migrate_v22, **schema v22**); reasoning display; composer toolbar show/hide + reorder. **Background agent runs + review folders shipped (2026-12-09, `feat/custom-agents`)** — migrate_v25 (**schema v25**: `notes.staged_at`, review-folder columns, `agent_runs`); a background run manager (one at a time, persisted per step, Interrupted → Resume), staged notes hidden from every notes query until the folder is approved (15-day expiry → Trash), the **Knowledge base creator** agent, and an "Agent runs" right-rail panel. **Next up:** auto-backup; further settings features (storage maintenance, app lock, …) planned in [docs/superpowers/plans/](docs/superpowers/plans/).
 
 Last updated: 2026-11-12
 
@@ -13,8 +13,7 @@ video, audio (record + transcribe), YouTube, images, web-page embeds, and docume
 connect through wikilinks and a graph view, with **keyword search (MiniSearch) and an AI/semantic
 search mode** over the local vector store — both of which also search **text extracted from PDF
 attachments** — plus auto/user tags and favourites. **Workspaces** organize notes into named groups (notes stay global, many-to-many) — each
-with a scoped Dashboard, Notes, Graph, **Canvas** (a freeform spatial board), Insights, and
-Collections. A global **Ctrl/⌘-` command palette** ties navigation together. The AI layer is a local
+with an Overview, Notes, Graph and **Canvas** (a freeform spatial board). A global **Ctrl/⌘-` command palette** ties navigation together. The AI layer is a local
 vector store in SQLite (embeddings per note chunk) with pluggable providers (OpenAI-compatible or
 local Ollama), a Thread/Day analyzer, tag/link suggestions, graded quizzes, an agent loop, and an
 optional per-workspace retrieval scope. **Theme Studio** (Settings → Appearance) gives token-level
@@ -107,8 +106,6 @@ Jnana---A-Second-brain/
 |   |   |-- AsyncImage.tsx
 |   |   |-- AsyncYouTube.tsx
 |   |   `-- NoteModal.tsx
-|   |-- themes/
-|   |   `-- default.css
 |   |-- App.tsx
 |   `-- App.css
 |-- src-tauri/
@@ -254,7 +251,9 @@ partially-registered notes keep working. `update_annotation` mutates only `conte
 
 ### Asset protocol
 
-The custom `jnana-asset://` scheme is served by Tauri and supports byte ranges for local video seeking. Responses include `Access-Control-Allow-Origin: *` for WebView compatibility.
+The custom `jnana-asset://` scheme is served by Tauri and supports byte ranges for local video seeking. `Access-Control-Allow-Origin` reflects the app's own origins only.
+
+On Linux, `<video>`/`<audio>` use `media_server.rs` instead: an HTTP server on a random `127.0.0.1` port, with a per-launch token and byte ranges, because WebKitGTK can't play media from a custom scheme. `mediaUrl()` picks the right URL.
 
 ---
 
@@ -541,8 +540,8 @@ Notes:
   - **Incremental list rendering** — `Notes.tsx` renders `PAGE = 24` cards, grows via a sentinel
     `IntersectionObserver`; window resets on filter/search/sort change, not on note save
 
-### Working Notes (tabbed / split editor)
-- [x] **Segmented Notes route** — `NotesView.tsx` toggles the **Notes** gallery and **Working Notes**
+### Desk (tabbed / split editor)
+- [x] **Segmented Notes route** — `NotesView.tsx` toggles the **Notes** gallery and **Desk**
       desk; sub-view persists (`jnana.notes.subview.v1`). Shortcut **Ctrl/⌘+Shift+E** (also a
       command-palette entry + a segment tooltip) jumps to / toggles the desk.
 - [x] **Layout is a pure recursive tree** — `working/layout.ts` (`group` = tab stack, `split` =
@@ -557,12 +556,14 @@ Notes:
       the Tauri webview swallows) with a drag ghost + drop-target highlight; drop into any pane incl.
       empty ones. *Not yet:* edge-drop-to-split.
 - [x] **Last-route restore** — `AppLayout` persists the route (`jnana.lastRoute.v1`) and restores it
-      on launch, so quitting in Working Notes reopens there.
+      on launch, so quitting on the Desk reopens there.
+- [ ] **Deferred:** Same note in two panes (view two parts of a long note): needs a shared draft/save
+      across panes. One-open-per-note (`openNote`) stays.
 
 ### NoteModal (read-focused peek)
 - [x] **Peek view** — used from Home / Search / AI / Canvas / workspaces; read-only render + tag
-      edit + suggestions, with **Edit in Working Notes ↗** (emits `note:navigate`). The gallery card
-      click opens it too. Editing itself moved to the Working Notes desk.
+      edit + suggestions, with **Edit on Desk ↗** (emits `note:navigate`). The gallery card
+      click opens it too. Editing itself moved to the Desk.
 - [x] **Fullscreen expand** — ⤢/⤡ toggle fills the content area (excluding sidebar); respects
       collapsed sidebar width via `useSidebarPrefs`
 
@@ -627,6 +628,8 @@ Notes:
 - [x] Agent loop (`runAgent`) with step cap, write de-duplication, and live step callbacks
 - [x] 🤖 Agent toggle in AI Chat — step chips + propose-then-confirm ProposalCards (Apply/Skip)
 - [x] Reasoning shown per step (`AgentSteps` renders the model's narration above each tool chip)
+- [x] A thinking model's own reasoning (DeepSeek `reasoning_content`, OpenRouter `reasoning`, Ollama `thinking`)
+      kept by `chatWithTools` and shown in the reply's Thinking block, round by round (`runAgent` `onReasoning`)
 - [x] Apply-all composes `[[wikilinks]]` into the note and saves once, so AI-applied links
       surface as graph edges (fixes a link-sync race from the old create-then-update path)
 - [x] Message actions — ↻ retry under the newest prompt (keeps every answer as a ‹ n / N › version);
@@ -742,7 +745,7 @@ Notes:
 
 ### Phase 2 remaining
 - [x] In-memory full-text search (MiniSearch)
-- [x] Audio player and audio rendering (`![audio]` + `[A0::HH:MM:SS]` timestamps)
+- [x] Audio player and audio rendering (`![audio]` + `[A0::HH:MM:SS]` timestamps); themed controls, Copy timestamp
 - [x] Voice recording from the mic (`VoiceRecorder`; Save blocked while recording)
 - [x] Voice transcription (record → text; cloud OpenAI or local Whisper server; background jobs)
 - [x] Markdown file mirror/export (per-note + bulk, with copied assets)
@@ -791,11 +794,11 @@ Notes:
 - [x] PDF viewer with annotations
 - [x] Document conversion and import
 - [x] In-memory search (MiniSearch)
-- [x] Audio player + `[A0::…]` timestamps
+- [x] Audio player + `[A0::…]` timestamps, with Copy timestamp in the player
 - [x] Voice recording from the mic
 - [x] Voice transcription (cloud OpenAI or local Whisper server; background jobs + sidebar tray)
 - [x] Markdown mirror/export (per-note + bulk, assets copied)
-- [ ] Player-assisted timestamp writing
+- [ ] Player-assisted timestamp writing for video (audio has Copy timestamp)
 - [ ] HEVC transcoding support
 
 ### Phase 3 - AI (complete)

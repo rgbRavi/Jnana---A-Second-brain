@@ -41,7 +41,7 @@ function sideStyle(side: Side, s: number): CSSProperties {
 function MediaBody({ node }: { node: CanvasNode }) {
   const file = node.file ?? ''
   if (node.mediaType === 'video') return <div className={styles.mediaWrap} data-nodrag><AsyncVideo filename={file} controls preload="metadata" /></div>
-  if (node.mediaType === 'audio') return <div className={styles.mediaWrap} data-nodrag><AsyncAudio filename={file} controls preload="metadata" /></div>
+  if (node.mediaType === 'audio') return <div className={styles.mediaWrap} data-nodrag><AsyncAudio filename={file} /></div>
   if (node.mediaType === 'pdf') return <div className={styles.pdfWrap} data-nodrag><PdfViewer filename={file} noteId="" readOnly /></div>
   return <div className={styles.mediaWrap}><AsyncImage filename={file} alt="" /></div>
 }
@@ -97,6 +97,7 @@ function CanvasNodeViewInner({ node, selected, scale, note, onOpenNote, onChange
         <button
           className={styles.openCorner}
           title="Open note"
+          aria-label="Open note"
           // Stop the press from starting a board gesture / node selection.
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => { e.stopPropagation(); onOpenNote(note) }}

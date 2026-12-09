@@ -57,11 +57,18 @@ export function AddNotesPicker({ workspaceId, existingIds, onClose, onAdded }: P
 
   return (
     <div className={styles.overlay} onClick={onClose}>
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-        <h2 className={styles.modalTitle}>Add notes to workspace</h2>
+      <div
+        className={styles.modal}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="add-notes-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 id="add-notes-title" className={styles.modalTitle}>Add notes to workspace</h2>
         <input
           className={styles.input}
           type="search"
+          aria-label="Search notes"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search all notes…"

@@ -7,7 +7,9 @@
 // Folder/note names are edited INLINE (no dialogs) — double-click or the
 // right-click menu swaps the label for an input. Everything draggable is POINTER
 // events (the Tauri webview swallows native HTML5 DnD — same as Canvas / TabStrip),
-// hit-testing rows via elementFromPoint + `data-folder-drop`.
+// hit-testing rows via elementFromPoint + `data-folder-drop`. A folder's drop
+// target is its whole BLOCK (header row + everything listed inside it), so
+// dropping onto one of its notes files the note into that folder.
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
@@ -27,15 +29,19 @@ import { toast } from '../../lib/toast'
 import { showChoiceDialog } from '../../lib/dialog'
 import { log } from '../../lib/logger'
 import { ContextMenu, type MenuItem } from '../ContextMenu'
-import { pluginNoteMenuItems } from '../pluginNoteMenu'
+import { noteMenuItems } from '../noteMenuItems'
 import { DEFAULT_VAULT_ID, type Folder, type Note } from '../../types'
 import { CANVAS_NOTE_KIND } from '../../plugins/canvas'
 import { EMPTY_CANVAS_CONTENT } from '../../plugins/canvas/canvasNote'
-import { Folder as FolderIcon, FolderOpen, FileText, ChevronRight, Plus } from 'lucide-react'
+import { Folder as FolderIcon, FolderClock, FolderOpen, FileText, ChevronRight, Plus } from 'lucide-react'
 import { hitTestDrop, getTabDrag, setTabDrag, type TabDropTarget } from '../../views/notes/working/tabDrag'
 import { openNoteInWorking, openNoteInWorkingAt, splitWorkingBeside } from '../../views/notes/working/useWorkingLayout'
 import { useLinkRename } from '../../hooks/useLinkRename'
-import { addWorkspaceNote, addCollectionNote, listNoteWorkspaceIds } from '../../core/workspaces'
+import { addWorkspaceNote, listNoteWorkspaceIds } from '../../core/workspaces'
+import { isReviewFolder, reviewDaysLeft } from '../../core/agentRuns'
+import { isRunActive } from '../../core/ai/agent/runManager'
+import { useAgentRuns } from '../../hooks/useAgentRuns'
+import { ReviewNotes, approveFolder, discardFolder, APPROVE_WAIT } from '../agents/ReviewNotes'
 import styles from './FolderTree.module.css'
 
 interface DragState {
@@ -46,29 +52,26 @@ interface DragState {
   y: number
   /** The `data-folder-drop` value under the pointer ('root' | folder id). */
   over: string | null
-  /** A note over a Working Notes pane (tab index resolved) … */
+  /** A note over a Desk pane (tab index resolved) … */
   pane?: TabDropTarget | null
-  /** … or over the empty Working Notes desk. */
+  /** … or over the empty Desk. */
   desk?: boolean
-  /** … or over a workspace page / collection chip. */
+  /** … or over a workspace page. */
   ws?: WorkspaceDrop | null
 }
 
 // ─── Workspace drop targets ─────────────────────────────
-// A workspace page marks itself `data-workspace-drop={id}` and each collection
-// chip `data-collection-drop={id}` + `data-workspace-id`; both carry a
+// A workspace page marks itself `data-workspace-drop={id}` and carries a
 // `data-drop-label` for the confirmation toast. The hovered target gets a
 // `data-drop-active` attribute (styled by the workspace CSS) during a drag.
 
 interface WorkspaceDrop {
   workspaceId: string
-  collectionId?: string
   label: string
 }
 
 function workspaceDropOf(el: HTMLElement): WorkspaceDrop | null {
-  const { collectionDrop, workspaceId, workspaceDrop, dropLabel = '' } = el.dataset
-  if (collectionDrop && workspaceId) return { workspaceId, collectionId: collectionDrop, label: dropLabel }
+  const { workspaceDrop, dropLabel = '' } = el.dataset
   return workspaceDrop ? { workspaceId: workspaceDrop, label: dropLabel } : null
 }
 
@@ -80,23 +83,20 @@ function markWorkspaceDrop(el: HTMLElement | null): void {
   markedDrop = el
 }
 
-/** Add a note to a workspace (and a collection, which implies workspace
- *  membership). Both inserts are idempotent Rust-side; the toast says which. */
+/** Add a note to a workspace. The insert is idempotent Rust-side; the toast says which. */
 async function dropIntoWorkspace(noteId: string, drop: WorkspaceDrop): Promise<void> {
   try {
     const already = (await listNoteWorkspaceIds(noteId)).includes(drop.workspaceId)
     if (!already) await addWorkspaceNote(drop.workspaceId, noteId)
-    if (drop.collectionId) {
-      await addCollectionNote(drop.collectionId, noteId)
-      toast.success(`Added to “${drop.label}”.`)
-    } else {
-      toast.success(already ? `Already in “${drop.label}”.` : `Added to “${drop.label}”.`)
-    }
+    toast.success(already ? `Already in “${drop.label}”.` : `Added to “${drop.label}”.`)
   } catch (e) {
     log.error('Failed to add note to workspace', e)
     toast.error('Could not add the note to the workspace.')
   }
 }
+
+/** Per-level indent (px) — wide enough for the folder thread's branch ticks. */
+const INDENT = 16
 
 interface MenuState {
   x: number
@@ -138,6 +138,7 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
   const { folders: allFolders } = useFolders()
   const expanded = useFolderExpansion()
   const revealId = usePendingReveal()
+  useAgentRuns() // review-folder Approve enables when its run ends
   const [flashId, setFlashId] = useState<string | null>(null)
 
   // Consume a reveal: open every ancestor folder, then flash + scroll to the row.
@@ -293,7 +294,7 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
   )
 
   const handleNewNote = useCallback(
-    async (folderId: string, kind?: string) => {
+    async (folderId: string | null, kind?: string) => {
       try {
         const isCanvas = kind === CANVAS_NOTE_KIND
         const note = await create(
@@ -304,7 +305,7 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
           kind,
         )
         await setNoteFolder(note.id, folderId, vaultId)
-        setFolderExpanded(folderId, true)
+        if (folderId) setFolderExpanded(folderId, true)
         // A canvas is edited on its board, not by renaming its tree label — open it.
         if (isCanvas) openNote(note)
         else beginEdit('note', note.id, note.title)
@@ -327,33 +328,32 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
     [handleNewNote, handleNewFolder, handleDelete, beginEdit],
   )
 
-  const noteMenu = useCallback(
-    (note: Note): MenuItem[] => [
-      { label: 'Open', onClick: () => openNote(note) },
-      // Keyboard/menu alternative to dragging a note onto a pane edge; the split
-      // is beside the Working Notes pane last worked in.
-      {
-        label: 'Open in split right',
-        onClick: () => {
-          splitWorkingBeside(note.id, 'right')
-          openNote(note)
-        },
-      },
-      {
-        label: 'Open in split below',
-        onClick: () => {
-          splitWorkingBeside(note.id, 'below')
-          openNote(note)
-        },
-      },
-      { label: 'Rename', separator: true, onClick: () => beginEdit('note', note.id, note.title) },
-      {
-        label: 'Remove from folder',
-        onClick: () => void setNoteFolder(note.id, null, vaultId).catch(() => {}),
-      },
-      ...pluginNoteMenuItems(note.id),
-      { label: 'Delete note', danger: true, separator: true, onClick: () => void remove(note.id) },
+  // Right-click on the empty/root area (not on a row) → root-level create menu.
+  const rootMenu = useCallback(
+    (): MenuItem[] => [
+      { label: 'New folder', onClick: () => void handleNewFolder(null) },
+      { label: 'New note', onClick: () => void handleNewNote(null) },
+      { label: 'New canvas', onClick: () => void handleNewNote(null, CANVAS_NOTE_KIND) },
     ],
+    [handleNewFolder, handleNewNote],
+  )
+
+  const noteMenu = useCallback(
+    (note: Note): MenuItem[] =>
+      noteMenuItems(note, {
+        reveal: false,
+        onOpen: () => openNote(note),
+        onRename: () => beginEdit('note', note.id, note.title),
+        onRemoveFromFolder: async () => {
+          try {
+            await setNoteFolder(note.id, null, vaultId)
+          } catch (e) {
+            log.error('Failed to remove note from folder', e)
+            toast.error('Could not remove note from folder')
+          }
+        },
+        onDelete: () => void remove(note.id),
+      }),
     [openNote, beginEdit, remove, vaultId],
   )
 
@@ -373,16 +373,16 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
         }
         const el = document.elementFromPoint(ev.clientX, ev.clientY)
         const dropEl = el?.closest('[data-folder-drop]') as HTMLElement | null
-        // A note can also be dropped onto a Working Notes pane (or its empty desk).
+        // A note can also be dropped onto a Desk pane (or its empty desk).
         const pane = kind === 'note' && !dropEl ? hitTestDrop(ev.clientX, ev.clientY) : null
         const desk = kind === 'note' && !dropEl && !pane && !!el?.closest('[data-working-drop]')
         if (pane || getTabDrag()) {
           setTabDrag(pane ? { noteId: id, fromGroup: '', title: label, x: ev.clientX, y: ev.clientY, target: pane, external: true } : null)
         }
-        // … or onto a workspace page / one of its collection chips (adds membership).
+        // … or onto a workspace page (adds membership).
         const wsEl =
           kind === 'note' && !dropEl && !pane && !desk
-            ? (el?.closest('[data-collection-drop], [data-workspace-drop]') as HTMLElement | null)
+            ? (el?.closest('[data-workspace-drop]') as HTMLElement | null)
             : null
         markWorkspaceDrop(wsEl)
         const ws = wsEl ? workspaceDropOf(wsEl) : null
@@ -410,7 +410,7 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
 
   const performDrop = useCallback(
     async (state: DragState) => {
-      if (state.over === null) return
+      if (state.over === null || state.over === 'blocked') return
       const targetFolder = state.over === 'root' ? null : state.over
       try {
         if (state.kind === 'note') {
@@ -450,17 +450,69 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
       <span className={styles.name}>{label}</span>
     )
 
-  const renderFolder = (node: FolderNode, depth: number) => {
+  const renderReviewFolder = (node: FolderNode, depth: number) => {
     const isOpen = expanded.has(node.id)
-    const childNotes = notesByFolder.get(node.id) ?? []
+    const left = reviewDaysLeft(node.reviewExpiresAt ?? 0, Date.now())
+    const items: MenuItem[] = [
+      {
+        label: 'Approve folder',
+        disabled: isRunActive(node.agentRunId),
+        title: isRunActive(node.agentRunId) ? APPROVE_WAIT : undefined,
+        onClick: () => void approveFolder(node, notes),
+      },
+      { label: 'Discard folder', danger: true, separator: true, onClick: () => void discardFolder(node) },
+    ]
     return (
-      <div key={node.id}>
+      // "blocked": nothing can be dropped into a review folder.
+      <div key={node.id} data-folder-drop="blocked" className={styles.folderBlock}>
         <div
           data-anchor="folder"
           data-anchor-key={node.id}
-          className={`${styles.row} ${styles.folderRow} ${drag?.over === node.id ? styles.dropTarget : ''}`}
-          style={{ paddingLeft: 8 + depth * 12 }}
-          data-folder-drop={node.id}
+          className={`${styles.row} ${styles.folderRow}`}
+          style={{ paddingLeft: 8 + depth * INDENT }}
+          onClick={() => toggleFolderExpanded(node.id)}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            setMenu({ x: e.clientX, y: e.clientY, items })
+          }}
+          title={node.name}
+        >
+          <span className={`${styles.chevron} ${isOpen ? styles.chevronOpen : ''}`} aria-hidden>
+            <ChevronRight size={14} strokeWidth={2.5} />
+          </span>
+          <span className={styles.icon} aria-hidden>
+            <FolderClock size={16} />
+          </span>
+          <span className={styles.name}>{node.name}</span>
+          <span className={`${styles.reviewAge} ${left <= 3 ? styles.reviewAgeSoon : ''}`}>
+            · {left} {left === 1 ? 'day' : 'days'} left
+          </span>
+        </div>
+        {isOpen && (
+          <div className={styles.children} style={{ '--guide-x': `${8 + depth * INDENT + 6}px` } as React.CSSProperties}>
+            <ReviewNotes folder={node} />
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const renderFolder = (node: FolderNode, depth: number): React.ReactNode => {
+    if (isReviewFolder(node)) return renderReviewFolder(node, depth)
+    const isOpen = expanded.has(node.id)
+    const childNotes = notesByFolder.get(node.id) ?? []
+    return (
+      <div
+        key={node.id}
+        // The whole block is the drop target (closest() picks the innermost folder).
+        data-folder-drop={node.id}
+        className={`${styles.folderBlock} ${drag?.over === node.id ? styles.dropTarget : ''}`}
+      >
+        <div
+          data-anchor="folder"
+          data-anchor-key={node.id}
+          className={`${styles.row} ${styles.folderRow}`}
+          style={{ paddingLeft: 8 + depth * INDENT }}
           onPointerDown={(e) => startDrag('folder', node.id, node.name, e)}
           onClick={() => toggleFolderExpanded(node.id)}
           onDoubleClick={(e) => {
@@ -481,11 +533,16 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
           </span>
           {nameCell('folder', node.id, node.name)}
         </div>
-        {isOpen && (
-          <>
-            {node.children.map((c) => renderFolder(c, depth + 1))}
-            {childNotes.map((n) => renderNote(n, depth + 1))}
-          </>
+        {isOpen && (node.children.length > 0 || childNotes.length > 0) && (
+          // Thread: a guide line under this folder's chevron, branching to each child.
+          <div className={styles.children} style={{ '--guide-x': `${8 + depth * INDENT + 6}px` } as React.CSSProperties}>
+            {node.children.map((c) => (
+              <div key={c.id} className={styles.branch}>{renderFolder(c, depth + 1)}</div>
+            ))}
+            {childNotes.map((n) => (
+              <div key={n.id} className={styles.branch}>{renderNote(n, depth + 1)}</div>
+            ))}
+          </div>
         )}
       </div>
     )
@@ -498,7 +555,7 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
       data-anchor="note"
       data-anchor-key={note.id}
       className={`${styles.row} ${styles.noteRow} ${flashId === note.id ? styles.revealFlash : ''}`}
-      style={{ paddingLeft: 8 + depth * 12 }}
+      style={{ paddingLeft: 8 + depth * INDENT }}
       onPointerDown={(e) => startDrag('note', note.id, note.title || 'Untitled', e)}
       onClick={() => openNote(note)}
       onContextMenu={(e) => {
@@ -534,6 +591,13 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
       <div
         className={`${styles.rootDrop} ${drag?.over === 'root' ? styles.dropTarget : ''}`}
         data-folder-drop="root"
+        onContextMenu={(e) => {
+          // Rows handle their own right-click (and preventDefault); only the bare area opens this menu.
+          if (e.defaultPrevented) return
+          if ((e.target as HTMLElement).closest('[data-anchor]')) return
+          e.preventDefault()
+          setMenu({ x: e.clientX, y: e.clientY, items: rootMenu() })
+        }}
       >
         {tree.map((node) => renderFolder(node, 0))}
 

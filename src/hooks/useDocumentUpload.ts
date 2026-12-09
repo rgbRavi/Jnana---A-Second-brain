@@ -79,17 +79,20 @@ export function useDocumentUpload({
           }
           onInsertMarkdown(`\n\n![pdf](jnana-asset://${filename})`)
         } catch (err) {
-          toast.error(`PDF conversion failed: ${err}\n\nPlease ensure LibreOffice or Pandoc is installed.`)
+          toast.error(String(err))
         }
       } else if (choice === 'text') {
-        // Only the extraction itself is Pandoc’s business — the insert that
-        // follows stays outside this try, or an unrelated editor error gets
-        // reported to the user as a missing Pandoc.
+        // The insert that follows stays outside this try, or an unrelated editor
+        // error gets reported as a failed extraction.
         let text: string
         try {
           text = await extractText(selected)
         } catch (err) {
-          toast.error(`Text extraction failed: ${err}\n\nPlease ensure Pandoc is installed.`)
+          toast.error(`Could not extract the text. ${err instanceof Error ? err.message : err}`)
+          return
+        }
+        if (!text) {
+          toast.info('No text found in this document.')
           return
         }
         onInsertMarkdown(`\n${text}\n`)

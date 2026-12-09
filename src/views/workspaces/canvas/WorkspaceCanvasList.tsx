@@ -4,7 +4,7 @@
 // The workspace "Canvas" tab: a lens over the workspace's canvas-kind notes.
 // Canvases are ordinary notes now (kind='canvas'), so this just lists the
 // workspace's members with that kind + a "New canvas" action; opening one routes
-// through note:navigate into the Working Notes desk (same as any note).
+// through note:navigate into the Desk (same as any note).
 
 import { useMemo } from 'react'
 import { Plus } from 'lucide-react'

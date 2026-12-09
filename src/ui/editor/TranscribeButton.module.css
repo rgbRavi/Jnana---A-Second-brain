@@ -1,0 +1,59 @@
+.setup {
+  display: inline-flex;
+}
+
+/* Not set up: faint, with a right-leaning stroke across the icon. */
+.off {
+  position: relative;
+  color: var(--text-3);
+}
+
+.off::after {
+  content: '';
+  position: absolute;
+  width: 20px;
+  height: 1.5px;
+  border-radius: 999px;
+  background: currentColor;
+  transform: rotate(-45deg);
+  pointer-events: none;
+}
+
+/* Same look as the global tooltip, but it takes the pointer: it holds a link. */
+.hint {
+  position: fixed;
+  z-index: 10001; /* with the tooltip: above modals and menus */
+  padding: 0.34rem 0.55rem;
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+}
+
+.link {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--text-1);
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.4;
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.link:hover {
+  text-decoration-thickness: 2px;
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}

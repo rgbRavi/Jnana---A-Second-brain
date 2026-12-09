@@ -16,8 +16,9 @@ import { log } from '../lib/logger'
 import { toast } from '../lib/toast'
 
 // Bump when link resolution changes so stored edges are rebuilt once: v1 made
-// links vault-scoped (and live-notes-only) and gave canvases real links.
-const LINK_RESYNC_KEY = 'jnana.links.resync.v1'
+// links vault-scoped (and live-notes-only) and gave canvases real links; v2
+// drops edges to the "Untitled" placeholder (isPlaceholderTitle).
+const LINK_RESYNC_KEY = 'jnana.links.resync.v3'
 
 /** Re-derive every note's outbound links once per LINK_RESYNC_KEY — edges are
  *  otherwise only rebuilt when a note is saved. Sequential: one IPC at a time.

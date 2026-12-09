@@ -178,3 +178,54 @@
 
 /* Status chip inside a collapsed disclosure row. */
 .summaryStatus { margin-left: auto; white-space: nowrap; flex-shrink: 0; }
+
+/* Model field: a text input with a chevron that opens the names used before. */
+.modelCombo {
+  position: relative;
+  width: 100%;
+}
+.modelCombo > input {
+  width: 100%;
+  padding-right: 2rem;
+}
+.modelComboToggle {
+  position: absolute;
+  top: 50%;
+  right: var(--space-2xs);
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-3xs);
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.modelComboToggle:hover {
+  color: var(--text-2);
+  background: var(--surface-hover);
+}
+.modelComboToggle svg {
+  transition: transform var(--dur-fast) var(--motion-ease);
+}
+.modelForget {
+  flex-shrink: 0;
+  display: inline-flex;
+  padding: var(--space-3xs);
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  opacity: 0;
+}
+[role='option']:hover > .modelForget,
+[data-active] > .modelForget {
+  opacity: 1;
+}
+.modelForget:hover {
+  color: var(--danger);
+  background: var(--surface-hover-strong);
+}

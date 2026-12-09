@@ -1,0 +1,141 @@
+.meta {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--text-2);
+}
+
+.titleIcon {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.status {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-2);
+}
+
+.emptyState {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-md);
+  padding: var(--space-2xl) 0;
+}
+
+.emptyState p {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-2);
+  max-width: 44ch;
+}
+
+.retry {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.heading {
+  margin: 0 0 var(--space-xs);
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-md);
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  padding: var(--space-xs) var(--space-sm);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--motion-ease);
+}
+
+.row:hover {
+  background: var(--surface-hover);
+}
+
+.rowTitle {
+  font-size: 0.875rem;
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.rowReason {
+  flex-shrink: 0;
+  font-size: 0.8rem;
+  color: var(--text-2);
+}
+
+.tidyLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  padding: var(--space-xs) var(--space-sm);
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--text-1);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--motion-ease);
+}
+
+.tidyLine:hover {
+  background: var(--surface-hover);
+}
+
+.tidyLabel {
+  flex: 1;
+}
+
+.tidyCount {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.chevron {
+  flex-shrink: 0;
+  color: var(--text-3);
+  transition: transform var(--dur-fast) var(--motion-ease);
+}
+
+.chevronOpen {
+  transform: rotate(90deg);
+}
+
+.quiet {
+  margin: 0;
+  padding: var(--space-xs) var(--space-sm);
+  font-size: 0.8rem;
+  color: var(--text-2);
+}
+
+.mediaIcon {
+  vertical-align: -2px;
+  margin-right: var(--space-xs);
+  color: var(--text-3);
+}

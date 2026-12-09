@@ -9,16 +9,16 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
 // A PDF's extracted text never changes; cache by filename so a re-index or a
 // second import of the same file skips the parse.
-const textCache = new Map<string, string>()
-const inFlight = new Map<string, Promise<string>>()
+const pageCache = new Map<string, string[]>()
+const inFlight = new Map<string, Promise<string[]>>()
 
 /**
- * Extract all page text from a stored PDF asset. Returns '' for scanned/
- * image-only PDFs (no text layer) — those would need OCR, out of scope here.
+ * The text of each page of a stored PDF asset, in page order (index 0 = page 1;
+ * a page with no text layer is ''). A scanned PDF gives all '' — that needs OCR.
  */
-export function extractPdfText(filename: string): Promise<string> {
-  const cached = textCache.get(filename)
-  if (cached !== undefined) return Promise.resolve(cached)
+export function extractPdfPages(filename: string): Promise<string[]> {
+  const cached = pageCache.get(filename)
+  if (cached) return Promise.resolve(cached)
   const existing = inFlight.get(filename)
   if (existing) return existing
 
@@ -29,14 +29,10 @@ export function extractPdfText(filename: string): Promise<string> {
       for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i)
         const content = await page.getTextContent()
-        const text = content.items
-          .map((it) => (it as { str?: string }).str ?? '')
-          .join(' ')
-        if (text.trim()) pages.push(text)
+        pages.push(content.items.map((it) => (it as { str?: string }).str ?? '').join(' '))
       }
-      const joined = pages.join('\n\n').replace(/[ \t]+/g, ' ').trim()
-      textCache.set(filename, joined)
-      return joined
+      pageCache.set(filename, pages)
+      return pages
     })
     .finally(() => {
       inFlight.delete(filename)
@@ -44,4 +40,14 @@ export function extractPdfText(filename: string): Promise<string> {
 
   inFlight.set(filename, task)
   return task
+}
+
+/** All page text of a stored PDF asset as one string ('' for a scanned PDF). */
+export async function extractPdfText(filename: string): Promise<string> {
+  const pages = await extractPdfPages(filename)
+  return pages
+    .filter((p) => p.trim())
+    .join('\n\n')
+    .replace(/[ \t]+/g, ' ')
+    .trim()
 }

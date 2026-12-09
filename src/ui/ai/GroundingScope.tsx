@@ -3,8 +3,8 @@
 
 import { ScopeBar } from '../ScopeBar'
 
-/** Compact inline "from: Entire vault" scope picker for the composer status row.
- *  Writes the shared AI-scope store. */
+/** Compact inline "from: All notes" scope picker for the composer status row.
+ *  Writes the app-wide workspace scope (useWorkspaceScope). */
 export function GroundingScope() {
   return <ScopeBar />
 }

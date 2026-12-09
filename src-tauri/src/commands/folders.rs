@@ -7,7 +7,7 @@
 // reserved-name landmines across platforms). SINGLE-parent by design: a note
 // lives in exactly one folder (or is unfiled) via `notes.folder_id`, which is
 // what makes a folder feel like a folder. Folders are an additive *lens* — a
-// note still appears in its workspaces, collections, graph, search, and
+// note still appears in its workspaces, graph, search, and
 // favourites unchanged; deleting a folder never deletes notes.
 
 use crate::db::{queries, DbState};
@@ -38,6 +38,12 @@ pub struct FolderRow {
     pub vault_id: String,
     pub created_at: i64,
     pub updated_at: i64,
+    /// Set (ms) only on an agent review folder awaiting approval (v25).
+    #[serde(default)]
+    pub review_expires_at: Option<i64>,
+    /// The agent run that created a review folder (v25).
+    #[serde(default)]
+    pub agent_run_id: Option<String>,
 }
 
 #[command]

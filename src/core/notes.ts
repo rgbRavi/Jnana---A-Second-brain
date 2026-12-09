@@ -4,6 +4,7 @@
 import { invoke } from './ipc'
 import type { Note, NoteProgress } from '../types'
 import { eventBus } from '../lib/eventBus'
+import { isPlaceholderTitle } from './markdown/wikilinks'
 
 export async function getAllNotes(): Promise<Note[]> {
   return invoke<Note[]>('get_all_notes')
@@ -168,6 +169,17 @@ export function assetUrl(filename: string): string {
   return assetUrlFor(filename, USER_AGENT)
 }
 
+/**
+ * `assetUrl` for a `<video>`/`<audio>` source. WebKitGTK can't play media from a
+ * custom scheme, so on Linux Rust serves it over loopback HTTP (media_server.rs)
+ * and injects the base URL before the page loads. Elsewhere this is `assetUrl`.
+ * The base carries a secret token: never log or store the result.
+ */
+export function mediaUrl(filename: string): string {
+  const base = (globalThis as { __JNANA_MEDIA_BASE__?: string }).__JNANA_MEDIA_BASE__
+  return base ? base + encodeURIComponent(filename) : assetUrl(filename)
+}
+
 export function createNote(title: string = 'Untitled'): Note {
   return {
     id: crypto.randomUUID(),
@@ -188,6 +200,7 @@ export function createNote(title: string = 'Untitled'): Note {
 export async function syncLinksForNote(noteId: string, content: string): Promise<void> {
   const linkMatches = content.match(/\[\[(.*?)\]\]/g) ?? []
   const titles = [...new Set(linkMatches.map((m) => m.slice(2, -2).trim().toLowerCase()))]
+    .filter((t) => !isPlaceholderTitle(t))
 
   const { added, removed } = await invoke<{ added: string[]; removed: string[] }>(
     'sync_links',

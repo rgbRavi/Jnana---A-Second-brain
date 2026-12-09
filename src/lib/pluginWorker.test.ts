@@ -9,7 +9,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { pluginRegistry } from './pluginRegistry'
 import { eventBus } from './eventBus'
-import { listCommands, getSettingsDefinition, listBlockPanels, getFence } from './pluginContributions'
+import { listCommands, getSettingsDefinition, listBlockPanels, getFence, getDashboardCard } from './pluginContributions'
+import { getPluginLog } from './pluginLog'
 import { getPluginBackground, listPluginThemes } from './pluginThemes'
 import { HEARTBEAT_MS, HEARTBEAT_MISSES, RENDER_TIMEOUT_MS } from './pluginWorkerProtocol'
 import { isPluginEnabled, setPluginEnabledState } from './pluginEnabled'
@@ -217,6 +218,73 @@ describe('worker plugin runtime', () => {
 
     pluginRegistry.unregister('com.test.worker')
     expect(listBlockPanels().find((p) => p.id === 'test.panel')).toBeUndefined()
+  })
+
+  it('puts a worker card on the dashboard and routes its button presses back', () => {
+    const w = new FakeWorker()
+    pluginRegistry.registerWorker(meta(), w)
+
+    w.say({ k: 'card', id: 'streak', title: 'Streak', blocks: [
+      { type: 'text', text: '3 days' },
+      { type: 'button', label: 'Reset', actionId: 'reset' },
+    ] })
+
+    const card = getDashboardCard('plugin:com.test.worker:streak')
+    expect(card?.blocks).toHaveLength(2)
+
+    card?.onAction?.('reset')
+    expect(w.sent).toContainEqual({ k: 'cardAction', cardId: 'streak', actionId: 'reset' })
+
+    pluginRegistry.unregister('com.test.worker')
+    expect(getDashboardCard('plugin:com.test.worker:streak')).toBeUndefined()
+  })
+
+  it('rate-limits a worker that spams card updates', async () => {
+    const w = new FakeWorker()
+    pluginRegistry.registerWorker(meta(), w)
+
+    // The card lands first, so its absence afterwards proves the cutoff tore it down.
+    w.say({ k: 'card', id: 'clock', title: 't', blocks: [] })
+    expect(getDashboardCard('plugin:com.test.worker:clock')).toBeDefined()
+    for (let i = 0; i < 400; i++) w.say({ k: 'card', id: 'clock', title: `t${i}`, blocks: [] })
+
+    await vi.waitFor(() => {
+      expect(pluginRegistry.isRegistered('com.test.worker')).toBe(false)
+    })
+    expect(getDashboardCard('plugin:com.test.worker:clock')).toBeUndefined()
+
+    setPluginEnabledState('com.test.worker', true)
+  })
+
+  // Main-thread runtime, kept beside the worker case so both halves of the API sit together.
+  it('gives a main-thread plugin a dashboard card and logs an onAction throw instead of letting it escape', () => {
+    pluginRegistry.register(
+      {
+        id: 'com.test.inline',
+        name: 'Inline',
+        version: '1.0.0',
+        init: (ctx) =>
+          ctx.ui.registerDashboardCard({
+            id: 'c',
+            title: 'Inline card',
+            blocks: [{ type: 'button', label: 'Boom', actionId: 'boom' }],
+            onAction: () => {
+              throw new Error('kaboom')
+            },
+          }),
+      },
+      { grantedPermissions: [] },
+    )
+
+    const card = getDashboardCard('plugin:com.test.inline:c')
+    expect(card).toBeDefined()
+    expect(() => card?.onAction?.('boom')).not.toThrow()
+    expect(getPluginLog()).toContainEqual(
+      expect.objectContaining({ level: 'error', pluginId: 'com.test.inline', message: expect.stringContaining('kaboom') }),
+    )
+
+    pluginRegistry.unregister('com.test.inline')
+    expect(getDashboardCard('plugin:com.test.inline:c')).toBeUndefined()
   })
 
   it('renders a claimed fence by asking the worker, and gives up if it never answers', async () => {

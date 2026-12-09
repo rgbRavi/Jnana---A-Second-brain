@@ -29,6 +29,7 @@ export function sanitizeAdvancedAi(raw: unknown): AdvancedAiSettings {
     violationEveryNTurns: Math.round(num(r.violationEveryNTurns, 1, 10, d.violationEveryNTurns)),
     violationModel: typeof r.violationModel === 'string' ? r.violationModel.slice(0, 200) : d.violationModel,
     noteContextTokens: Math.round(num(r.noteContextTokens, 1000, 2_000_000, d.noteContextTokens)),
+    pdfPageImages: Math.round(num(r.pdfPageImages, 0, 50, d.pdfPageImages)),
     webCitations: oneOf(r.webCitations, ['checked', 'sources'], d.webCitations),
   }
 }

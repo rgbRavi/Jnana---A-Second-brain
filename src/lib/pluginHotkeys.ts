@@ -25,9 +25,10 @@ const STORE_KEY = 'jnana.plugin.hotkeys.v1'
  *  place to update when an app binding moves — a plugin cannot take one over. */
 const RESERVED: Record<string, string> = {
   // ui/CommandPalette.tsx
+  'mod+k': 'the command palette',
   'mod+`': 'the command palette',
   // AppLayout.tsx
-  'mod+shift+e': 'the Working Notes desk',
+  'mod+shift+e': 'the Desk',
   // views/notes/working/WorkingNotes.tsx
   'mod+w': 'closing the active tab',
   'mod+\\': 'splitting the active pane',

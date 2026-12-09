@@ -3,7 +3,7 @@
 
 import { useCallback, useMemo } from 'react'
 import { makePdfAnnotation, makePdfInkAnnotation, makePdfRefAnnotation, makePdfTextAnnotation } from '../core/annotations'
-import { useAnnotations } from './useAnnotations'
+import type { useAnnotations } from './useAnnotations'
 
 // Parsed, page-scoped views of the three PDF annotation kinds. All coordinates
 // are in PDF point space (bottom-left origin) — the caller converts to/from
@@ -45,8 +45,10 @@ interface PdfPosition {
   fontSize?: number
 }
 
-export function usePdfAnnotations(noteId: string, mediaId: string, pageNumber: number) {
-  const { annotations, create, update, updatePosition, remove, loading } = useAnnotations(noteId)
+/** `base` is one `useAnnotations(noteId)` shared by every page of a viewer, so a
+ *  continuous-scroll PDF fetches the note's annotations once, not once per page. */
+export function usePdfAnnotations(base: ReturnType<typeof useAnnotations>, noteId: string, mediaId: string, pageNumber: number) {
+  const { annotations, create, update, updatePosition, remove, loading } = base
 
   const { highlights, inks, texts, refs } = useMemo(() => {
     const highlights: PdfHighlight[] = []

@@ -6,7 +6,10 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { eventBus } from "./lib/eventBus";
 import { log, logEvent } from "./lib/logger";
 import { purgeExpiredTrash } from "./core/notes";
+import { initRunManager } from "./core/ai/agent/runManager";
+import { runReviewSweep } from "./core/agentRuns";
 import { installCloseGuard } from "./core/closeGuard";
+import { foldLegacyRulesOnce } from "./core/aiRules";
 import { openNoteInWorking, useNotesSubView, getNotesSubView, setNotesSubView } from "./views/notes/working/useWorkingLayout";
 import type { Note } from "./types";
 import { toast } from "./lib/toast";
@@ -20,11 +23,13 @@ import { PdfRefViewerHost } from "./ui/PdfRefViewerHost";
 import { PluginWidgetHost } from "./ui/PluginWidgetHost";
 import { AppBackdrop } from "./ui/AppBackdrop"
 import { Tooltip } from "./ui/Tooltip";
+import { revealSetting, type SettingEntry } from "./ui/settings/settingsIndex";
 import { NoteCreator } from "./ui/editor/NoteCreator";
 import { ThemeStudioOverlay } from "./ui/settings/appearance/ThemeStudioOverlay";
 import { NotesProvider, useNotesContext } from "./context/NotesContext";
 import { TranscriptionProvider } from "./context/TranscriptionContext";
 import { useActiveVaultId } from "./hooks/useVaults";
+import { useWorkspaceScopeGuard } from "./hooks/useWorkspaceScopeGuard";
 import { setVaultScope } from "./core/ai";
 import { DEFAULT_VAULT_ID } from "./types";
 import { useSaveLastOpened } from "./hooks/useSaveLastOpened";
@@ -34,7 +39,8 @@ import { useInstalledFonts } from "./hooks/useInstalledFonts";
 import { usePdfTextIndex } from "./hooks/usePdfTextIndex";
 import { usePdfAnnotationIndex } from "./hooks/usePdfAnnotationIndex";
 import { useMarkdownMirror } from "./hooks/useMarkdownMirror";
-import { useViewState, setViewState } from "./hooks/useViewState";
+import { setViewState } from "./hooks/useViewState";
+import { useWorkspaceTab, workspaceIdFromPath } from "./views/workspaces/useWorkspaceTab";
 import { decideGate } from "./core/onboarding/gate";
 import { getOnboardingState, markLaunch, openOnboarding } from "./hooks/useOnboarding";
 import { OnboardingOverlay } from "./ui/onboarding/OnboardingOverlay";
@@ -43,8 +49,8 @@ import AppStyles from "./App.module.css"
 
 // HashRouter always boots at "/", so the app forgets which view you were on.
 // Persist the last route and restore it on launch (the Notes sub-view —
-// gallery vs Working Notes — already persists separately, so restoring /notes
-// lands you back in Working Notes). Captured at module load, *before* any effect
+// gallery vs the Desk — already persists separately, so restoring /notes
+// lands you back on the Desk). Captured at module load, *before* any effect
 // can overwrite it with the initial "/".
 const LAST_ROUTE_KEY = "jnana.lastRoute.v1"
 const initialRoute = (() => {
@@ -75,12 +81,15 @@ function AppInner() {
     const navigate = useNavigate()
     const { create, update, notes } = useNotesContext()
     const activeVaultId = useActiveVaultId()
+    useWorkspaceScopeGuard()
     // Keep RAG retrieval constrained to the active vault app-wide (orthogonal to
     // the workspace scope the AI view may set) — so AI never surfaces notes from
     // another vault. Recomputed as notes are created / moved between vaults.
     useEffect(() => {
         setVaultScope(new Set(notes.filter((n) => (n.vaultId ?? DEFAULT_VAULT_ID) === activeVaultId).map((n) => n.id)))
     }, [notes, activeVaultId])
+    // One-time: move legacy AI Rules into the instruction layers (idempotent).
+    useEffect(() => { void foldLegacyRulesOnce() }, [])
     // Restore the last route once on launch (before the save effect below can
     // overwrite the stored value with the initial "/").
     const restoredRef = useRef(false)
@@ -107,8 +116,42 @@ function AppInner() {
         )
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
+    // Agent runs: mark stale runs interrupted, then expire review folders at launch and daily.
+    useEffect(() => {
+        void initRunManager().catch((e) => log.error('Agent run manager init failed', e))
+        void runReviewSweep()
+        const t = window.setInterval(() => void runReviewSweep(), 86_400_000)
+        return () => window.clearInterval(t)
+    }, [])
     // Flush pending autosaves before the window closes (see core/closeGuard).
     useEffect(() => installCloseGuard(), [])
+    // zoomHotkeysEnabled (tauri.conf.json) is what lets trackpad pinch reach the
+    // page at all (wry ties WebView2's pinch setting to it). Pinch arrives as
+    // ctrl+wheel: surfaces that zoom (graph, canvas) consume it first; anything
+    // left over would page-zoom the whole UI, so swallow it here. Ctrl +/-/0
+    // still zoom the app (text resize).
+    useEffect(() => {
+        const onWheel = (e: WheelEvent) => {
+            if (e.ctrlKey && !e.defaultPrevented) e.preventDefault()
+        }
+        window.addEventListener('wheel', onWheel, { passive: false })
+        return () => window.removeEventListener('wheel', onWheel)
+    }, [])
+    // Suppress the WebView's native context menu (Back/Reload). Reload bypasses
+    // registerCloseFlush, so pending autosaves would be lost. Bubble phase, so
+    // Jnana menus that preventDefault/handle first still win. Text fields and
+    // CodeMirror (which has its own menu) keep the native behaviour. Skipped in
+    // dev so Inspect Element stays available.
+    useEffect(() => {
+        if (import.meta.env.DEV) return
+        const onContextMenu = (e: MouseEvent) => {
+            const el = e.target instanceof Element ? e.target : null
+            const keepNative = el && (el.closest('input, textarea') || (el.closest('[contenteditable]') && !el.closest('.cm-editor')))
+            if (!keepNative) e.preventDefault()
+        }
+        document.addEventListener('contextmenu', onContextMenu)
+        return () => document.removeEventListener('contextmenu', onContextMenu)
+    }, [])
     // Count this boot and decide whether the first-run wizard opens. markLaunch
     // is idempotent per process, so StrictMode's double-invoke can't double-count.
     useEffect(() => {
@@ -153,7 +196,7 @@ function AppInner() {
         }
         prevPathRef.current = pathname
     }, [pathname])
-    // Ctrl/⌘+Shift+E — jump to the Working Notes desk from anywhere; when already
+    // Ctrl/⌘+Shift+E — jump to the Desk from anywhere; when already
     // on /notes it toggles back to the gallery. Non-intrusive (no existing binding)
     // and intuitive ("E" for the editor desk).
     useEffect(() => {
@@ -177,7 +220,7 @@ function AppInner() {
     useEffect(() => {
         const handler = (note: Note) => {
             // Remember where the jump came from (a workspace, search, home, …) so
-            // Working Notes can offer a "← Back" that returns there. Only capture
+            // Desk can offer a "← Back" that returns there. Only capture
             // real origins — opening another note while already on /notes must not
             // overwrite the original origin with '/notes'.
             if (pathname !== "/notes") setViewState<string | null>('notes.returnTo', pathname)
@@ -189,6 +232,15 @@ function AppInner() {
         eventBus.on('note:navigate', handler)
         return () => eventBus.off('note:navigate', handler)
     }, [navigate, pathname])
+    // Jump to one setting from somewhere with no router (a live-editor widget).
+    useEffect(() => {
+        const handler = (e: Pick<SettingEntry, 'tab' | 'anchor' | 'label'>) => {
+            navigate('/settings/' + e.tab)
+            revealSetting(e.anchor, e)
+        }
+        eventBus.on('settings:reveal', handler)
+        return () => eventBus.off('settings:reveal', handler)
+    }, [navigate])
     // Materialize a pseudo-note when a missing `[[wikilink]]` is clicked (read/
     // edit mode). The graph handles its own pseudo-node clicks locally.
     useEffect(() => {
@@ -204,14 +256,14 @@ function AppInner() {
         eventBus.on('wikilink:create', handler)
         return () => eventBus.off('wikilink:create', handler)
     }, [create])
-    // The active workspace tab (shared store written by Workspace.tsx) — the
+    // The current workspace's remembered tab (useWorkspaceTab store) — the
     // composer is suppressed on the freeform Canvas, which owns its own surface.
-    const [wsTab] = useViewState<string>('workspace.tab', 'dashboard')
+    const wsTab = useWorkspaceTab(workspaceIdFromPath(pathname))
     // The floating composer lives on the capture surfaces (Home, Notes gallery,
     // and a workspace page — where new notes auto-add to the active workspace).
     const notesSubView = useNotesSubView()
     const onCanvasTab = pathname.startsWith("/workspaces/") && wsTab === 'canvas'
-    // Suppress it on the Working Notes desk (its tab-strip ＋ creates notes, and a
+    // Suppress it on the Desk (its tab-strip ＋ creates notes, and a
     // floating composer would overlap the editor) and on the Canvas.
     const onWorkingDesk = pathname === "/notes" && notesSubView === 'working'
     const showComposer =

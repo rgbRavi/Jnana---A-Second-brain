@@ -7,6 +7,7 @@
 // `hooks/useVaults.ts` re-exports these and adds the reactive hook.
 
 import { DEFAULT_VAULT_ID } from '../types'
+import { eventBus } from './eventBus'
 
 const STORAGE_KEY = 'jnana.vault.active.v1'
 
@@ -30,6 +31,8 @@ export function setActiveVaultId(id: string): void {
     /* storage unavailable */
   }
   listeners.forEach((l) => l())
+  // `vault:changed` means a vault was edited; this is the switch (a motion moment).
+  eventBus.emit('vault:switched', { id })
 }
 
 /** Non-reactive read — for the composer's auto-assign-on-create, and for `core/`. */

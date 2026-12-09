@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-// Working Notes — the module store behind the tabbed/split editor.
+// Desk — the module store behind the tabbed/split editor.
 //
 // Mirrors the useComposerOptions / useNotesViewPrefs pattern: a module-level
 // value + useSyncExternalStore + localStorage. The layout (a pure tree from
@@ -20,6 +20,7 @@ import {
   setActiveTab,
   setActiveGroup,
   setSplitSizes,
+  equalizeSplit,
   reconcile,
   splitBeside,
   openNoteAt,
@@ -30,6 +31,12 @@ import {
 } from './layout'
 import { getActiveVaultId, setActiveVaultId, useActiveVaultId } from '../../../hooks/useVaults'
 import { DEFAULT_VAULT_ID } from '../../../types'
+import { rememberClosedTab } from './closedTabs'
+import { eventBus } from '../../../lib/eventBus'
+
+/** A pane just received a note (tab, split or drop) — a motion moment. Not
+ *  `note:opened`, which also fires for the gallery's read-only peek. */
+const paneOpened = (noteId: string) => eventBus.emit('pane:opened', { noteId })
 
 export type NotesSubView = 'gallery' | 'working'
 
@@ -39,7 +46,7 @@ const SUBVIEW_KEY = 'jnana.notes.subview.v1'
 
 // ---- layout store (per-vault) ---------------------------------------------
 //
-// Working Notes is scoped to the active vault — each vault keeps its own open
+// Desk is scoped to the active vault — each vault keeps its own open
 // tabs + splits (Obsidian-style), so switching vaults swaps the desk. The store
 // holds one WorkingLayout per vault id; every mutator targets the active vault.
 
@@ -155,7 +162,7 @@ export function useNotesSubView(): NotesSubView {
 
 // ---- imperative mutators (thin wrappers over pure ops) --------------------
 
-/** Open a note as a tab and switch the Notes view to Working Notes. When the
+/** Open a note as a tab and switch the Notes view to the Desk. When the
  *  note's vault is known and differs from the active one, switch to it first so
  *  the note lands in its own vault's desk (and the explorer/gallery follow).
  *  Callers on other routes should also navigate('/notes'). */
@@ -163,10 +170,13 @@ export function openNoteInWorking(noteId: string, vaultId?: string) {
   if (vaultId && vaultId !== getActiveVaultId()) setActiveVaultId(vaultId)
   commitLayout(openNote(getWorkingLayout(), noteId))
   setNotesSubView('working')
+  paneOpened(noteId)
 }
 
 export function closeWorkingTab(noteId: string, groupId?: string) {
-  commitLayout(closeTab(getWorkingLayout(), noteId, groupId))
+  const layout = getWorkingLayout()
+  if (layout.root && groupOf(layout.root, noteId)) rememberClosedTab({ noteId, vaultId: getActiveVaultId() })
+  commitLayout(closeTab(layout, noteId, groupId))
 }
 
 export function splitWorkingGroup(groupId: string, dir: 'row' | 'col', moveNoteId?: string) {
@@ -186,12 +196,14 @@ export function splitWorkingBeside(noteId: string, side: SplitSide, anchorGroupI
     commitLayout(splitBeside(layout, anchor, side, noteId))
   }
   setNotesSubView('working')
+  paneOpened(noteId)
 }
 
 /** Open (or move) a note into a specific pane at a tab index — explorer drops. */
 export function openNoteInWorkingAt(noteId: string, groupId: string, index: number) {
   commitLayout(openNoteAt(getWorkingLayout(), noteId, groupId, index))
   setNotesSubView('working')
+  paneOpened(noteId)
 }
 
 export function closeOtherWorkingTabs(groupId: string, keepNoteId: string) {
@@ -216,6 +228,10 @@ export function setWorkingActiveGroup(groupId: string) {
 
 export function setWorkingSplitSizes(splitId: string, sizes: number[]) {
   commitLayout(setSplitSizes(getWorkingLayout(), splitId, sizes))
+}
+
+export function equalizeWorkingSplit(splitId: string) {
+  commitLayout(equalizeSplit(getWorkingLayout(), splitId))
 }
 
 /** Drop tabs whose notes aren't in `existingIds` (the active vault's notes) —

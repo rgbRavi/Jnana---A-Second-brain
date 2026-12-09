@@ -14,18 +14,20 @@
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { EditorSelection, EditorState } from '@codemirror/state'
+import { EditorSelection, EditorState, type Text } from '@codemirror/state'
 import { EditorView, keymap, placeholder as placeholderExt } from '@codemirror/view'
+import { search, searchKeymap } from '@codemirror/search'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { commonmarkLanguage, markdown } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
 import { writeText, readText } from '@tauri-apps/plugin-clipboard-manager'
+import { copyImage, readClipboardImage } from '../../lib/clipboardImage'
 import { DEFAULT_VAULT_ID, type Note } from '../../types'
 import { getActiveVaultId } from '../../hooks/useVaults'
-import { applyColor, applyFormat, applyHighlight, escapeMarkdownText, moveMediaBlock, rearrangeMedia, type FormatKind, type MediaPlacement } from '../../core/markdown/format'
+import { applyColor, applyFormat, applyHighlight, escapeMarkdownText, mediaRemovalRange, minimalChange, moveMediaBlock, rearrangeMedia, scanMediaTokens, type FormatKind, type MediaPlacement } from '../../core/markdown/format'
 import { COLOR_PALETTE } from '../../core/markdown/colors'
 import { lezerJnana } from '../../core/markdown/lezerJnana'
-import { getMediaLayout, type MediaLayout } from '../../core/mediaLayout'
+import { getMediaLayout, setMediaLayoutDebounced, type MediaLayout } from '../../core/mediaLayout'
 import type { ComposerToolbarProps } from '../../hooks/useComposer'
 import type { AttachmentKind } from '../../hooks/useNoteAttachments'
 import { DOCUMENT_EXTENSIONS, extensionOf } from '../../core/media/classify'
@@ -34,15 +36,27 @@ import type { UnlistenFn } from '@tauri-apps/api/event'
 import { showPromptDialog } from '../../lib/dialog'
 import { toast } from '../../lib/toast'
 import { ContextMenu, type MenuItem } from '../ContextMenu'
+import { ALIGN_BUTTONS } from './FormatToolbar'
 import { TableSizePicker } from './TableSizePicker'
 import { tableBlockRange, buildTableBlock, emptyCsv, type TableMeta } from '../../core/table'
 import { useComposerOptions } from '../../hooks/useComposerOptions'
 import { SlashMenu } from './SlashMenu'
 import { WikilinkMenu, buildWikilinkItems, type WikilinkItem } from './WikilinkMenu'
 import { detectSlashContext, filterSlashCommands, type SlashCommand } from '../../core/markdown/slashCommands'
-import { detectWikilinkContext } from '../../core/markdown/wikilinks'
+import { detectWikilinkContext, parseWikilink } from '../../core/markdown/wikilinks'
 import { liveDecorations, tableDecorationsField, forceRebuildMediaLayout, forceRebuildTables, type LiveContext } from './LiveEditor.decorations'
 import styles from './LiveEditor.module.css'
+import { eventBus } from '../../lib/eventBus'
+import { noteDisplayTitle } from '../../lib/noteTypes'
+import { resolveNoteByTitle } from '../../core/markdown/wikilinks'
+import { openNoteAt } from '../../lib/pendingNotePart'
+import { heldBy } from '../../lib/noteEditHolds'
+import { getNotesApi } from '../../lib/notesBridge'
+import { addBlockId, listBlocks } from '../../core/markdown/noteSlices'
+import { wikilinkRegex } from '../../core/markdown/tokenPatterns'
+import { splitWorkingBeside } from '../../views/notes/working/useWorkingLayout'
+import { ImageLightbox } from '../media/ImageLightbox'
+import { assetUrl } from '../../core/notes'
 
 /**
  * Clipboard MIME type -> the kind we store a pasted file as, or null to leave
@@ -82,8 +96,13 @@ interface WikilinkState {
   index: number
 }
 
+export interface EditorViewState { anchor: number; head: number; scrollTop: number }
+
 export interface LiveEditorHandle {
   focus(): void
+  /** Caret + scroll, for restoring across a tab switch (which unmounts the view). */
+  getViewState(): EditorViewState | null
+  setViewState(s: EditorViewState): void
   applyFormatAtSelection(kind: FormatKind): void
   applyColorAtSelection(color: string): void
   applyHighlightAtSelection(color: string): void
@@ -92,6 +111,8 @@ export interface LiveEditorHandle {
   copy(): Promise<void>
   paste(): Promise<void>
   pastePlain(): Promise<void>
+  /** Caret to `pos` and scroll it to the centre. */
+  scrollToPos(pos: number): void
 }
 
 interface Props {
@@ -136,6 +157,41 @@ const jnanaTheme = EditorView.theme({
   '&': { backgroundColor: 'transparent' },
 })
 
+/** What the context-menu click landed on, if anything actionable. Media
+ *  targets carry their token's doc span (`from`/`to`) for "Delete". */
+type MenuTarget =
+  | { kind: 'wikilink'; title: string }
+  | { kind: 'image'; url: string; alt: string; from: number; to: number }
+  | { kind: 'media'; type: string; from: number; to: number }
+
+/** Embed alt-markers → what "Delete …" calls them (anything else is an image). */
+const MEDIA_NAMES: Record<string, string> = { video: 'video', audio: 'audio', youtube: 'YouTube video', pdf: 'PDF', webpage: 'web page' }
+
+/** Wikilink / media embed whose source span contains `pos`, found on its line's text. */
+function menuTargetAt(doc: Text, pos: number): MenuTarget | null {
+  const line = doc.lineAt(Math.min(Math.max(pos, 0), doc.length))
+  const rel = pos - line.from
+  const hit = (re: RegExp) => [...line.text.matchAll(re)].find((m) => rel >= m.index! && rel <= m.index! + m[0].length)
+  const wl = hit(wikilinkRegex())
+  if (wl) return { kind: 'wikilink', title: wl[1].trim() }
+  const emb = hit(/!\[(.*?)\]\((.*?)\)/g)
+  if (!emb) return null
+  const from = line.from + emb.index!
+  const to = from + emb[0].length
+  return MEDIA_NAMES[emb[1]]
+    ? { kind: 'media', type: emb[1], from, to }
+    : { kind: 'image', alt: emb[1], url: emb[2], from, to }
+}
+
+async function copyEmbeddedImage(url: string) {
+  try {
+    await copyImage(url.startsWith('jnana-asset://') ? assetUrl(url.replace('jnana-asset://', '')) : url)
+    toast.success('Image copied')
+  } catch {
+    toast.error('Could not copy the image')
+  }
+}
+
 const FORMAT_MENU_ITEMS: { kind: FormatKind; label: string }[] = [
   { kind: 'bold', label: 'Bold' },
   { kind: 'italic', label: 'Italic' },
@@ -171,7 +227,8 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
   const viewRef = useRef<EditorView | null>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const [{ tableEditMode }] = useComposerOptions()
-  const [menuState, setMenuState] = useState<{ x: number; y: number; hasSelection: boolean } | null>(null)
+  const [menuState, setMenuState] = useState<{ x: number; y: number; hasSelection: boolean; target: MenuTarget | null } | null>(null)
+  const [lightbox, setLightbox] = useState<{ url: string; alt: string } | null>(null)
   const [slash, setSlash] = useState<SlashState | null>(null)
   const [wl, setWl] = useState<WikilinkState | null>(null)
   const [tableOpen, setTableOpen] = useState(false)
@@ -195,8 +252,8 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
   onCancelRef.current = onCancel
   const importHandlersRef = useRef(importHandlers)
   importHandlersRef.current = importHandlers
-  const showMenuRef = useRef((_x: number, _y: number, _hasSelection: boolean) => {})
-  showMenuRef.current = (x, y, hasSelection) => setMenuState({ x, y, hasSelection })
+  const showMenuRef = useRef((_x: number, _y: number, _hasSelection: boolean, _target: MenuTarget | null) => {})
+  showMenuRef.current = (x, y, hasSelection, target) => setMenuState({ x, y, hasSelection, target })
 
   // Stable — closes only over `viewRef` (never changes), so widget `eq()`
   // checks comparing this reference stay `true` across decoration rebuilds.
@@ -280,9 +337,9 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
       if (drag?.target) {
         const doc = view.state.doc.toString()
         const next = rearrangeMedia(doc, drag.sourceKey, drag.target.key, drag.target.placement)
-        if (next != null && next !== doc) {
-          view.dispatch({ changes: { from: 0, to: doc.length, insert: next } })
-        }
+        // Only the span that actually changed — replacing the whole doc would
+        // rebuild every media widget in the note (and re-load each embed).
+        if (next != null && next !== doc) view.dispatch({ changes: minimalChange(doc, next) })
       }
       view.focus()
     }
@@ -297,17 +354,26 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
   // `notes`/`allowNavigate` can change without the doc/selection changing.
   const [mediaLayout, setMediaLayout] = useState<Map<string, MediaLayout>>(new Map())
 
-  // Fold an align change from a media frame back into the layout map so the
-  // decoration plugin rebuilds (via the forceRebuildMediaLayout effect below)
-  // and re-derives the line-level text-align. Other entries keep their object
-  // identity, so only the changed embed's widget can fail eq() / remount.
-  const onLayoutChange = useCallback((mediaKey: string, layout: MediaLayout) => {
-    setMediaLayout((prev) => {
-      const nextMap = new Map(prev)
-      nextMap.set(mediaKey, layout)
-      return nextMap
+  // Live widths from an in-progress resize, folded into `mediaLayout` once per
+  // frame so row-mates re-share the line (decorations rebuild from the map).
+  // The batch is taken *outside* the updater, which StrictMode may call twice.
+  const pendingResize = useRef(new Map<string, MediaLayout>())
+  const resizeFrame = useRef(0)
+  const onMediaResize = useCallback((mediaKey: string, layout: MediaLayout) => {
+    pendingResize.current.set(mediaKey, layout)
+    if (resizeFrame.current) return
+    resizeFrame.current = requestAnimationFrame(() => {
+      resizeFrame.current = 0
+      const batch = new Map(pendingResize.current)
+      pendingResize.current.clear()
+      setMediaLayout((prev) => {
+        const next = new Map(prev)
+        batch.forEach((l, k) => next.set(k, l))
+        return next
+      })
     })
   }, [])
+
 
   // Rewrite the occurrence-th ```table block's body + meta as a **targeted**
   // range replace (just that block's characters, not the whole doc). Keeping the
@@ -342,8 +408,8 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     view.scrollDOM.scrollTop = st
   }, [])
 
-  const contextRef = useRef<LiveContext>({ notes, noteId, allowNavigate, lazy, mediaLayout, moveMedia, onMediaDragStart, onLayoutChange, tableEditMode, editTable, deleteTable })
-  contextRef.current = { notes, noteId, allowNavigate, lazy, mediaLayout, moveMedia, onMediaDragStart, onLayoutChange, tableEditMode, editTable, deleteTable }
+  const contextRef = useRef<LiveContext>({ notes, noteId, allowNavigate, lazy, mediaLayout, moveMedia, onMediaDragStart, onMediaResize, tableEditMode, editTable, deleteTable })
+  contextRef.current = { notes, noteId, allowNavigate, lazy, mediaLayout, moveMedia, onMediaDragStart, onMediaResize, tableEditMode, editTable, deleteTable }
 
   // Loaded async (a local SQLite query, but still after first paint) — nudge
   // the decoration plugin to rebuild once it lands, since loading it doesn't
@@ -388,6 +454,8 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
       return el && view.dom.contains(el) ? { x, y } : null
     }
 
+    // Browser dev / tests have no webview — nothing to subscribe to.
+    if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return () => {}
     void getCurrentWebview()
       .onDragDropEvent(async (event) => {
         const payload = event.payload
@@ -512,10 +580,31 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     const text = view.state.doc.toString()
     const result = applyFormat(text, from, to, kind)
     view.dispatch({
-      changes: { from: 0, to: text.length, insert: result.text },
+      changes: minimalChange(text, result.text),
       selection: { anchor: result.selStart, head: result.selEnd },
     })
+    if (kind.startsWith('align')) clearLegacyMediaAlignment(text, from, to)
     view.focus()
+  }
+
+  // Media used to carry its own saved alignment (note_media_layout); line
+  // alignment owns that now, so drop the old value on the embeds in the lines
+  // just aligned — otherwise "Align left" (no marker) would leave them centred.
+  const clearLegacyMediaAlignment = (text: string, from: number, to: number) => {
+    const lineFrom = text.lastIndexOf('\n', from - 1) + 1
+    const nl = text.indexOf('\n', to)
+    const lineTo = nl === -1 ? text.length : nl
+    const { mediaLayout: prev, noteId: id } = contextRef.current
+    let next: Map<string, MediaLayout> | null = null
+    for (const t of scanMediaTokens(text)) {
+      const layout = prev.get(t.key)
+      if (t.from < lineFrom || t.from > lineTo || !layout?.alignment) continue
+      const cleared = { ...layout, alignment: undefined }
+      next ??= new Map(prev)
+      next.set(t.key, cleared)
+      setMediaLayoutDebounced(id, t.key, cleared, 0)
+    }
+    if (next) setMediaLayout(next)
   }
 
   const applyColorAtSelection = (color: string) => {
@@ -525,7 +614,7 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     const text = view.state.doc.toString()
     const result = applyColor(text, from, to, color)
     view.dispatch({
-      changes: { from: 0, to: text.length, insert: result.text },
+      changes: minimalChange(text, result.text),
       selection: { anchor: result.selStart, head: result.selEnd },
     })
     view.focus()
@@ -538,7 +627,7 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     const text = view.state.doc.toString()
     const result = applyHighlight(text, from, to, color)
     view.dispatch({
-      changes: { from: 0, to: text.length, insert: result.text },
+      changes: minimalChange(text, result.text),
       selection: { anchor: result.selStart, head: result.selEnd },
     })
     view.focus()
@@ -574,11 +663,20 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     view.focus()
   }
 
+  /** Paste an image the paste event (or `readText`) can't show us. */
+  const pasteClipboardImage = async () => {
+    const handlers = importHandlersRef.current
+    const png = handlers && (await readClipboardImage())
+    if (png) await handlers.onFileUpload(new File([png as BlobPart], 'pasted.png', { type: 'image/png' }), 'image')
+  }
+  const pasteClipboardImageRef = useRef(pasteClipboardImage)
+  pasteClipboardImageRef.current = pasteClipboardImage
+
   const doPaste = async (plain: boolean) => {
-    let text: string
-    try {
-      text = await readText()
-    } catch {
+    // Rejects when the clipboard holds no text, e.g. an image.
+    const text = await readText().catch(() => '')
+    if (!text) {
+      if (!plain) await pasteClipboardImage()
       return
     }
     insertAtCursor(plain ? escapeMarkdownText(text) : text)
@@ -663,6 +761,11 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
       const pos = view.state.selection.main.head
       view.dispatch({ changes: { from: pos, to: pos, insert: '[[]]' }, selection: { anchor: pos + 2 } })
       view.focus()
+    } else if (action.kind === 'embed-note') {
+      // `![[]]`, caret inside — the `[[` detector opens the note picker.
+      const pos = view.state.selection.main.head
+      view.dispatch({ changes: { from: pos, to: pos, insert: '![[]]' }, selection: { anchor: pos + 3 } })
+      view.focus()
     } else if (action.kind === 'color') {
       if (action.variant === 'highlight') applyHighlightAtSelection(action.color)
       else applyColorAtSelection(action.color)
@@ -726,13 +829,32 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
   // an existing `]]` so it isn't duplicated. A 'create' pick inserts the typed
   // title verbatim; the note itself is materialized later (clicking the missing
   // wikilink, or its faded pseudo-node in the graph).
-  const completeWikilink = (item: WikilinkItem) => {
+  const completeWikilink = async (item: WikilinkItem) => {
     const view = viewRef.current
     const s = wlRef.current
     if (!view || !s) return
     const cursor = view.state.selection.main.head
     const to = s.hasClose ? cursor + 2 : cursor
-    const insert = `${item.title}]]`
+    const replaced = view.state.doc.sliceString(s.contentStart, to)
+    let tail = ''
+    if (item.kind === 'heading') tail = `#${item.heading}`
+    else if (item.kind === 'block') {
+      let id = item.id
+      if (!id) {
+        // A block with no `^id` yet: write one into the SOURCE note first, and
+        // only link once that write has succeeded.
+        setWl(null)
+        id = (await addIdToSourceBlock(item)) ?? undefined
+        if (!id) { view.focus(); return }
+        // The doc may have moved while the write was in flight — bail if so.
+        if (view.state.doc.sliceString(s.contentStart, to) !== replaced) {
+          toast.info('Added a block id, but your text changed — pick the block again.')
+          return
+        }
+      }
+      tail = `#^${id}`
+    }
+    const insert = `${item.title}${tail}]]`
     view.dispatch({
       changes: { from: s.contentStart, to, insert },
       selection: { anchor: s.contentStart + insert.length },
@@ -740,16 +862,89 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     setWl(null)
     view.focus()
   }
+  // Returns the new block id, or null after toasting why nothing was written.
+  const addIdToSourceBlock = async (item: Extract<WikilinkItem, { kind: 'block' }>): Promise<string | null> => {
+    if (heldBy(item.noteId, '')) {
+      toast.error('Can’t add a block link while that note has unsaved edits.')
+      return null
+    }
+    const api = getNotesApi()
+    const note = api?.notes.find((n) => n.id === item.noteId)
+    const block = note && listBlocks(note.content).find((b) => b.from === item.from && b.to === item.to && b.preview === item.preview)
+    if (!api || !note || !block) {
+      toast.error('That block changed — try again.')
+      return null
+    }
+    try {
+      const { content, id } = addBlockId(note.content, block)
+      await api.update(note.id, note.title, content)
+      return id
+    } catch {
+      toast.error('Couldn’t add a block id.')
+      return null
+    }
+  }
   runWikilinkRef.current = completeWikilink
 
-  const buildMenuItems = (hasSelection: boolean): MenuItem[] => {
+  const buildTargetItems = (target: MenuTarget | null): MenuItem[] => {
+    if (!target) return []
+    if (target.kind === 'wikilink') {
+      const { notes: all, noteId: id } = contextRef.current
+      const vault = all.find((n) => n.id === id)?.vaultId ?? getActiveVaultId()
+      const parsed = parseWikilink(target.title)
+      const host = all.find((n) => n.id === id)
+      const found = parsed.title ? resolveNoteByTitle(parsed.title, all, vault) : host
+      if (found) {
+        return [
+          { label: `Open “${noteDisplayTitle(found)}”`, onClick: () => openNoteAt(found, parsed.part) },
+          { label: 'Open in split', onClick: () => { splitWorkingBeside(found.id, 'right'); openNoteAt(found, parsed.part) } },
+        ]
+      }
+      const name = parsed.title.trim()
+      return name ? [{ label: `Create note “${name}”`, onClick: () => eventBus.emit('wikilink:create', { title: name }) }] : []
+    }
+    const del: MenuItem = {
+      label: `Delete ${target.kind === 'image' ? 'image' : MEDIA_NAMES[target.type]}`,
+      danger: true,
+      separator: target.kind === 'image',
+      onClick: () => deleteEmbedAt(target.from, target.to),
+    }
+    if (target.kind === 'media') return [del]
+    return [
+      { label: 'Open in lightbox', onClick: () => setLightbox({ url: target.url, alt: target.alt }) },
+      { label: 'Copy image', onClick: () => void copyEmbeddedImage(target.url) },
+      del,
+    ]
+  }
+
+  // Remove an embed from the note (the asset file is untouched). A plain CM
+  // change, so Ctrl+Z brings it back. Re-checks the span against the current
+  // doc in case it moved since the menu opened.
+  const deleteEmbedAt = (from: number, to: number) => {
+    const view = viewRef.current
+    if (!view) return
+    const text = view.state.doc.toString()
+    const tok = scanMediaTokens(text).find((t) => t.from === from && t.to === to)
+    if (!tok) return
+    view.dispatch({ changes: { ...mediaRemovalRange(text, tok), insert: '' } })
+    view.focus()
+  }
+
+  const buildMenuItems = (hasSelection: boolean, target: MenuTarget | null = null): MenuItem[] => {
+    const targetItems = buildTargetItems(target)
     const items: MenuItem[] = [
+      ...targetItems,
       {
         label: 'Formatting',
+        separator: targetItems.length > 0,
         children: FORMAT_MENU_ITEMS.map(({ kind, label }) => ({
           label,
           onClick: () => applyFormatAtSelection(kind),
         })),
+      },
+      {
+        label: 'Align',
+        icons: ALIGN_BUTTONS.map((b) => ({ label: b.title, icon: b.label, onClick: () => applyFormatAtSelection(b.kind) })),
       },
       {
         label: 'Text colour',
@@ -795,15 +990,38 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     focus() {
       viewRef.current?.focus()
     },
+    getViewState() {
+      const v = viewRef.current
+      if (!v) return null
+      const { anchor, head } = v.state.selection.main
+      return { anchor, head, scrollTop: v.scrollDOM.scrollTop }
+    },
+    setViewState({ anchor, head, scrollTop }) {
+      const v = viewRef.current
+      if (!v) return
+      const n = v.state.doc.length
+      v.dispatch({ selection: EditorSelection.single(Math.min(anchor, n), Math.min(head, n)) })
+      v.scrollDOM.scrollTop = scrollTop
+      requestAnimationFrame(() => { v.scrollDOM.scrollTop = scrollTop })
+    },
     applyFormatAtSelection,
     applyColorAtSelection,
     applyHighlightAtSelection,
     insertAtCursor,
+    scrollToPos(pos) {
+      const v = viewRef.current
+      if (!v) return
+      const at = Math.min(Math.max(pos, 0), v.state.doc.length)
+      v.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'center' }) })
+    },
     cut: doCut,
     copy: doCopy,
     paste: () => doPaste(false),
     pastePlain: () => doPaste(true),
-  }), [])
+    // No deps: rebuilt each render so callers never hold a stale closure (a
+    // [] handle kept pre-hot-reload code alive in dev). Callers read
+    // `editorRef.current` at call time, so identity churn costs nothing.
+  }))
 
   // Mount once. Intentionally empty deps — value/placeholder/autoFocus are
   // handled by the sync effects below, not by recreating the view.
@@ -814,7 +1032,14 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
       doc: value,
       extensions: [
         history(),
-        keymap.of([...defaultKeymap, ...historyKeymap]),
+        keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
+        search({ top: true }),
+        // Sentence-case labels for the find panel (CM ships them lowercase).
+        EditorState.phrases.of({
+          Find: 'Find', Replace: 'Replace', next: 'Next', previous: 'Previous', all: 'All',
+          'match case': 'Match case', regexp: 'Regex', 'by word': 'Whole word',
+          replace: 'Replace', 'replace all': 'Replace all', close: 'Close',
+        }),
         markdown({ base: commonmarkLanguage, extensions: [GFM, lezerJnana], completeHTMLTags: false }),
         EditorView.lineWrapping,
         placeholder ? placeholderExt(placeholder) : [],
@@ -846,7 +1071,7 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
             // the same gesture as the toolbar's import, so the editor owns it.
             // This used to hang off an optional `onPaste` prop that only
             // NoteCreator passed — which is why paste silently did nothing in
-            // Working Notes and the inline note editor. Every mount site
+            // Desk and the inline note editor. Every mount site
             // already passes `importHandlers`.
             const handlers = importHandlersRef.current
             if (!handlers) return false
@@ -855,7 +1080,13 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
             const file = Array.from(event.clipboardData?.items ?? [])
               .find((item) => item.kind === 'file')
               ?.getAsFile()
-            if (!file) return false
+            if (!file) {
+              // WebKitGTK reports an image on the clipboard as no items at all.
+              if (event.clipboardData?.types.length) return false
+              event.preventDefault()
+              void pasteClipboardImageRef.current()
+              return true
+            }
 
             // Media goes straight in as an embed; a document first asks how to
             // import it (convert / extract text / link), exactly as the
@@ -881,7 +1112,8 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
               const sel = view.state.selection.main
               if (pos < sel.from || pos > sel.to) view.dispatch({ selection: EditorSelection.cursor(pos) })
             }
-            showMenuRef.current(event.clientX, event.clientY, !view.state.selection.main.empty)
+            const dom = event.target instanceof Node && view.contentDOM.contains(event.target) ? view.posAtDOM(event.target) : pos
+            showMenuRef.current(event.clientX, event.clientY, !view.state.selection.main.empty, menuTargetAt(view.state.doc, dom ?? pos ?? view.state.selection.main.head))
             return true
           },
         }),
@@ -970,10 +1202,11 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
         <ContextMenu
           x={menuState.x}
           y={menuState.y}
-          items={buildMenuItems(menuState.hasSelection)}
+          items={buildMenuItems(menuState.hasSelection, menuState.target)}
           onClose={() => setMenuState(null)}
         />
       )}
+      {lightbox && <ImageLightbox url={lightbox.url} alt={lightbox.alt} onClose={() => setLightbox(null)} />}
       {tableOpen && (
         <TableSizePicker
           onInsert={(rows, cols) => {

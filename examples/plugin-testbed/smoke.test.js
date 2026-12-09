@@ -14,6 +14,7 @@ function stubContext({ granted = ['notes', 'media'], notes } = {}) {
   const commands = []
   const panels = []
   const blockPanels = []
+  const cards = []
   const fences = []
   const settings = []
   const themes = []
@@ -52,12 +53,13 @@ function stubContext({ granted = ['notes', 'media'], notes } = {}) {
       registerSettings: (d) => settings.push(d),
       registerRailPanel: (p) => panels.push(p),
       registerBlockPanel: (p) => blockPanels.push(p),
+      registerDashboardCard: (c) => cards.push(c),
       registerFence: (f) => fences.push(f),
       registerTheme: (t) => themes.push(t),
       setBackground: (b) => backgrounds.push(b),
     },
   }
-  return { ctx, commands, panels, blockPanels, fences, settings, themes, backgrounds }
+  return { ctx, commands, panels, blockPanels, cards, fences, settings, themes, backgrounds }
 }
 
 /** The results table from the most recently republished block panel. */
@@ -84,6 +86,17 @@ describe('plugin testbed', () => {
     expect(fences.map((f) => f.lang)).toEqual(['testbed'])
     expect(commands.map((c) => c.hotkey)).toEqual(['mod+alt+t', 'mod+w'])
     expect(settings[0].fields[0].key).toBe('toastOnRun')
+  })
+
+  it('puts a dashboard card up whose Ping button republishes it', () => {
+    const { ctx, cards } = stubContext()
+    plugin.init(ctx)
+
+    expect(cards.map((c) => c.id)).toEqual(['testbed.card'])
+    expect(cards[0].blocks).toContainEqual({ type: 'button', label: 'Ping', actionId: 'ping' })
+    cards[0].onAction('ping')
+    expect(cards).toHaveLength(2)
+    expect(cards[1].blocks).toContainEqual({ type: 'text', text: 'Pressed 1 time' })
   })
 
   it('reports passes when the capabilities are there', async () => {

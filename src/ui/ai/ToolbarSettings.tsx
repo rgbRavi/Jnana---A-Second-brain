@@ -16,7 +16,7 @@ const LABEL: Record<ToolbarItem, string> = {
 const WHAT: Record<ToolbarItem, string> = {
   preset: 'switch between your saved chat setups',
   attach: 'add files or images to a message',
-  capabilities: 'reply style, skills, Rules and this chat’s instructions',
+  capabilities: 'reply style, skills and this chat’s instructions',
   more: 'thinking, deep research, agent and web search',
   focused: 'Analyze, Ask or Quiz using only your notes',
 }

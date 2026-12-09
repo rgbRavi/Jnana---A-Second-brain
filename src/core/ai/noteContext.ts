@@ -218,7 +218,8 @@ async function collectImages(notes: Note[], max: number): Promise<{ images: stri
       }
       const hasText = await extractPdfText(item.filename).then((t) => t.trim().length > 0, () => true)
       if (hasText) continue
-      const pages = await renderPdfPagesForVision(item.filename, Math.min(MAX_SCANNED_PAGES, max - images.length))
+      const first = Array.from({ length: Math.min(MAX_SCANNED_PAGES, max - images.length) }, (_, p) => p + 1)
+      const pages = await renderPdfPagesForVision(item.filename, first)
       pages.forEach((url, p) => {
         images.push(url)
         captions[i].push(`Image ${images.length} — ${name}, page ${p + 1} (scanned)`)

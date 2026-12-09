@@ -18,6 +18,13 @@ import {
   allOpenNoteIds,
   groupOf,
   firstGroup,
+  equalizeSplit,
+  setSplitSizes,
+  type SplitNode,
+  minPaneFraction,
+  resizePair,
+  MIN_PANE_FRACTION,
+  MIN_PANE_PX,
   type WorkingLayout,
 } from './layout'
 
@@ -275,5 +282,66 @@ describe('closeOtherTabs', () => {
     const l = withNotes('a')
     expect(closeOtherTabs(l, firstGroup(l.root)!.id, 'a')).toBe(l)
     expect(closeOtherTabs(l, firstGroup(l.root)!.id, 'zzz')).toBe(l)
+  })
+})
+
+describe('equalizeSplit', () => {
+  it('resets an uneven split to equal shares', () => {
+    let l = withNotes('a', 'b')
+    l = splitGroup(l, firstGroup(l.root)!.id, 'row')
+    const split = l.root as SplitNode
+    l = setSplitSizes(l, split.id, [0.8, 0.2])
+    l = equalizeSplit(l, split.id)
+    expect((l.root as SplitNode).sizes).toEqual([0.5, 0.5])
+  })
+
+  it('ignores an unknown split id', () => {
+    let l = withNotes('a', 'b')
+    l = splitGroup(l, firstGroup(l.root)!.id, 'row')
+    l = setSplitSizes(l, (l.root as SplitNode).id, [0.7, 0.3])
+    expect((equalizeSplit(l, 'nope').root as SplitNode).sizes).toEqual([0.7, 0.3])
+  })
+})
+
+describe('minPaneFraction', () => {
+  it('uses the px floor when every pane fits at that size', () => {
+    // 1000px / 2 panes: 260px = 0.26 beats the 0.12 relative floor
+    expect(minPaneFraction(1000, 2)).toBeCloseTo(MIN_PANE_PX / 1000)
+  })
+
+  it('keeps the relative floor when the px floor is larger than the container share', () => {
+    expect(minPaneFraction(10000, 2)).toBe(MIN_PANE_FRACTION)
+  })
+
+  it('falls back to the fraction when N * 260px does not fit', () => {
+    expect(minPaneFraction(500, 3)).toBe(MIN_PANE_FRACTION)
+  })
+
+  it('falls back to the fraction when the container is unmeasured', () => {
+    expect(minPaneFraction(0, 2)).toBe(MIN_PANE_FRACTION)
+  })
+})
+
+describe('resizePair', () => {
+  it('moves the divider within the pair and keeps the total', () => {
+    const next = resizePair([0.5, 0.3, 0.2], 0, 0.6, 0.1)
+    expect(next[0]).toBeCloseTo(0.6)
+    expect(next[1]).toBeCloseTo(0.2)
+    expect(next[2]).toBeCloseTo(0.2)
+  })
+
+  it('clamps both sides to the minimum', () => {
+    const lo = resizePair([0.5, 0.5], 0, 0.01, 0.2)
+    expect(lo[0]).toBeCloseTo(0.2)
+    expect(lo[1]).toBeCloseTo(0.8)
+    const hi = resizePair([0.5, 0.5], 0, 0.99, 0.2)
+    expect(hi[0]).toBeCloseTo(0.8)
+    expect(hi[1]).toBeCloseTo(0.2)
+  })
+
+  it('splits a pair evenly when it cannot hold two minimums', () => {
+    const next = resizePair([0.3, 0.1], 0, 0.9, 0.26)
+    expect(next[0]).toBeCloseTo(0.2)
+    expect(next[1]).toBeCloseTo(0.2)
   })
 })

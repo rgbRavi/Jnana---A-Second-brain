@@ -29,6 +29,9 @@ const MIGRATIONS: &[(i32, fn(&Connection) -> Result<()>)] = &[
     (20, migrate_v20),
     (21, migrate_v21),
     (22, migrate_v22),
+    (23, migrate_v23),
+    (24, migrate_v24),
+    (25, migrate_v25),
 ];
 
 /// Stable id of the auto-seeded default vault (migrate_v14). Existing notes and
@@ -40,7 +43,7 @@ pub const DEFAULT_VAULT_ID: &str = "vault-default";
 /// `MIGRATIONS` via a `debug_assert` in `run_migrations`, and used by `init_db` to
 /// decide whether an existing DB is about to be upgraded (and so should be
 /// snapshotted first). Bump this when you add a `migrate_vN`.
-pub const LATEST_VERSION: i32 = 22;
+pub const LATEST_VERSION: i32 = 25;
 
 /// Run all pending migrations in order.
 /// This is safe to call on every app launch — it only applies new migrations.
@@ -670,6 +673,109 @@ fn migrate_v22(conn: &Connection) -> Result<()> {
     )
 }
 
+/// V23: workspaces can be archived (`workspaces.archived_at`, ms epoch; NULL = active).
+fn migrate_v23(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "ALTER TABLE workspaces ADD COLUMN archived_at INTEGER;
+        INSERT INTO schema_version VALUES (23);",
+    )
+}
+
+/// Must match `AUTO_TAG_PREFIXES` in src/core/tags.ts. A tag with one of these
+/// prefixes is treated as system-owned and dropped by `inferTags` on the next save.
+const AUTO_TAG_PREFIXES: &[&str] = &["has:", "long-form"];
+
+/// Mirrors `TagEditor.addTag`: trim, lowercase, each whitespace run becomes `-`.
+fn normalize_tag(name: &str) -> String {
+    name.split_whitespace().collect::<Vec<_>>().join("-").to_lowercase()
+}
+
+/// V24: workspace collections become tags. Each member note gets its collections'
+/// normalised names appended to `tags` (existing order kept, no duplicates, empty
+/// names skipped, a name that would look automatic gets a `collection-` prefix),
+/// then both collection tables are dropped (their indexes go with
+/// them). `updated_at` is left alone — a structural change, not a user edit. A note
+/// whose `tags` isn't a JSON string array is left untouched and logged.
+fn migrate_v24(conn: &Connection) -> Result<()> {
+    // (note_id, tags JSON, collection names in creation order), one entry per note.
+    let mut by_note: Vec<(String, String, Vec<String>)> = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT cn.note_id, n.tags, c.name FROM collection_notes cn
+             JOIN collections c ON c.id = cn.collection_id
+             JOIN notes n ON n.id = cn.note_id
+             ORDER BY cn.note_id, c.created_at, c.id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+        })?;
+        for row in rows {
+            let (note_id, tags, name) = row?;
+            match by_note.last_mut() {
+                Some((id, _, names)) if *id == note_id => names.push(name),
+                _ => by_note.push((note_id, tags, vec![name])),
+            }
+        }
+    }
+
+    for (note_id, raw, names) in by_note {
+        let mut tags: Vec<String> = match serde_json::from_str(&raw) {
+            Ok(t) => t,
+            Err(e) => {
+                log::warn!("migrate_v24: note {} tags not a JSON string array, left as is ({:?})", note_id, e.classify());
+                continue;
+            }
+        };
+        let before = tags.len();
+        for mut tag in names.iter().map(|n| normalize_tag(n)) {
+            if AUTO_TAG_PREFIXES.iter().any(|p| tag.starts_with(p)) {
+                tag = format!("collection-{}", tag); // else it would look automatic and be dropped
+            }
+            if !tag.is_empty() && !tags.contains(&tag) {
+                tags.push(tag);
+            }
+        }
+        if tags.len() != before {
+            let json = serde_json::to_string(&tags).expect("Vec<String> always serializes");
+            conn.execute("UPDATE notes SET tags = ?1 WHERE id = ?2", rusqlite::params![json, note_id])?;
+        }
+    }
+
+    conn.execute_batch(
+        "DROP TABLE collection_notes;
+        DROP TABLE collections;
+        INSERT INTO schema_version VALUES (24);",
+    )
+}
+
+/// V25: background agent runs. `notes.staged_at` hides a note (NULL = live) until its
+/// review folder is accepted; `folders.review_expires_at`/`agent_run_id` mark a review
+/// folder; `agent_runs` stores each run's steps, transcript and result.
+fn migrate_v25(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "ALTER TABLE notes ADD COLUMN staged_at INTEGER;
+        ALTER TABLE folders ADD COLUMN review_expires_at INTEGER;
+        ALTER TABLE folders ADD COLUMN agent_run_id TEXT;
+        CREATE TABLE agent_runs (
+            id TEXT PRIMARY KEY,
+            agent_id TEXT NOT NULL,
+            vault_id TEXT NOT NULL REFERENCES vaults(id) ON DELETE CASCADE,
+            prompt TEXT NOT NULL,
+            status TEXT NOT NULL,
+            steps TEXT NOT NULL DEFAULT '[]',
+            transcript TEXT NOT NULL DEFAULT '[]',
+            answer TEXT NOT NULL DEFAULT '',
+            error TEXT,
+            review_folder_id TEXT,
+            step_count INTEGER NOT NULL DEFAULT 0,
+            note_count INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+        INSERT INTO schema_version VALUES (25);",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -687,7 +793,7 @@ mod tests {
             .query_row("SELECT MAX(version) FROM schema_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(version, LATEST_VERSION);
-        assert_eq!(LATEST_VERSION, 22);
+        assert_eq!(LATEST_VERSION, 25);
 
         // ai_rules + ai_project_rules exist
         let n: i64 = conn
@@ -714,8 +820,9 @@ mod tests {
         assert!(tables.contains(&"note_progress".to_string()));
         assert!(tables.contains(&"workspaces".to_string()));
         assert!(tables.contains(&"workspace_notes".to_string()));
-        assert!(tables.contains(&"collections".to_string()));
-        assert!(tables.contains(&"collection_notes".to_string()));
+        // v24 folded collections into tags and dropped both tables
+        assert!(!tables.contains(&"collections".to_string()));
+        assert!(!tables.contains(&"collection_notes".to_string()));
         assert!(tables.contains(&"canvases".to_string()));
         assert!(tables.contains(&"link_previews".to_string()));
         assert!(tables.contains(&"themes".to_string()));
@@ -723,6 +830,7 @@ mod tests {
         assert!(tables.contains(&"folders".to_string()));
         assert!(tables.contains(&"vaults".to_string()));
         assert!(tables.contains(&"plugin_kv".to_string()));
+        assert!(tables.contains(&"agent_runs".to_string()));
         assert!(tables.contains(&"attachment_text".to_string()));
 
         // v18 added notes.deleted_at
@@ -730,6 +838,12 @@ mod tests {
             .prepare("SELECT deleted_at FROM notes LIMIT 0")
             .is_ok();
         assert!(has_deleted_at, "notes.deleted_at column should exist");
+
+        // v23 added workspaces.archived_at
+        assert!(
+            conn.prepare("SELECT archived_at FROM workspaces LIMIT 0").is_ok(),
+            "workspaces.archived_at column should exist"
+        );
 
         // Running again should be safe (idempotent)
         let result2 = run_migrations(&mut conn);
@@ -823,5 +937,142 @@ mod tests {
             )
             .unwrap();
         assert_eq!(junction, 1);
+
+        // Pre-existing workspaces load as not archived after the later v23 column.
+        let archived: Option<i64> = conn
+            .query_row("SELECT archived_at FROM workspaces WHERE id='ws1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(archived, None);
+    }
+
+    #[test]
+    fn normalize_tag_matches_tag_editor() {
+        assert_eq!(normalize_tag("  Problem   Sets "), "problem-sets");
+        assert_eq!(normalize_tag("Lectures"), "lectures");
+        assert_eq!(normalize_tag("   "), "");
+        assert_eq!(normalize_tag("A\tB\u{3000}C"), "a-b-c");
+    }
+
+    /// A v23 DB with workspace ws1 and the given (id, tags) notes, all updated_at=7.
+    fn v23_with_notes(notes: &[(&str, &str)]) -> Connection {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        migrate_to(&mut conn, 23).unwrap();
+        conn.execute(
+            "INSERT INTO workspaces (id, name, created_at, updated_at) VALUES ('ws1','WS',1,1)",
+            [],
+        )
+        .unwrap();
+        for (id, tags) in notes {
+            conn.execute(
+                "INSERT INTO notes (id, title, content, tags, created_at, updated_at) VALUES (?1,'t','c',?2,1,7)",
+                rusqlite::params![id, tags],
+            )
+            .unwrap();
+        }
+        conn
+    }
+
+    /// Collection `cid` named `name` (created at `at`) holding `note_ids`.
+    fn add_collection(conn: &Connection, cid: &str, name: &str, at: i64, note_ids: &[&str]) {
+        conn.execute(
+            "INSERT INTO collections (id, workspace_id, name, created_at) VALUES (?1,'ws1',?2,?3)",
+            rusqlite::params![cid, name, at],
+        )
+        .unwrap();
+        for n in note_ids {
+            conn.execute(
+                "INSERT INTO collection_notes (collection_id, note_id, added_at) VALUES (?1,?2,1)",
+                rusqlite::params![cid, n],
+            )
+            .unwrap();
+        }
+    }
+
+    fn tags_of(conn: &Connection, id: &str) -> String {
+        conn.query_row("SELECT tags FROM notes WHERE id=?1", [id], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn v24_copies_collections_to_tags() {
+        let mut conn = v23_with_notes(&[("n1", r#"["exam"]"#), ("n2", "[]"), ("n3", r#"["x"]"#)]);
+        add_collection(&conn, "c1", "Lectures", 1, &["n1", "n2"]);
+        add_collection(&conn, "c2", "Exam", 2, &["n1"]);
+        add_collection(&conn, "c3", "   ", 3, &["n3"]); // empty after normalising: no tag
+        run_migrations(&mut conn).unwrap();
+        assert_eq!(tags_of(&conn, "n1"), r#"["exam","lectures"]"#);
+        assert_eq!(tags_of(&conn, "n2"), r#"["lectures"]"#);
+        assert_eq!(tags_of(&conn, "n3"), r#"["x"]"#);
+    }
+
+    #[test]
+    fn v24_dedupes_same_normalised_name() {
+        let mut conn = v23_with_notes(&[("n1", "[]")]);
+        add_collection(&conn, "c1", "Problem Sets", 1, &["n1"]);
+        add_collection(&conn, "c2", "problem  sets", 2, &["n1"]);
+        run_migrations(&mut conn).unwrap();
+        assert_eq!(tags_of(&conn, "n1"), r#"["problem-sets"]"#);
+    }
+
+    #[test]
+    fn v24_leaves_bad_json_untouched() {
+        let mut conn = v23_with_notes(&[("n1", "[]"), ("n2", "not json")]);
+        add_collection(&conn, "c1", "Lectures", 1, &["n1", "n2"]);
+        assert!(run_migrations(&mut conn).is_ok());
+        assert_eq!(tags_of(&conn, "n2"), "not json");
+        assert_eq!(tags_of(&conn, "n1"), r#"["lectures"]"#);
+    }
+
+    #[test]
+    fn v24_drops_collection_tables_and_keeps_updated_at() {
+        let mut conn = v23_with_notes(&[("n1", "[]"), ("gone", "[]")]);
+        add_collection(&conn, "c1", "Lectures", 1, &["n1", "gone"]);
+        // A deleted note's junction row cascades away before the migration sees it.
+        conn.execute("DELETE FROM notes WHERE id='gone'", []).unwrap();
+        run_migrations(&mut conn).unwrap();
+        let version: i32 = conn
+            .query_row("SELECT MAX(version) FROM schema_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, LATEST_VERSION);
+        let left: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE name IN
+                 ('collections','collection_notes','idx_collections_workspace','idx_collection_notes_note')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
+        let updated: i64 = conn
+            .query_row("SELECT updated_at FROM notes WHERE id='n1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(updated, 7);
+        assert_eq!(tags_of(&conn, "n1"), r#"["lectures"]"#);
+        let notes: i64 = conn.query_row("SELECT count(*) FROM notes", [], |r| r.get(0)).unwrap();
+        assert_eq!(notes, 1);
+    }
+
+    #[test]
+    fn v24_renames_tags_that_would_look_automatic() {
+        assert_eq!(normalize_tag("Has: labs"), "has:-labs");
+        let mut conn = v23_with_notes(&[("n1", "[]")]);
+        add_collection(&conn, "c1", "Long-form essays", 1, &["n1"]);
+        add_collection(&conn, "c2", "Has: labs", 2, &["n1"]);
+        add_collection(&conn, "c3", "long-form  ESSAYS", 3, &["n1"]); // dedupes on the final tag
+        add_collection(&conn, "c4", "Lectures", 4, &["n1"]);
+        run_migrations(&mut conn).unwrap();
+        assert_eq!(
+            tags_of(&conn, "n1"),
+            r#"["collection-long-form-essays","collection-has:-labs","lectures"]"#
+        );
+    }
+
+    #[test]
+    fn v24_tags_trashed_notes_too() {
+        let mut conn = v23_with_notes(&[("n1", "[]")]);
+        conn.execute("UPDATE notes SET deleted_at = 5 WHERE id='n1'", []).unwrap();
+        add_collection(&conn, "c1", "Lectures", 1, &["n1"]);
+        run_migrations(&mut conn).unwrap();
+        assert_eq!(tags_of(&conn, "n1"), r#"["lectures"]"#);
     }
 }

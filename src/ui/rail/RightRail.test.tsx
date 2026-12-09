@@ -7,7 +7,7 @@
 // already set — that is what "a new session" means here.
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { act, render, screen, fireEvent } from '@testing-library/react'
 import { Table } from 'lucide-react'
 
 const OPEN_KEY = 'jnana.rightrail.open.v1'
@@ -90,6 +90,23 @@ describe('right rail', () => {
     again.register(panel('test.one', 'One'))
     render(<again.RightRail />)
     expect(screen.queryByRole('button', { name: 'One' })).toBeNull()
+  })
+
+  it('says how to get it back, and its toast link "Tags & tools" does it', async () => {
+    const { RightRail, register, isRailHidden } = await freshRail()
+    const { getToasts } = await import('../../lib/toast') // same fresh module graph
+    register(panel('note-tools', 'Note tools'))
+    render(<RightRail />)
+
+    fireEvent.click(screen.getByRole('button', { name: /Hide the right rail/i }))
+    const all = getToasts(); const t = all[all.length - 1]
+    expect(t.message).toBe('Right rail hidden — bring it back from the Tags & tools button.')
+    expect(t.action?.label).toBe('Tags & tools')
+
+    act(() => t.action!.onClick())
+    expect(isRailHidden()).toBe(false)
+    expect(await screen.findByText('Note tools body')).toBeTruthy()
+    expect(getToasts().some((x) => x.id === t.id)).toBe(false) // dismissed
   })
 
   it('un-hides when something asks for a panel by name', async () => {

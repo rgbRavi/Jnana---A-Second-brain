@@ -6,7 +6,7 @@
 // The free-chat thread's message shape, plus the pure logic for keeping every
 // answer a Retry produced (the ‹ n / N › switcher on a reply).
 
-import type { AnalysisResult, QuizAttempt, QuizEmptyReason, SourceNote } from '../../types'
+import type { AnalysisResult, Note, QuizAttempt, QuizEmptyReason, SourceNote } from '../../types'
 import type { AgentStep, ChatAttachment, ChatTurn, ProposedAction } from '../../core/ai'
 import type { FocusState } from '../../core/ai/focusedScope'
 import { cleanTitle, type WebSourceRef, type Citation, type WebNotice, type WebMode, type NumberedPage } from '../../core/ai/webContext'
@@ -52,6 +52,8 @@ export interface FreeMessage {
   reasoning?: string
   /** How long the model reasoned before answering. */
   thoughtMs?: number
+  /** Plain chat was asked to create or change notes: the reply offers to turn on Agent. */
+  agentOffer?: boolean
 }
 
 /** Every web source in the thread, deduped by URL keeping the first `n`. */
@@ -75,7 +77,7 @@ export function nextPageNumber(messages: FreeMessage[]): number {
 export type ReplyVersion = Pick<
   FreeMessage,
   | 'content' | 'card' | 'sources' | 'steps' | 'proposals' | 'appliedIds' | 'skippedIds'
-  | 'webSources' | 'citations' | 'webNotice' | 'reasoning' | 'thoughtMs'
+  | 'webSources' | 'citations' | 'webNotice' | 'reasoning' | 'thoughtMs' | 'agentOffer'
 >
 
 const snapshot = (m: FreeMessage): ReplyVersion => ({
@@ -91,7 +93,52 @@ const snapshot = (m: FreeMessage): ReplyVersion => ({
   webNotice: m.webNotice,
   reasoning: m.reasoning,
   thoughtMs: m.thoughtMs,
+  agentOffer: m.agentOffer,
 })
+
+/** For the agent: the notes attached anywhere in this chat, by title and id, so it can
+ *  read, edit or link them directly instead of hunting for them with search. */
+export function attachedNotesBlock(attachments: ChatAttachment[], notes: Note[]): string {
+  const seen = new Set<string>()
+  const lines: string[] = []
+  for (const a of attachments) {
+    if (a.kind !== 'note' || !a.noteId || seen.has(a.noteId)) continue
+    seen.add(a.noteId)
+    const n = notes.find((x) => x.id === a.noteId)
+    if (n) lines.push(`- "${n.title?.trim() || 'Untitled'}" (id: ${n.id})`)
+  }
+  if (lines.length === 0) return ''
+  return `Notes the user attached in this chat. Use these ids with read_note, append_to_note, set_note_tags or link_notes; there is no need to search for them:\n${lines.join('\n')}`
+}
+
+/** The marker plain chat ends a reply with when Agent mode is what the user needs. */
+const AGENT_OFFER = /\{\{\s*offer_agent_mode\s*\}\}/gi
+
+/** Plain chat's system note: what Jnana is, that notes are changed only in Agent mode,
+ *  how to turn it on, and the marker that puts a "Turn on Agent" button under the reply. */
+export const APP_AWARENESS_SYSTEM = `You are the AI assistant inside Jnana, a note-taking app (a "second brain") where the user keeps their notes.
+In this chat mode you cannot create, edit, save, tag or link notes, and you only see notes the user attaches.
+Jnana's Agent mode can: it searches the user's notes and proposes new notes, additions, tags and links, which the user approves with one click.
+If the user asks you to save something as a note, create or edit a note, or otherwise change their notes, do not suggest other apps or copy-pasting elsewhere. Tell them briefly that Jnana can do it in Agent mode: turn it on with the button under this reply, or the More (⋯) button in the message box, then Agent, and ask again. Then end your reply with {{offer_agent_mode}} on its own line.
+Never write {{offer_agent_mode}} otherwise.`
+
+/** A request to create or change notes, for a model that ignores the marker. */
+const NOTE_REQUEST = /\b(save|create|make|add|write|put|turn|store|append|tag|link)\b[^.?!\n]{0,60}\bnotes?\b/i
+
+/** Reply text without the Agent-offer marker (and, while streaming, a half-written one). */
+export function stripAgentOffer(text: string, streaming = false): string {
+  const out = text.replace(AGENT_OFFER, '')
+  return (streaming ? out.replace(/\{\{[^}]*$/, '') : out).trimEnd()
+}
+
+/** Finish a plain-chat reply: take the marker out of the text and flag the offer when
+ *  the model asked for it or the user's request was plainly about changing notes. */
+export function settleAgentOffer(m: FreeMessage, userText: string): FreeMessage {
+  const marked = new RegExp(AGENT_OFFER.source, 'i').test(m.content)
+  const offer = marked || NOTE_REQUEST.test(userText)
+  if (!marked && !offer) return m
+  return { ...m, content: marked ? stripAgentOffer(m.content) : m.content, agentOffer: offer || undefined }
+}
 
 const THINK_OPEN = /^\s*<think>/i
 
@@ -197,6 +244,25 @@ export function compactWebStep(s: AgentStep): AgentStep {
   return s
 }
 
+/**
+ * Agent + Always reads the web before the agent runs, so its own steps never show it. These
+ * steps, in the order they happened (pasted/earlier pages, then the search and its pages), use
+ * the same labels as Hybrid's web tools.
+ */
+export function webContextSteps(pages: NumberedPage[], query: string): AgentStep[] {
+  const step = (tool: string, result: string): AgentStep => ({ thought: '', tool, args: {}, result })
+  const out: AgentStep[] = []
+  let searched = false
+  for (const p of pages) {
+    if (p.from === 'search' && !searched) {
+      searched = true
+      out.push(step('web_search', `Searched: ${query.replace(/\s+/g, ' ').trim().slice(0, 100)}`))
+    }
+    out.push(step('read_page', `Read page ${p.n} — ${p.page.url}`))
+  }
+  return out
+}
+
 const TOOLS_UNSUPPORTED =
   /does not support (tools|function)|tools? (is|are) not supported|function call(ing|s)? (is |are )?not supported/i
 
@@ -257,6 +323,12 @@ export function threadScrollKey(messages: FreeMessage[]): string {
     last.proposals?.length ?? 0,
     last.card?.type ?? '',
   ].join(':')
+}
+
+/** Whether a scroller is at (or within `slack` px of) its bottom: the chat keeps
+ *  following a streaming reply only then, so scrolling up to read isn't undone. */
+export function isNearBottom(el: Pick<HTMLElement, 'scrollHeight' | 'scrollTop' | 'clientHeight'>, slack = 40): boolean {
+  return el.scrollHeight - el.scrollTop - el.clientHeight <= slack
 }
 
 /** Web row in the More menu: off -> always -> hybrid -> off (hybrid needs a search provider). */

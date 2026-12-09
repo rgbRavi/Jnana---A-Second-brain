@@ -8,14 +8,14 @@
 // list. So this pins the helper against the real CSP rather than against a
 // hard-coded string.
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 // @ts-expect-error Node.js types not available in this project
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 // @ts-expect-error Node.js types not available in this project
 import { join, dirname, relative } from 'node:path'
 // @ts-expect-error Node.js types not available in this project
 import { fileURLToPath } from 'node:url'
-import { assetUrlFor as forPlatform } from './notes'
+import { assetUrl, assetUrlFor as forPlatform, mediaUrl } from './notes'
 // Imported rather than read off disk: `src/` is typechecked without node types,
 // and this keeps the test reading the *real* policy the app ships with.
 import conf from '../../src-tauri/tauri.conf.json'
@@ -85,5 +85,35 @@ describe('assetUrl', () => {
     // policy does not list it.
     expect(directive('img-src')).not.toContain('http://asset.localhost')
     expect(new URL(forPlatform('a.png', WINDOWS_UA)).origin).not.toBe('http://asset.localhost')
+  })
+})
+
+// WebKitGTK can't play <video>/<audio> from a custom scheme, so Linux gets a
+// loopback server (media_server.rs) whose base URL Rust injects into the page.
+describe('mediaUrl', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('is assetUrl unless Rust injected a media server', () => {
+    expect(mediaUrl('a.mp4')).toBe(assetUrl('a.mp4'))
+    vi.stubGlobal('__JNANA_MEDIA_BASE__', 'http://127.0.0.1:4321/token/')
+    expect(mediaUrl('a b.mp4')).toBe('http://127.0.0.1:4321/token/a%20b.mp4')
+  })
+
+  it('may load loopback HTTP as media, and as nothing else', () => {
+    expect(directive('media-src')).toContain('http://127.0.0.1:*')
+    expect(csp.split('127.0.0.1')).toHaveLength(2)
+  })
+})
+
+// Tauri's IPC is a `fetch` to `ipc:`, and Tauri doesn't add that to the policy
+// itself. Blocked, it falls back to postMessage, which turns a raw byte body into
+// JSON — so every upload fails, in packaged builds only (`tauri dev` has no CSP).
+describe('connect-src', () => {
+  it('allows Tauri IPC on every platform', () => {
+    expect(directive('connect-src')).toEqual(expect.arrayContaining(['ipc:', 'http://ipc.localhost']))
+  })
+
+  it('still allows what default-src did (it no longer applies to fetch), and nothing remote', () => {
+    expect(directive('connect-src').sort()).toEqual([...directive('default-src'), 'ipc:', 'http://ipc.localhost'].sort())
   })
 })

@@ -5,7 +5,7 @@
 // Styles & Skills ("presets") — reusable instructions that augment the system
 // prompt. Backed by the Rust ai_presets table.
 import { invoke } from './ipc'
-import { extractText, getAssetPath } from './media'
+import { assetText } from './media'
 import type { AiPreset, AiProject, Note, PresetKind, ProjectKnowledge } from '../types'
 
 const newId = () =>
@@ -119,7 +119,7 @@ export function newKnowledge(projectId: string, kind: 'note' | 'file', refId: st
 }
 
 // Extracted file text is cached so a project's file knowledge isn't re-parsed
-// (pandoc) on every chat turn.
+// on every chat turn.
 const fileTextCache = new Map<string, string>()
 
 /**
@@ -156,8 +156,7 @@ export async function buildProjectGrounding(
       } else {
         let text = fileTextCache.get(k.refId)
         if (text === undefined) {
-          const path = await getAssetPath(k.refId)
-          text = (await extractText(path)).trim()
+          text = (await assetText(k.refId)).trim()
           fileTextCache.set(k.refId, text)
         }
         const body = clip(text)

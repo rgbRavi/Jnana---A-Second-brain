@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+pub mod agent_runs;
 pub mod ai;
 pub mod ai_presets;
 pub mod ai_rules;

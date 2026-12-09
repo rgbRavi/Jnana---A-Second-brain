@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-//! Web search through Brave / Tavily / a self-hosted SearXNG. Only returns
+//! Web search through Brave / Tavily / Ollama / Exa / a self-hosted SearXNG. Only returns
 //! result URLs — never fetches them. Error strings reach the UI and logs, so
 //! they are fixed messages that never embed the key, request URL or query.
 
@@ -42,6 +42,11 @@ fn parse_tavily(json: &str) -> Result<Vec<SearchHit>, String> {
     Ok(hits(v.get("results").and_then(|x| x.as_array()), "content"))
 }
 
+fn parse_exa(json: &str) -> Result<Vec<SearchHit>, String> {
+    let v: Value = serde_json::from_str(json).map_err(|_| MSG_UNREADABLE.to_string())?;
+    Ok(hits(v.get("results").and_then(|x| x.as_array()), "text"))
+}
+
 fn parse_searxng(json: &str) -> Result<Vec<SearchHit>, String> {
     parse_tavily(json) // same shape: results[] -> title, url, content
 }
@@ -50,6 +55,7 @@ fn parse_searxng(json: &str) -> Result<Vec<SearchHit>, String> {
 fn status_error(status: u16) -> Option<String> {
     match status {
         200..=299 => None,
+        402 => Some("The web search provider needs usage credits or a paid plan for this key.".into()),
         401 | 403 => Some("The web search provider rejected the API key.".into()),
         429 => Some("Web search rate limit reached — try again later.".into()),
         _ => Some(format!("The web search provider returned an error (HTTP {status}).")),
@@ -70,22 +76,42 @@ pub async fn web_search(
     let client = super::web::public_client(15)?;
 
     let req = match provider {
-        "brave" | "tavily" => {
+        "brave" | "tavily" | "ollama" | "exa" => {
             if key.is_empty() {
                 return Err("Add a web search API key in Settings → AI.".into());
             }
-            if provider == "brave" {
-                client
+            match provider {
+                "brave" => client
                     .get("https://api.search.brave.com/res/v1/web/search")
                     .query(&[("q", query.as_str()), ("count", &count.to_string())])
                     .header("Accept", "application/json")
-                    .header("X-Subscription-Token", key)
-            } else {
-                client
-                    .post("https://api.tavily.com/search")
-                    .header("Authorization", format!("Bearer {key}"))
+                    .header("X-Subscription-Token", key),
+                "exa" => client
+                    .post("https://api.exa.ai/search")
+                    .header("x-api-key", key)
                     .header("Content-Type", "application/json")
-                    .body(serde_json::json!({ "query": query, "max_results": count }).to_string())
+                    .body(
+                        serde_json::json!({
+                            "query": query,
+                            "type": "auto",
+                            "numResults": count,
+                            "contents": { "text": { "maxCharacters": 300 } }
+                        })
+                        .to_string(),
+                    ),
+                _ => {
+                    // Tavily and Ollama take the same request body.
+                    let url = if provider == "ollama" {
+                        "https://ollama.com/api/web_search"
+                    } else {
+                        "https://api.tavily.com/search"
+                    };
+                    client
+                        .post(url)
+                        .header("Authorization", format!("Bearer {key}"))
+                        .header("Content-Type", "application/json")
+                        .body(serde_json::json!({ "query": query, "max_results": count }).to_string())
+                }
             }
         }
         "searxng" => {
@@ -109,7 +135,8 @@ pub async fn web_search(
     let body = resp.text().await.map_err(|_| MSG_UNREADABLE.to_string())?;
     let mut out = match provider {
         "brave" => parse_brave(&body)?,
-        "tavily" => parse_tavily(&body)?,
+        "tavily" | "ollama" => parse_tavily(&body)?,
+        "exa" => parse_exa(&body)?,
         _ => parse_searxng(&body)?,
     };
     out.truncate(count as usize);
@@ -185,6 +212,34 @@ mod tests {
     #[test]
     fn parse_errors_are_fixed_and_leak_nothing() {
         assert_eq!(parse_brave("not json SECRETKEY").unwrap_err(), MSG_UNREADABLE);
+    }
+
+    const OLLAMA: &str = r#"{"results":[
+      {"title":"A","url":"https://a.example/x","content":"da"},
+      {"title":"B","url":"http://b.example","content":"db"}]}"#;
+    const EXA: &str = r#"{"requestId":"r","results":[
+      {"title":"A","url":"https://a.example/x","text":"da","highlights":["h"]},
+      {"title":"B","url":"http://b.example","text":"db"}]}"#;
+
+    #[test]
+    fn parse_ollama_maps_results() {
+        assert_eq!(parse_tavily(OLLAMA).unwrap(), expected());
+    }
+
+    #[test]
+    fn parse_exa_maps_results() {
+        assert_eq!(parse_exa(EXA).unwrap(), expected());
+    }
+
+    #[test]
+    fn parse_exa_tolerates_missing_text() {
+        let hits = parse_exa(r#"{"results":[{"title":"A","url":"https://a.example"}]}"#).unwrap();
+        assert_eq!(hits[0].snippet, "");
+    }
+
+    #[test]
+    fn no_credits_has_a_fixed_message() {
+        assert_eq!(status_error(402).unwrap(), "The web search provider needs usage credits or a paid plan for this key.");
     }
 
     #[test]

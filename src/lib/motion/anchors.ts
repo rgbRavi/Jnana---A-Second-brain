@@ -15,10 +15,13 @@ export const MOTION_ANCHORS = {
   trash: 'The "Open Trash" button in the Notes toolbar (Notes gallery only).',
   note: 'A note on screen — gallery card, folder-tree row or open peek. Key = note id.',
   'notes.list': 'The scrolling list of note cards in the Notes gallery.',
-  editor: 'A Working Notes editor pane. Key = the note id open in it.',
+  editor: 'A Desk editor pane. Key = the note id open in it.',
   folder: 'A folder row in the explorer. Key = folder id.',
   graph: 'The graph view canvas.',
   rail: 'The right-hand tool rail.',
+  'rail.links': 'The Links button (its icon) in the right rail’s icon strip.',
+  'links.outgoing': 'The "Outgoing links" section of the right rail’s Links panel.',
+  'links.out': 'A row under Links → Outgoing links. Key = the linked note id.',
 } as const
 
 export type MotionAnchor = keyof typeof MOTION_ANCHORS

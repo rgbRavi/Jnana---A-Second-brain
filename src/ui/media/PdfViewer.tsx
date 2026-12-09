@@ -2,15 +2,23 @@
 // Copyright (c) 2026 Jnana Project
 
 // src/ui/media/PdfViewer.tsx
-import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Eraser, Highlighter, MapPin, MousePointer2, Pen, Plus } from 'lucide-react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ChevronDown, ChevronLeft, ChevronRight, Eraser, File, GalleryVertical, Highlighter, MapPin, MousePointer2, Pen, Redo2, Type, Undo2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
 import { usePdfAnnotations } from '../../hooks/usePdfAnnotations'
+import { useAnnotations } from '../../hooks/useAnnotations'
+import { useAnnotationHistory } from '../../hooks/useAnnotationHistory'
+import { useCtrlWheelZoom } from '../../hooks/useCtrlWheelZoom'
+import { useEscapeKey } from '../../hooks/useEscapeKey'
 import { toast } from '../../lib/toast'
 import { strokePath } from '../../core/ink'
 import { buildDocRefToken } from '../../core/markdown/pdfRef'
+import { getPageLinks, resolveLinkPage, type PdfLink } from '../../core/media/pdfLinks'
+import { openWebPage } from '../../core/ai/web'
 import { ContextMenu, type MenuItem } from '../ContextMenu'
 import styles from './PdfViewer.module.css'
+import { bindTextSelection } from './pdfTextSelection'
+import { clampScale, readSavedZoom, saveZoom, type Scale } from './pdfZoom'
 
 // Use Vite's asset import to bundle the worker correctly for offline use
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
@@ -18,6 +26,29 @@ import { assetUrl } from '../../core/notes'
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
 type Tool = 'select' | 'highlight' | 'pen' | 'eraser' | 'text' | 'ref'
+/** `single` = one page with Previous/Next; `scroll` = every page stacked. */
+type ViewMode = 'single' | 'scroll'
+type MenuState = { x: number; y: number; items: MenuItem[] } | null
+type Unit = { width: number; height: number }
+
+const VIEW_MODE_KEY = 'jnana.pdf.viewMode'
+// Canvas backing-store cap (~16 MP, ~64 MB) — past it a page renders below
+// device resolution instead of exhausting memory at high zoom.
+const MAX_CANVAS_PIXELS = 16_777_216
+
+function readViewMode(): ViewMode {
+  try { return localStorage.getItem(VIEW_MODE_KEY) === 'scroll' ? 'scroll' : 'single' } catch { return 'single' }
+}
+
+/** Nearest scrolling ancestor — the viewer is hosted in different scrollers
+ *  (fullscreen overlay, canvas node), so it doesn't own its scroll. */
+function scrollParent(el: Element | null): HTMLElement | null {
+  for (let p = el?.parentElement; p; p = p.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(p)
+    if (/auto|scroll/.test(overflowX + overflowY)) return p
+  }
+  return null
+}
 
 // Pen defaults mirror the canvas board (useCanvasPrefs).
 const PEN_COLORS = ['#7c6af7', '#e5484d', '#f5a623', '#30a46c', '#111111']
@@ -63,126 +94,146 @@ interface PdfViewerProps {
    *  "Append to note" from a reference pin's popover. */
   onAppendRef?: (token: string) => void
   /** Render-only: hide the markup tools + overlay interactions (e.g. on the
-   *  canvas, where there is no note to scope annotations to). */
+   *  canvas, where there is no note to scope annotations to). Also disables
+   *  Ctrl+wheel zoom — the canvas board owns the wheel there. */
   readOnly?: boolean
+  /** Fullscreen hosts: shows a × in the (sticky) toolbar and closes on Esc. */
+  onClose?: () => void
 }
 
-export function PdfViewer({ filename, noteId, pdfIndex = 0, onRegisterPageSetter, onRegisterReveal, onAppendRef, readOnly = false }: PdfViewerProps) {
+export function PdfViewer({ filename, noteId, pdfIndex = 0, onRegisterPageSetter, onRegisterReveal, onAppendRef, readOnly = false, onClose }: PdfViewerProps) {
   const [pdf, setPdf] = useState<pdfjsLib.PDFDocumentProxy | null>(null)
-  const [page, setPage] = useState<pdfjsLib.PDFPageProxy | null>(null)
+  // Page 1's unscaled size: the placeholder size of not-yet-loaded pages and
+  // the base for turning 'fit-width' into a number when zooming from it.
+  const [baseUnit, setBaseUnit] = useState<Unit | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [pageNumber, setPageNumber] = useState(1)
   const [numPages, setNumPages] = useState(0)
-  const [scale, setScale] = useState<number | 'fit-width'>('fit-width')
+  // Canvas nodes (readOnly) keep their own zoom — they're far smaller.
+  const [scale, setScale] = useState<Scale>(() => (readOnly ? 'fit-width' : readSavedZoom(filename)))
+  const [mode, setModeState] = useState<ViewMode>(readViewMode)
+  const [containerWidth, setContainerWidth] = useState(0)
+  // Scroll mode: pages within a screen of the viewport get a canvas; the rest
+  // are sized placeholders, so a 300-page PDF doesn't hold 300 bitmaps.
+  const [range, setRange] = useState<[number, number]>([1, 2])
 
   const containerRef = useRef<HTMLDivElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const overlayRef = useRef<HTMLDivElement>(null)
+  const pageEls = useRef(new Map<number, HTMLDivElement>())
+  // Scroll mode: page to bring into view once its element exists (a jump can
+  // arrive before the document has loaded).
+  const pendingScrollRef = useRef<number | null>(null)
+  // Ctrl+wheel anchor: keep the point under the cursor fixed across the zoom.
+  const anchorRef = useRef<{ el: HTMLElement; fx: number; fy: number; cx: number; cy: number } | null>(null)
 
-  // Markup tool + pen prefs
+  // Markup tool + pen prefs (shared by every page)
   const [tool, setTool] = useState<Tool>('select')
   const [penColor, setPenColor] = useState(DEFAULT_PEN_COLOR)
   const [penSize, setPenSize] = useState(DEFAULT_PEN_SIZE)
+  const [menu, setMenu] = useState<MenuState>(null)
+  // Esc closes the viewer — unless a right-click menu is open (its own Esc
+  // listener is on window, which fires after this document one). Text box /
+  // highlight-note inputs preventDefault their Esc, which useEscapeKey honours.
+  const menuOpenRef = useRef(false)
+  menuOpenRef.current = menu !== null
+  useEscapeKey(() => { if (onClose && !menuOpenRef.current) onClose() })
+  // Jump-back pulse target (`pdf:open`), rendered by its page once loaded.
+  const [reveal, setReveal] = useState<{ page: number; nx: number; ny: number } | null>(null)
 
-  // Highlight drag-selection state (overlay-pixel coords)
-  const [isSelecting, setIsSelecting] = useState(false)
-  const [startPos, setStartPos] = useState<{ x: number; y: number } | null>(null)
-  const [currentRect, setCurrentRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
+  // One annotation fetch for the whole document, shared by every page, wrapped
+  // so every markup change (ink, text, highlight, pin) is undoable.
+  const history = useAnnotationHistory(useAnnotations(noteId))
+  const annotations = history.base
+  const runHistory = (dir: 'undo' | 'redo') => {
+    void (dir === 'undo' ? history.undo() : history.redo()).catch(() => toast.error(`Couldn't ${dir} that change.`))
+  }
 
-  // Live freehand stroke (overlay-pixel coords) while drawing
-  const [liveStroke, setLiveStroke] = useState<{ points: [number, number, number][]; color: string; size: number } | null>(null)
-  const gestureRef = useRef<'none' | 'highlight' | 'pen' | 'erase'>('none')
+  // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z while focus is in the viewer — but not while
+  // typing in a text box or highlight note (those keep their native undo).
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (readOnly || !(e.ctrlKey || e.metaKey)) return
+    const t = e.target as HTMLElement
+    if (((t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) && !t.readOnly) || t.isContentEditable) return
+    const k = e.key.toLowerCase()
+    if (k === 'z' && !e.shiftKey) runHistory('undo')
+    else if (k === 'y' || (k === 'z' && e.shiftKey)) runHistory('redo')
+    else return
+    e.preventDefault()
+  }
 
-  const [editingTextId, setEditingTextId] = useState<string | null>(null)
-  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
-  // Inline highlight-note editor (positioned over the highlight, inside the
-  // viewer) — replaces the old centred prompt dialog.
-  const [editingHl, setEditingHl] = useState<{ id: string; left: number; top: number; draft: string; orig: string } | null>(null)
-  // Reference-pin popover (Copy / Append / Delete), anchored over the pin.
-  const [pinMenu, setPinMenu] = useState<{ left: number; top: number; token: string; id: string } | null>(null)
-  // Jump-back pulse point (PDF-point coords), set by the `pdf:open` host via
-  // onRegisterReveal; cleared automatically once the animation finishes.
-  const [pulse, setPulse] = useState<{ x: number; y: number } | null>(null)
-  // Reveal target awaiting its page to finish loading — normalized (0-1)
-  // coords + the target page number. Consumed (and cleared) by the effect
-  // below once `page` actually reflects that page, so the pulse always uses
-  // the TARGET page's dimensions, not whatever page happened to be loaded
-  // when the reveal fired.
-  const pendingRevealRef = useRef<{ page: number; nx: number; ny: number } | null>(null)
-  const pulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const fitWidth = Math.max(1, containerWidth - 40) // minus padding
+  const effectiveScale = scale === 'fit-width' ? (baseUnit ? fitWidth / baseUnit.width : 1) : scale
+  const effectiveScaleRef = useRef(effectiveScale)
+  effectiveScaleRef.current = effectiveScale
 
-  const {
-    highlights,
-    inks,
-    texts,
-    refs,
-    createHighlight,
-    createInk,
-    createText,
-    createRef,
-    updateText,
-    writeText,
-    remove,
-  } = usePdfAnnotations(noteId, filename, pageNumber)
+  // Mode switches keep every page mounted (no reload) and just show/hide the
+  // non-current pages; `switching` turns on the CSS fade for that one change
+  // only (Next/Previous in single mode must not cross-fade).
+  const [switching, setSwitching] = useState(false)
+  const switchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pageNumberRef = useRef(pageNumber)
+  pageNumberRef.current = pageNumber
+  const finishSwitch = useCallback(() => {
+    if (switchTimer.current) clearTimeout(switchTimer.current)
+    switchTimer.current = null
+    setSwitching(false)
+    // Into single mode: the faded-out pages have now collapsed — put the
+    // current page back at the top (next frame, after the collapse lays out).
+    if (modeRef.current === 'single') {
+      requestAnimationFrame(() => pageEls.current.get(pageNumberRef.current)?.scrollIntoView({ block: 'start' }))
+    }
+  }, [])
+  const modeRef = useRef(mode)
+  modeRef.current = mode
+  useEffect(() => () => { if (switchTimer.current) clearTimeout(switchTimer.current) }, [])
+
+  const setMode = (m: ViewMode) => {
+    if (m === mode) return
+    setModeState(m)
+    try { localStorage.setItem(VIEW_MODE_KEY, m) } catch { /* private mode */ }
+    if (m === 'scroll') pendingScrollRef.current = pageNumber
+    setSwitching(true)
+    if (switchTimer.current) clearTimeout(switchTimer.current)
+    // Fallback if no transitionend arrives (nothing to fade, motion off).
+    switchTimer.current = setTimeout(finishSwitch, 800)
+  }
+
+  const goToPage = useCallback((p: number) => {
+    setPageNumber(p)
+    if (mode === 'scroll') pendingScrollRef.current = p
+  }, [mode])
 
   // Register the page setter for external control (e.g., [D1::Page 4] jumps)
   useEffect(() => {
     if (onRegisterPageSetter) {
       onRegisterPageSetter((p: number) => {
-        if (p >= 1 && (numPages === 0 || p <= numPages)) {
-          setPageNumber(p)
-        }
+        if (p >= 1 && (numPages === 0 || p <= numPages)) goToPage(p)
       })
     }
-  }, [onRegisterPageSetter, numPages])
+  }, [onRegisterPageSetter, numPages, goToPage])
 
   // Register the reveal fn for the `pdf:open` jump-back host: jumps to a page
-  // and arms a PENDING reveal (page + normalized point) — it must NOT compute
-  // pulse coords here, since the target page `p` is usually not the currently
-  // loaded `page` yet (async load). The effect below fires once the loaded
-  // page actually catches up to `p`.
+  // and arms the pulse; the target page computes the point from its OWN
+  // viewport once it has loaded (correct for non-uniform page sizes).
   useEffect(() => {
     if (!onRegisterReveal) return
     onRegisterReveal((p: number, nx: number, ny: number) => {
       if (!(p >= 1 && (numPages === 0 || p <= numPages))) return
-      setPageNumber(p)
-      pendingRevealRef.current = { page: p, nx, ny }
+      goToPage(p)
+      setReveal({ page: p, nx, ny })
     })
-  }, [onRegisterReveal, numPages])
-
-  // Fires once the loaded `page` matches the pending reveal's target page —
-  // computes the pulse from the TARGET page's own unscaled viewport (correct
-  // for non-uniform page sizes) and survives the async page load (no lost
-  // pulse). Tracks the dismiss timer so a second reveal within 1600ms can't
-  // have its fresh pulse cleared by the first reveal's stale timer.
-  useEffect(() => {
-    const pending = pendingRevealRef.current
-    if (!pending || !page || page.pageNumber !== pending.page || pageNumber !== pending.page) return
-    const unit = page.getViewport({ scale: 1 })
-    if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current)
-    setPulse({ x: pending.nx * unit.width, y: pending.ny * unit.height })
-    pendingRevealRef.current = null
-    pulseTimerRef.current = setTimeout(() => {
-      pulseTimerRef.current = null
-      setPulse(null)
-    }, 1600)
-  }, [page, pageNumber])
-
-  // Clear any pending pulse-dismiss timer on unmount (no setState-after-unmount).
-  useEffect(() => {
-    return () => {
-      if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current)
-    }
-  }, [])
+  }, [onRegisterReveal, numPages, goToPage])
 
   // 1. Load the PDF Document
   useEffect(() => {
     let active = true
     setLoading(true)
     pdfjsLib.getDocument(assetUrl(filename)).promise
-      .then((pdfDoc) => {
+      .then(async (pdfDoc) => {
+        const first = await pdfDoc.getPage(1)
         if (!active) return
+        const u = first.getViewport({ scale: 1 })
+        setBaseUnit({ width: u.width, height: u.height })
         setPdf(pdfDoc)
         setNumPages(pdfDoc.numPages)
         setLoading(false)
@@ -197,68 +248,529 @@ export function PdfViewer({ filename, noteId, pdfIndex = 0, onRegisterPageSetter
     return () => { active = false }
   }, [filename])
 
-  // 2. Load the specific page when pdf or pageNumber changes
+  // Remember the zoom (debounced — Ctrl+wheel fires a burst of changes).
   useEffect(() => {
-    if (!pdf) return
-    let active = true
-    pdf.getPage(pageNumber).then((p) => {
-      if (active) setPage(p)
-    }).catch(console.error)
-    return () => { active = false }
-  }, [pdf, pageNumber])
+    if (readOnly) return
+    const t = setTimeout(() => saveZoom(filename, scale), 300)
+    return () => clearTimeout(t)
+  }, [filename, scale, readOnly])
 
-  // 3. Render the page to Canvas
-  const [viewport, setViewport] = useState<pdfjsLib.PageViewport | null>(null)
+  // Track the viewer's width for 'fit-width'.
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    setContainerWidth(el.clientWidth)
+    const ro = new ResizeObserver(() => setContainerWidth(el.clientWidth))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  // Ctrl+wheel / pinch zoom. Remember where the cursor sits on its page so the
+  // layout effect below can scroll that spot back under the cursor.
+  useCtrlWheelZoom(containerRef, (factor, e) => {
+    const el = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-pdf-page]') : null
+    if (el) {
+      const r = el.getBoundingClientRect()
+      anchorRef.current = { el, fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height, cx: e.clientX, cy: e.clientY }
+    }
+    setScale(clampScale(effectiveScaleRef.current * factor))
+  }, !readOnly)
+
+  // Page shells are sized during render, so by layout time the anchored page
+  // already has its new size — correct the scroll before paint.
+  useLayoutEffect(() => {
+    const a = anchorRef.current
+    anchorRef.current = null
+    if (!a || !a.el.isConnected) return
+    const r = a.el.getBoundingClientRect()
+    const dx = r.left + a.fx * r.width - a.cx
+    const dy = r.top + a.fy * r.height - a.cy
+    ;(scrollParent(a.el) ?? window).scrollBy(dx, dy)
+  }, [scale])
+
+  // Scroll mode: a pending jump lands as soon as its page element exists.
+  useLayoutEffect(() => {
+    const p = pendingScrollRef.current
+    if (p == null || mode !== 'scroll') return
+    const el = pageEls.current.get(p)
+    if (!el) return
+    pendingScrollRef.current = null
+    el.scrollIntoView({ block: 'start' })
+  })
+
+  // Scroll mode: follow the scroll — the page crossing the middle of the
+  // scroller is the current page; pages within a screen get rendered.
+  useEffect(() => {
+    if (mode !== 'scroll' || !numPages) return
+    const scroller = scrollParent(containerRef.current)
+    const target: HTMLElement | Window = scroller ?? window
+    let raf = 0
+    const measure = () => {
+      raf = 0
+      const top = scroller ? scroller.getBoundingClientRect().top : 0
+      const height = scroller ? scroller.clientHeight : window.innerHeight
+      const mid = top + height / 2
+      let lo = Infinity, hi = 0, cur = 0
+      for (const [n, el] of pageEls.current) {
+        const r = el.getBoundingClientRect()
+        if (r.bottom >= top - height && r.top <= top + 2 * height) { lo = Math.min(lo, n); hi = Math.max(hi, n) }
+        if (r.top <= mid && r.bottom >= mid) cur = n
+      }
+      if (hi) setRange((prev) => (prev[0] === lo && prev[1] === hi ? prev : [lo, hi]))
+      if (cur) setPageNumber(cur)
+    }
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(measure) }
+    measure()
+    target.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      target.removeEventListener('scroll', onScroll)
+      if (raf) cancelAnimationFrame(raf)
+    }
+  }, [mode, numPages, effectiveScale])
+
+  const registerPageEl = useCallback((n: number, el: HTMLDivElement | null) => {
+    if (el) pageEls.current.set(n, el)
+    else pageEls.current.delete(n)
+  }, [])
+
+  const clearReveal = useCallback(() => setReveal(null), [])
+
+  if (error) {
+    return <div className="pdf-error">{error}</div>
+  }
+
+  // Highlight / Pen / Eraser / Text box share one "Markup" dropdown; the button
+  // shows whichever of them is active.
+  const markupTools: { tool: Tool; icon: React.ReactNode; label: string }[] = [
+    { tool: 'highlight', icon: <Highlighter size={16} />, label: 'Highlight (drag over the page)' },
+    { tool: 'pen', icon: <Pen size={16} />, label: 'Pen (draw freehand)' },
+    { tool: 'eraser', icon: <Eraser size={16} />, label: 'Eraser (erase pen strokes)' },
+    { tool: 'text', icon: <Type size={16} />, label: 'Text box (click to place)' },
+  ]
+  const activeMarkup = markupTools.find((m) => m.tool === tool)
+  const openMarkupMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    setMenu({
+      x: r.left,
+      y: r.bottom + 4,
+      items: [{
+        label: 'Markup tools',
+        hideLabel: true,
+        icons: markupTools.map((m) => ({ label: m.label, icon: m.icon, active: m.tool === tool, onClick: () => setTool(m.tool) })),
+      }],
+    })
+  }
+
+  const renderPage = (n: number, active: boolean, hidden: boolean) => pdf && baseUnit && (
+    <PdfPage
+      key={n}
+      pdf={pdf}
+      pageNumber={n}
+      active={active}
+      scale={scale}
+      fitWidth={fitWidth}
+      fallbackUnit={baseUnit}
+      annotations={annotations}
+      noteId={noteId}
+      filename={filename}
+      pdfIndex={pdfIndex}
+      tool={tool}
+      setTool={setTool}
+      penColor={penColor}
+      penSize={penSize}
+      setMenu={setMenu}
+      readOnly={readOnly}
+      onAppendRef={onAppendRef}
+      reveal={reveal && reveal.page === n ? reveal : null}
+      onRevealDone={clearReveal}
+      registerEl={registerPageEl}
+      onGoToPage={goToPage}
+      hidden={hidden}
+    />
+  )
+
+  return (
+    // tabIndex -1: a click anywhere in the viewer takes focus (off the note
+    // editor behind the overlay), so Ctrl+Z lands here, not in the note.
+    <div
+      ref={containerRef}
+      className={`pdf-viewer-container ${styles.viewer} ${switching ? styles.switching : ''}`}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+      onTransitionEnd={(e) => {
+        if (switching && e.propertyName === 'opacity' && (e.target as HTMLElement).dataset.pdfPage) finishSwitch()
+      }}
+    >
+      {/* Controls Bar — sticky so it stays reachable while scrolling pages */}
+      <div className={`pdf-controls ${styles.controls}`}>
+        {onClose && (
+          <button className={styles.closeBtn} onClick={onClose} title="Close (Esc)" aria-label="Close PDF">
+            <X size={18} />
+          </button>
+        )}
+        {/* Icon pill; the thumb slides to the active option. */}
+        <span className={styles.segmented} role="radiogroup" aria-label="Page layout" data-mode={mode}>
+          <span className={styles.segThumb} aria-hidden="true" />
+          <button
+            role="radio"
+            aria-checked={mode === 'single'}
+            className={`${styles.segBtn} ${mode === 'single' ? styles.segBtnActive : ''}`}
+            onClick={() => setMode('single')}
+            title="Single page" aria-label="Single page"
+          >
+            <File size={14} />
+          </button>
+          <button
+            role="radio"
+            aria-checked={mode === 'scroll'}
+            className={`${styles.segBtn} ${mode === 'scroll' ? styles.segBtnActive : ''}`}
+            onClick={() => setMode('scroll')}
+            title="Scroll through all pages" aria-label="Scroll through all pages"
+          >
+            <GalleryVertical size={14} />
+          </button>
+        </span>
+
+        <div className={styles.divider} />
+
+        <button
+          className={styles.toolBtn}
+          onClick={() => goToPage(Math.max(1, pageNumber - 1))}
+          disabled={pageNumber <= 1 || loading}
+          title="Previous page" aria-label="Previous page"
+        >
+          <ChevronLeft size={14} />
+        </button>
+        <span className={styles.label}>
+          Page{' '}
+          <NumberField
+            value={pageNumber}
+            digits={String(numPages || 1).length}
+            disabled={loading}
+            ariaLabel={`Page number, 1 to ${numPages}`}
+            onCommit={(n) => goToPage(Math.min(numPages, Math.max(1, Math.round(n))))}
+          />
+          {' '}of {numPages || '-'}
+        </span>
+        <button
+          className={styles.toolBtn}
+          onClick={() => goToPage(Math.min(numPages, pageNumber + 1))}
+          disabled={pageNumber >= numPages || loading}
+          title="Next page" aria-label="Next page"
+        >
+          <ChevronRight size={14} />
+        </button>
+
+        <div className={styles.divider} />
+
+        <button className={styles.toolBtn} onClick={() => setScale(clampScale(effectiveScale / 1.25))} title="Zoom out (Ctrl+scroll)" aria-label="Zoom out">
+          <ZoomOut size={14} />
+        </button>
+        <span className={styles.label}>
+          <NumberField
+            value={Math.round(effectiveScale * 100)}
+            digits={3}
+            ariaLabel="Zoom percent"
+            onCommit={(n) => setScale(clampScale(n / 100))}
+          />
+          %
+        </span>
+        <button className={styles.toolBtn} onClick={() => setScale(clampScale(effectiveScale * 1.25))} title="Zoom in (Ctrl+scroll)" aria-label="Zoom in">
+          <ZoomIn size={14} />
+        </button>
+        <button
+          className={`${styles.toolBtn} ${scale === 'fit-width' ? styles.toolBtnActive : ''}`}
+          onClick={() => setScale('fit-width')}
+        >
+          Fit Width
+        </button>
+
+        {!readOnly && (
+          <>
+            <div className={styles.divider} />
+            <button className={styles.toolBtn} onClick={() => runHistory('undo')} disabled={!history.canUndo} title="Undo (Ctrl+Z)" aria-label="Undo">
+              <Undo2 size={14} />
+            </button>
+            <button className={styles.toolBtn} onClick={() => runHistory('redo')} disabled={!history.canRedo} title="Redo (Ctrl+Y)" aria-label="Redo">
+              <Redo2 size={14} />
+            </button>
+            <button
+              title="Select, and edit annotations" aria-label="Select" aria-pressed={tool === 'select'}
+              onClick={() => setTool('select')}
+              className={`${styles.toolBtn} ${tool === 'select' ? styles.toolBtnActive : ''}`}
+            >
+              <MousePointer2 size={16} />
+            </button>
+            <button
+              title={activeMarkup ? `Markup: ${activeMarkup.label}` : 'Markup: highlight, pen, eraser, text box'}
+              aria-label={activeMarkup ? `Markup tools, ${activeMarkup.label} selected` : 'Markup tools'}
+              aria-haspopup="menu"
+              onClick={openMarkupMenu}
+              className={`${styles.toolBtn} ${styles.toolBtnTight} ${activeMarkup ? styles.toolBtnActive : ''}`}
+            >
+              {activeMarkup ? activeMarkup.icon : <Pen size={16} />}
+              <ChevronDown size={12} />
+            </button>
+            <button
+              title="Reference pin (click to drop)" aria-label="Reference pin" aria-pressed={tool === 'ref'}
+              onClick={() => setTool('ref')}
+              className={`${styles.toolBtn} ${tool === 'ref' ? styles.toolBtnActive : ''}`}
+            >
+              <MapPin size={16} />
+            </button>
+            {tool === 'pen' && (
+              <span className={styles.penControls}>
+                {PEN_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    title={`Pen colour ${c}`} aria-label={`Pen colour ${c}`}
+                    onClick={() => setPenColor(c)}
+                    className={`${styles.swatch} ${penColor === c ? styles.swatchActive : ''}`}
+                    style={{ background: c }}
+                  />
+                ))}
+                <input
+                  type="range"
+                  min={1}
+                  max={16}
+                  value={penSize}
+                  onChange={(e) => setPenSize(Number(e.target.value))}
+                  title={`Pen size: ${penSize}`}
+                />
+              </span>
+            )}
+          </>
+        )}
+      </div>
+
+      {loading && <div className={styles.loading}>Loading PDF Document...</div>}
+
+      {/* One page list in both modes (same keys → the current page survives a
+          mode switch); single mode just hides the others. */}
+      {!loading && Array.from({ length: numPages }, (_, i) => {
+        const n = i + 1
+        const inRange = n >= range[0] && n <= range[1]
+        return mode === 'single'
+          // While fading out of scroll mode, keep the visible pages painted.
+          ? renderPage(n, n === pageNumber || (switching && inRange), n !== pageNumber)
+          : renderPage(n, inRange, false)
+      })}
+
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+    </div>
+  )
+}
+
+/** Toolbar number box (page / zoom %): shows the live value; while focused the
+ *  typed draft wins. Enter or blur commits (caller clamps); Esc or a non-number
+ *  reverts — and Esc is preventDefault'ed so it doesn't close the viewer. */
+function NumberField({ value, digits, ariaLabel, disabled, onCommit }: {
+  value: number
+  digits: number
+  ariaLabel: string
+  disabled?: boolean
+  onCommit: (n: number) => void
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const commit = () => {
+    const n = draft === null ? NaN : parseFloat(draft)
+    if (Number.isFinite(n) && n > 0) onCommit(n)
+    setDraft(null)
+  }
+  return (
+    <input
+      className={styles.numberField}
+      style={{ width: `${digits + 1.5}ch` }}
+      type="text"
+      inputMode="numeric"
+      aria-label={ariaLabel}
+      title={ariaLabel}
+      disabled={disabled}
+      value={draft ?? String(value)}
+      onFocus={(e) => e.currentTarget.select()}
+      onChange={(e) => setDraft(e.target.value.replace(/[^\d.]/g, ''))}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') { e.preventDefault(); commit() }
+        else if (e.key === 'Escape') { e.preventDefault(); setDraft(null) }
+      }}
+    />
+  )
+}
+
+interface PdfPageProps {
+  pdf: pdfjsLib.PDFDocumentProxy
+  pageNumber: number
+  /** False → just a sized placeholder (no page load, canvas or overlay). */
+  active: boolean
+  scale: Scale
+  fitWidth: number
+  fallbackUnit: Unit
+  annotations: ReturnType<typeof useAnnotations>
+  noteId: string
+  filename: string
+  pdfIndex: number
+  tool: Tool
+  setTool: (t: Tool) => void
+  penColor: string
+  penSize: number
+  setMenu: (m: MenuState) => void
+  readOnly: boolean
+  onAppendRef?: (token: string) => void
+  reveal: { nx: number; ny: number } | null
+  onRevealDone: () => void
+  /** Single mode: a non-current page — kept mounted, not displayed. */
+  hidden: boolean
+  registerEl: (n: number, el: HTMLDivElement | null) => void
+  /** Internal PDF link clicked → jump the viewer to that page. */
+  onGoToPage: (page: number) => void
+}
+
+/** One PDF page: canvas + markup overlay. Everything page-scoped lives here so
+ *  single-page and scroll mode share it. */
+function PdfPage({
+  pdf, pageNumber, active, scale, fitWidth, fallbackUnit, annotations, noteId, filename, pdfIndex,
+  tool, setTool, penColor, penSize, setMenu, readOnly, onAppendRef, reveal, onRevealDone, registerEl, onGoToPage, hidden,
+}: PdfPageProps) {
+  const [page, setPage] = useState<pdfjsLib.PDFPageProxy | null>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const overlayRef = useRef<HTMLDivElement>(null)
+  const textLayerRef = useRef<HTMLDivElement>(null)
+  const pulseRef = useRef<HTMLDivElement>(null)
+
+  // Highlight drag-selection state (overlay-pixel coords)
+  const [isSelecting, setIsSelecting] = useState(false)
+  const [startPos, setStartPos] = useState<{ x: number; y: number } | null>(null)
+  const [currentRect, setCurrentRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
+
+  // Live freehand stroke (overlay-pixel coords) while drawing
+  const [liveStroke, setLiveStroke] = useState<{ points: [number, number, number][]; color: string; size: number } | null>(null)
+  const gestureRef = useRef<'none' | 'highlight' | 'pen' | 'erase'>('none')
+
+  const [editingTextId, setEditingTextId] = useState<string | null>(null)
+  // Inline highlight-note editor (positioned over the highlight, inside the
+  // viewer) — replaces the old centred prompt dialog.
+  const [editingHl, setEditingHl] = useState<{ id: string; left: number; top: number; draft: string; orig: string } | null>(null)
+  // Reference-pin popover (Copy / Append / Delete), anchored over the pin.
+  const [pinMenu, setPinMenu] = useState<{ left: number; top: number; token: string; id: string } | null>(null)
+
+  const {
+    highlights,
+    inks,
+    texts,
+    refs,
+    createHighlight,
+    createInk,
+    createText,
+    createRef,
+    updateText,
+    writeText,
+    remove,
+  } = usePdfAnnotations(annotations, noteId, filename, pageNumber)
+
+  // Load the page the first time it becomes active (kept after that — the
+  // proxy is light; only the canvas is dropped when inactive).
+  useEffect(() => {
+    if (!active || page?.pageNumber === pageNumber) return
+    let live = true
+    pdf.getPage(pageNumber).then((p) => {
+      if (live) setPage(p)
+    }).catch(console.error)
+    return () => { live = false }
+  }, [pdf, pageNumber, active, page])
+
+  // The page's hyperlinks (pdf.js draws them as plain pixels on the canvas).
+  const [links, setLinks] = useState<PdfLink[]>([])
+  useEffect(() => {
+    if (!page) return
+    let live = true
+    getPageLinks(page).then((l) => { if (live) setLinks(l) }).catch(() => {})
+    return () => { live = false }
+  }, [page])
+
+  const followLink = (link: PdfLink) => {
+    if (link.url) {
+      void openWebPage(link.url).catch(() => toast.error("Couldn't open that link."))
+      return
+    }
+    void resolveLinkPage(pdf, link.dest).then((p) => {
+      if (p) onGoToPage(p)
+      else toast.error("Couldn't find that link's page.")
+    })
+  }
+
+  // Size is derived during render (not in an effect) so the shell already has
+  // its new size when the viewer's zoom-anchor layout effect measures it.
+  const unit = useMemo(() => (page ? page.getViewport({ scale: 1 }) : null), [page])
+  const u = unit ?? fallbackUnit
+  const s = clampScale(scale === 'fit-width' ? fitWidth / u.width : scale)
+  const viewport = useMemo(() => (page ? page.getViewport({ scale: s }) : null), [page, s])
+  const shellW = u.width * s
+  const shellH = u.height * s
+
   // Bumped once the canvas has actually painted, so text-colour auto-contrast
   // (which samples canvas pixels) re-runs against the finished page, not a
   // blank/stale bitmap.
   const [renderTick, setRenderTick] = useState(0)
+  const paintedRef = useRef(false)
 
-  // Best-effort: scroll the pulsed reveal point into view, centered in the container.
+  // Render the page to canvas. After the first paint, re-renders (zoom) wait a
+  // beat: the old bitmap stretches to the new size meanwhile, so a pinch or a
+  // run of Ctrl+wheel ticks doesn't flash blank on every step.
   useEffect(() => {
-    if (!pulse || !viewport || !containerRef.current) return
-    const [, vy] = viewport.convertToViewportPoint(pulse.x, pulse.y)
-    const el = containerRef.current
-    el.scrollTo({ top: Math.max(0, vy - el.clientHeight / 2), behavior: 'smooth' })
-  }, [pulse, viewport])
-
-  useEffect(() => {
-    if (!page || !canvasRef.current || !containerRef.current) return
-
+    if (!active || !viewport || !page || !canvasRef.current) return
     const canvas = canvasRef.current
-    const context = canvas.getContext('2d')
-    if (!context) return
-
-    // Calculate scale
-    const unscaledViewport = page.getViewport({ scale: 1.0 })
-    let computedScale = typeof scale === 'number' ? scale : 1.0
-
-    if (scale === 'fit-width') {
-      const parentWidth = containerRef.current.clientWidth - 40 // padding
-      computedScale = parentWidth / unscaledViewport.width
-    }
-
-    const vp = page.getViewport({ scale: computedScale })
-    setViewport(vp)
-
-    canvas.height = vp.height
-    canvas.width = vp.width
-
-    const renderContext = {
-      canvasContext: context,
-      viewport: vp,
-      canvas,
-    }
-
     let cancelled = false
-    const renderTask = page.render(renderContext)
-    renderTask.promise.then(() => { if (!cancelled) setRenderTick((t) => t + 1) }).catch(() => {})
-
+    let task: ReturnType<pdfjsLib.PDFPageProxy['render']> | null = null
+    const timer = setTimeout(() => {
+      const context = canvas.getContext('2d')
+      if (!context || cancelled) return
+      // Render at device resolution (HiDPI / Windows display scaling), or the
+      // page is upscaled by the WebView and looks soft.
+      const ratio = Math.min(window.devicePixelRatio || 1, Math.sqrt(MAX_CANVAS_PIXELS / (viewport.width * viewport.height)))
+      canvas.width = Math.floor(viewport.width * ratio)
+      canvas.height = Math.floor(viewport.height * ratio)
+      task = page.render({ canvasContext: context, viewport, canvas, transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0] })
+      task.promise.then(() => {
+        if (cancelled) return
+        paintedRef.current = true
+        setRenderTick((t) => t + 1)
+      }).catch(() => {})
+    }, paintedRef.current ? 120 : 0)
     return () => {
       cancelled = true
-      renderTask.cancel()
+      clearTimeout(timer)
+      task?.cancel()
     }
-  }, [page, scale, containerRef.current?.clientWidth])
+  }, [active, page, viewport])
+
+  // Selectable text: pdf.js lays transparent spans over the canvas. Built once
+  // per page at scale 1; zoom just updates `--total-scale-factor` (below).
+  useEffect(() => {
+    const el = textLayerRef.current
+    if (!active || !page || !el) return
+    const layer = new pdfjsLib.TextLayer({ textContentSource: page.streamTextContent(), container: el, viewport: page.getViewport({ scale: 1 }) })
+    let unbind: (() => void) | null = null
+    let live = true
+    layer.render().then(() => { if (live) unbind = bindTextSelection(el) }).catch(() => {})
+    return () => {
+      live = false
+      layer.cancel()
+      unbind?.()
+      el.replaceChildren()
+    }
+  }, [active, page])
+
+  // An inactive page drops its canvas; the next activation paints immediately.
+  useEffect(() => { if (!active) paintedRef.current = false }, [active])
+
+  // Jump-back pulse: scroll the point into view, then clear after the animation.
+  useEffect(() => {
+    if (!reveal || !viewport) return
+    pulseRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    const t = setTimeout(onRevealDone, 1600)
+    return () => clearTimeout(t)
+  }, [reveal, viewport, onRevealDone])
 
   // --- Coordinate helpers -----------------------------------------------------
 
@@ -289,6 +801,9 @@ export function PdfViewer({ filename, noteId, pdfIndex = 0, onRegisterPageSetter
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d', { willReadFrequently: true } as CanvasRenderingContext2DSettings)
     if (!canvas || !ctx) return '#111111'
+    // Callers pass CSS px; the backing store is device px.
+    const k = viewport ? canvas.width / viewport.width : 1
+    x *= k; y *= k; w *= k; h *= k
     const sx = Math.max(0, Math.min(Math.round(x), canvas.width - 1))
     const sy = Math.max(0, Math.min(Math.round(y), canvas.height - 1))
     const sw = Math.max(1, Math.min(Math.round(w), canvas.width - sx))
@@ -321,9 +836,8 @@ export function PdfViewer({ filename, noteId, pdfIndex = 0, onRegisterPageSetter
   // popover with a `[D<index>::p<page>@x,y]` token. Normalizes against the
   // page's unscaled (1.0) viewport so the token survives zoom changes.
   const createRefAt = (overlayX: number, overlayY: number) => {
-    if (!viewport || !page) return
+    if (!viewport || !unit) return
     const [pdfX, pdfY] = viewport.convertToPdfPoint(overlayX, overlayY)
-    const unit = page.getViewport({ scale: 1 })
     const nx = pdfX / unit.width
     const ny = pdfY / unit.height
     createRef(pdfX, pdfY).then((ann) => {
@@ -447,8 +961,13 @@ export function PdfViewer({ filename, noteId, pdfIndex = 0, onRegisterPageSetter
     const oy = e.clientY - rect.top
     const [pdfX, pdfY] = viewport.convertToPdfPoint(ox, oy)
     const inkId = inkAtPoint(pdfX, pdfY)
+    // The native menu is suppressed app-wide, so offer Copy for selected text.
+    const selected = window.getSelection()?.toString() ?? ''
     const items: MenuItem[] = [
-      { label: 'Add text box here', onClick: () => createTextAt(ox, oy) },
+      ...(selected.trim()
+        ? [{ label: 'Copy', onClick: () => { void navigator.clipboard.writeText(selected).then(() => toast.success('Copied'), () => toast.error("Couldn't copy.")) } }]
+        : []),
+      { label: 'Add text box here', separator: !!selected.trim(), onClick: () => createTextAt(ox, oy) },
       { label: 'Add reference here', onClick: () => createRefAt(ox, oy) },
       { label: 'Pen', separator: true, onClick: () => setTool('pen') },
       { label: 'Highlighter', onClick: () => setTool('highlight') },
@@ -510,10 +1029,6 @@ export function PdfViewer({ filename, noteId, pdfIndex = 0, onRegisterPageSetter
     })
   }
 
-  if (error) {
-    return <div className="pdf-error">{error}</div>
-  }
-
   const overlayCursor: Record<Tool, string> = {
     select: 'default',
     highlight: 'crosshair',
@@ -523,134 +1038,49 @@ export function PdfViewer({ filename, noteId, pdfIndex = 0, onRegisterPageSetter
     ref: 'crosshair',
   }
 
-  const toolButtons: { tool: Tool; label: React.ReactNode; title: string }[] = [
-    { tool: 'select', label: <><MousePointer2 size={14} /> Select</>, title: 'Select / edit annotations' },
-    { tool: 'highlight', label: <><Highlighter size={14} /> Highlight</>, title: 'Drag to highlight' },
-    { tool: 'pen', label: <><Pen size={14} /> Pen</>, title: 'Draw freehand ink' },
-    { tool: 'eraser', label: <><Eraser size={14} /> Erase</>, title: 'Erase ink strokes' },
-    { tool: 'ref', label: <><MapPin size={14} /> Reference</>, title: 'Click to drop a reference pin' },
-  ]
+  const pulsePos = reveal && viewport && unit
+    ? viewport.convertToViewportPoint(reveal.nx * unit.width, reveal.ny * unit.height)
+    : null
 
   return (
     <div
-      ref={containerRef}
-      className="pdf-viewer-container"
-      style={{
-        background: 'var(--surface-2, #1a1a1f)',
-        borderRadius: '8px',
-        padding: '20px',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: '12px',
-      }}
+      ref={(el) => registerEl(pageNumber, el)}
+      data-pdf-page={pageNumber}
+      className={`${styles.page} ${hidden ? styles.pageHidden : ''}`}
+      style={{ width: shellW, height: shellH }}
     >
-      {/* Controls Bar */}
-      <div className="pdf-controls" style={{ display: 'flex', gap: '15px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
-        <button
-          onClick={() => setPageNumber(p => Math.max(1, p - 1))}
-          disabled={pageNumber <= 1 || loading}
-          style={{ padding: '6px 12px', borderRadius: '4px', cursor: 'pointer', backgroundColor: 'var(--surface-3, #2a2a35)', color: 'white', border: 'none' }}
-        >
-          Previous
-        </button>
-        <span style={{ color: 'var(--text-1, #f0eff5)', fontSize: '0.875rem' }}>
-          Page {pageNumber} of {numPages || '-'}
-        </span>
-        <button
-          onClick={() => setPageNumber(p => Math.min(numPages, p + 1))}
-          disabled={pageNumber >= numPages || loading}
-          style={{ padding: '6px 12px', borderRadius: '4px', cursor: 'pointer', backgroundColor: 'var(--surface-3, #2a2a35)', color: 'white', border: 'none' }}
-        >
-          Next
-        </button>
+      {active && viewport && (
+        <>
+          <canvas ref={canvasRef} className={styles.pageCanvas} />
 
-        <div style={{ height: '24px', width: '1px', background: 'var(--border, #3a3a4a)' }} />
+          <div
+            ref={overlayRef}
+            onPointerDown={readOnly ? undefined : onOverlayPointerDown}
+            onPointerMove={readOnly ? undefined : onOverlayPointerMove}
+            onPointerUp={readOnly ? undefined : onOverlayPointerUp}
+            onContextMenu={readOnly ? undefined : onOverlayContextMenu}
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              width: '100%',
+              height: '100%',
+              cursor: readOnly ? 'default' : overlayCursor[tool],
+              pointerEvents: readOnly ? 'none' : 'auto',
+              zIndex: 20,
+              touchAction: 'none',
+              // Drawing tools drag across text — don't select it meanwhile.
+              userSelect: tool === 'select' ? 'text' : 'none',
+            }}
+          >
+            {/* Selectable text (pdf.js-owned children; no React children here) */}
+            <div
+              ref={textLayerRef}
+              className={styles.textLayer}
+              style={{ '--total-scale-factor': viewport.scale, pointerEvents: tool === 'select' ? 'auto' : 'none' } as React.CSSProperties}
+            />
 
-        <button onClick={() => setScale(s => s === 'fit-width' ? 1.5 : (typeof s === 'number' ? s + 0.5 : 1.5))} style={{ padding: '6px 12px', borderRadius: '4px', cursor: 'pointer', backgroundColor: 'var(--surface-3, #2a2a35)', color: 'white', border: 'none' }}>
-          Zoom In
-        </button>
-        <button onClick={() => setScale(s => typeof s === 'number' ? Math.max(0.5, s - 0.5) : 1.0)} style={{ padding: '6px 12px', borderRadius: '4px', cursor: 'pointer', backgroundColor: 'var(--surface-3, #2a2a35)', color: 'white', border: 'none' }}>
-          Zoom Out
-        </button>
-        <button onClick={() => setScale('fit-width')} style={{ padding: '6px 12px', borderRadius: '4px', cursor: 'pointer', backgroundColor: 'var(--surface-3, #2a2a35)', color: 'white', border: 'none' }}>
-          Fit Width
-        </button>
-
-        {!readOnly && (
-          <>
-            <div style={{ height: '24px', width: '1px', background: 'var(--border, #3a3a4a)' }} />
-            {toolButtons.map(({ tool: t, label, title }) => (
-              <button
-                key={t}
-                title={title}
-                onClick={() => setTool(t)}
-                className={`${styles.toolBtn} ${tool === t ? styles.toolBtnActive : ''}`}
-              >
-                {label}
-              </button>
-            ))}
-            <button title="Add a text box at the page centre" onClick={() => viewport && createTextAt(viewport.width / 2, viewport.height / 2)} className={styles.toolBtn}>
-              <Plus size={14} /> Text
-            </button>
-            {tool === 'pen' && (
-              <span className={styles.penControls}>
-                {PEN_COLORS.map((c) => (
-                  <button
-                    key={c}
-                    title={`Pen colour ${c}`} aria-label={`Pen colour ${c}`}
-                    onClick={() => setPenColor(c)}
-                    className={`${styles.swatch} ${penColor === c ? styles.swatchActive : ''}`}
-                    style={{ background: c }}
-                  />
-                ))}
-                <input
-                  type="range"
-                  min={1}
-                  max={16}
-                  value={penSize}
-                  onChange={(e) => setPenSize(Number(e.target.value))}
-                  title={`Pen size: ${penSize}`}
-                />
-              </span>
-            )}
-          </>
-        )}
-      </div>
-
-      {loading && <div style={{ color: 'var(--text-2, #9896a4)', padding: '40px' }}>Loading PDF Document...</div>}
-
-      {/* Canvas Layer & Interaction Overlay */}
-      <div
-        style={{
-          position: 'relative',
-          boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
-          overflow: 'hidden',
-          display: loading ? 'none' : 'block',
-        }}
-      >
-        <canvas ref={canvasRef} style={{ display: 'block' }} />
-
-        <div
-          ref={overlayRef}
-          onPointerDown={readOnly ? undefined : onOverlayPointerDown}
-          onPointerMove={readOnly ? undefined : onOverlayPointerMove}
-          onPointerUp={readOnly ? undefined : onOverlayPointerUp}
-          onContextMenu={readOnly ? undefined : onOverlayContextMenu}
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            width: '100%',
-            height: '100%',
-            cursor: readOnly ? 'default' : overlayCursor[tool],
-            pointerEvents: readOnly ? 'none' : 'auto',
-            zIndex: 20,
-            touchAction: 'none',
-          }}
-        >
-          {/* Ink layer (below annotation hit-targets; pointer passes through) */}
-          {viewport && (
+            {/* Ink layer (below annotation hit-targets; pointer passes through) */}
             <svg
               className={styles.inkLayer}
               width={viewport.width}
@@ -662,183 +1092,199 @@ export function PdfViewer({ filename, noteId, pdfIndex = 0, onRegisterPageSetter
               ))}
               {liveStroke && <path d={strokePath(liveStroke.points, liveStroke.size)} fill={liveStroke.color} />}
             </svg>
-          )}
 
-          {/* Highlights */}
-          {viewport && highlights.map((h) => {
-            const [domX1, domY1] = viewport.convertToViewportPoint(h.rect[0], h.rect[1])
-            const [domX2, domY2] = viewport.convertToViewportPoint(h.rect[0] + h.rect[2], h.rect[1] + h.rect[3])
-            return (
+            {/* Hyperlinks — clickable in Select mode (below highlights/text, so
+                a mark drawn over a link still gets its own clicks). */}
+            {links.map((link, i) => {
+              const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(link.rect)
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  className={styles.pdfLink}
+                  title={link.url ?? 'Go to linked page'}
+                  aria-label={link.url ? `Open ${link.url}` : 'Go to linked page'}
+                  style={{
+                    left: Math.min(x1, x2),
+                    top: Math.min(y1, y2),
+                    width: Math.abs(x2 - x1),
+                    height: Math.abs(y2 - y1),
+                    pointerEvents: tool === 'select' ? 'auto' : 'none',
+                  }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => { e.stopPropagation(); followLink(link) }}
+                />
+              )
+            })}
+
+            {/* Highlights */}
+            {highlights.map((h) => {
+              const [domX1, domY1] = viewport.convertToViewportPoint(h.rect[0], h.rect[1])
+              const [domX2, domY2] = viewport.convertToViewportPoint(h.rect[0] + h.rect[2], h.rect[1] + h.rect[3])
+              return (
+                <div
+                  key={h.id}
+                  title={h.content || 'Highlight'}
+                  style={{
+                    position: 'absolute',
+                    left: Math.min(domX1, domX2),
+                    top: Math.min(domY1, domY2),
+                    width: Math.abs(domX2 - domX1),
+                    height: Math.abs(domY2 - domY1),
+                    backgroundColor: 'rgba(255, 230, 0, 0.4)',
+                    border: '2px solid rgba(255, 210, 0, 0.8)',
+                    borderRadius: '3px',
+                    cursor: 'pointer',
+                    zIndex: 10,
+                    pointerEvents: tool === 'select' ? 'auto' : 'none',
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    openHighlightEditor(h.id, h.content, Math.min(domX1, domX2), Math.max(domY1, domY2))
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault(); e.stopPropagation()
+                    setMenu({ x: e.clientX, y: e.clientY, items: [{ label: 'Delete highlight', danger: true, onClick: () => void remove(h.id) }] })
+                  }}
+                />
+              )
+            })}
+
+            {/* Text boxes */}
+            {texts.map((t) => {
+              const [domX, domY] = viewport.convertToViewportPoint(t.x, t.y)
+              const fontSizePx = t.fontSize * viewport.scale
+              // Explicit colour wins; otherwise contrast the page bg under the box.
+              const color = t.color ?? contrastColorAt(domX, domY, Math.max(fontSizePx * 6, 40), Math.max(fontSizePx * 1.4, 16))
+              return (
+                <PdfTextBox
+                  key={t.id}
+                  domX={domX}
+                  domY={domY}
+                  fontSizePx={fontSizePx}
+                  text={t.text}
+                  color={color}
+                  editing={!readOnly && editingTextId === t.id}
+                  interactive={!readOnly && tool === 'select'}
+                  onStartEdit={() => setEditingTextId(t.id)}
+                  onCommit={(val) => {
+                    if (!val.trim()) void remove(t.id)
+                    else void updateText(t.id, val)
+                    setEditingTextId(null)
+                  }}
+                  onMove={(newDomX, newDomY) => {
+                    const [pdfX, pdfY] = viewport.convertToPdfPoint(newDomX, newDomY)
+                    void writeText(t.id, pdfX, pdfY, t.fontSize, t.color)
+                  }}
+                  onContextMenu={(e) => onTextContextMenu(e, t.id)}
+                />
+              )
+            })}
+
+            {/* Reference pins */}
+            {!readOnly && unit && refs.map((ref) => {
+              const [vx, vy] = viewport.convertToViewportPoint(ref.x, ref.y)
+              return (
+                <button
+                  key={ref.id}
+                  type="button"
+                  className={styles.refDot}
+                  style={{ left: vx, top: vy, pointerEvents: tool === 'select' ? 'auto' : 'none' }}
+                  title="Reference pin"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    const token = buildDocRefToken(pdfIndex, pageNumber, ref.x / unit.width, ref.y / unit.height)
+                    const left = Math.max(0, Math.min(vx, viewport.width - 180))
+                    const top = Math.max(0, Math.min(vy, viewport.height - 140))
+                    setPinMenu({ left, top, token, id: ref.id })
+                  }}
+                />
+              )
+            })}
+
+            {!readOnly && pinMenu && (
               <div
-                key={h.id}
-                title={h.content || 'Highlight'}
-                style={{
-                  position: 'absolute',
-                  left: Math.min(domX1, domX2),
-                  top: Math.min(domY1, domY2),
-                  width: Math.abs(domX2 - domX1),
-                  height: Math.abs(domY2 - domY1),
-                  backgroundColor: 'rgba(255, 230, 0, 0.4)',
-                  border: '2px solid rgba(255, 210, 0, 0.8)',
-                  borderRadius: '3px',
-                  cursor: 'pointer',
-                  zIndex: 10,
-                  pointerEvents: tool === 'select' ? 'auto' : 'none',
-                }}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  openHighlightEditor(h.id, h.content, Math.min(domX1, domX2), Math.max(domY1, domY2))
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault(); e.stopPropagation()
-                  setMenu({ x: e.clientX, y: e.clientY, items: [{ label: 'Delete highlight', danger: true, onClick: () => void remove(h.id) }] })
-                }}
-              />
-            )
-          })}
-
-          {/* Text boxes */}
-          {viewport && texts.map((t) => {
-            const [domX, domY] = viewport.convertToViewportPoint(t.x, t.y)
-            const fontSizePx = t.fontSize * viewport.scale
-            // Explicit colour wins; otherwise contrast the page bg under the box.
-            const color = t.color ?? contrastColorAt(domX, domY, Math.max(fontSizePx * 6, 40), Math.max(fontSizePx * 1.4, 16))
-            return (
-              <PdfTextBox
-                key={t.id}
-                domX={domX}
-                domY={domY}
-                fontSizePx={fontSizePx}
-                text={t.text}
-                color={color}
-                editing={!readOnly && editingTextId === t.id}
-                interactive={!readOnly && tool === 'select'}
-                onStartEdit={() => setEditingTextId(t.id)}
-                onCommit={(val) => {
-                  if (!val.trim()) void remove(t.id)
-                  else void updateText(t.id, val)
-                  setEditingTextId(null)
-                }}
-                onMove={(newDomX, newDomY) => {
-                  if (!viewport) return
-                  const [pdfX, pdfY] = viewport.convertToPdfPoint(newDomX, newDomY)
-                  void writeText(t.id, pdfX, pdfY, t.fontSize, t.color)
-                }}
-                onContextMenu={(e) => onTextContextMenu(e, t.id)}
-              />
-            )
-          })}
-
-          {/* Reference pins */}
-          {!readOnly && viewport && refs.map((ref) => {
-            const [vx, vy] = viewport.convertToViewportPoint(ref.x, ref.y)
-            return (
-              <button
-                key={ref.id}
-                type="button"
-                className={styles.refDot}
-                style={{ left: vx, top: vy, pointerEvents: tool === 'select' ? 'auto' : 'none' }}
-                title="Reference pin"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  if (!page || !viewport) return
-                  const unit = page.getViewport({ scale: 1 })
-                  const token = buildDocRefToken(pdfIndex, pageNumber, ref.x / unit.width, ref.y / unit.height)
-                  const left = Math.max(0, Math.min(vx, viewport.width - 180))
-                  const top = Math.max(0, Math.min(vy, viewport.height - 140))
-                  setPinMenu({ left, top, token, id: ref.id })
-                }}
-              />
-            )
-          })}
-
-          {!readOnly && pinMenu && (
-            <div
-              className={styles.pinMenu}
-              style={{ left: pinMenu.left, top: pinMenu.top }}
-              // Keep the pointerdown off the overlay handler — it closes the
-              // popover (setPinMenu(null)) on pointerdown, which would unmount
-              // these buttons before their click (fired on pointerup) lands.
-              onPointerDown={(e) => e.stopPropagation()}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  void navigator.clipboard.writeText(pinMenu.token)
-                  toast.success('Reference copied')
-                  setPinMenu(null)
-                }}
+                className={styles.pinMenu}
+                style={{ left: pinMenu.left, top: pinMenu.top }}
+                // Keep the pointerdown off the overlay handler — it closes the
+                // popover (setPinMenu(null)) on pointerdown, which would unmount
+                // these buttons before their click (fired on pointerup) lands.
+                onPointerDown={(e) => e.stopPropagation()}
               >
-                Copy reference
-              </button>
-              {onAppendRef && (
                 <button
                   type="button"
                   onClick={() => {
-                    onAppendRef(pinMenu.token)
-                    toast.success('Appended to note')
+                    void navigator.clipboard.writeText(pinMenu.token)
+                    toast.success('Reference copied')
                     setPinMenu(null)
                   }}
                 >
-                  Append to note
+                  Copy reference
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  void remove(pinMenu.id)
-                  setPinMenu(null)
+                {onAppendRef && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onAppendRef(pinMenu.token)
+                      toast.success('Appended to note')
+                      setPinMenu(null)
+                    }}
+                  >
+                    Append to note
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    void remove(pinMenu.id)
+                    setPinMenu(null)
+                  }}
+                >
+                  Delete
+                </button>
+              </div>
+            )}
+
+            {/* Jump-back pulse — points at a `pdf:open` reference target */}
+            {pulsePos && <div ref={pulseRef} className={styles.refPulse} style={{ left: pulsePos[0], top: pulsePos[1] }} />}
+
+            {/* Active highlight drag box */}
+            {isSelecting && currentRect && (
+              <div
+                style={{
+                  position: 'absolute',
+                  left: currentRect.x,
+                  top: currentRect.y,
+                  width: currentRect.w,
+                  height: currentRect.h,
+                  backgroundColor: 'color-mix(in srgb, var(--accent) 30%, transparent)',
+                  border: '1px solid color-mix(in srgb, var(--accent) 80%, transparent)',
+                  pointerEvents: 'none',
+                  zIndex: 15,
                 }}
-              >
-                Delete
-              </button>
-            </div>
-          )}
+              />
+            )}
 
-          {/* Jump-back pulse — points at a `pdf:open` reference target */}
-          {pulse && viewport && (() => {
-            const [vx, vy] = viewport.convertToViewportPoint(pulse.x, pulse.y)
-            return <div className={styles.refPulse} style={{ left: vx, top: vy }} />
-          })()}
-
-          {/* Active highlight drag box */}
-          {isSelecting && currentRect && (
-            <div
-              style={{
-                position: 'absolute',
-                left: currentRect.x,
-                top: currentRect.y,
-                width: currentRect.w,
-                height: currentRect.h,
-                backgroundColor: 'color-mix(in srgb, var(--accent) 30%, transparent)',
-                border: '1px solid color-mix(in srgb, var(--accent) 80%, transparent)',
-                pointerEvents: 'none',
-                zIndex: 15,
-              }}
-            />
-          )}
-
-          {/* Inline highlight-note editor — lives inside the viewer overlay */}
-          {editingHl && (
-            <input
-              className={styles.hlNoteInput}
-              autoFocus
-              value={editingHl.draft}
-              placeholder="Add a note for this highlight…"
-              style={{ position: 'absolute', left: editingHl.left, top: editingHl.top, zIndex: 30 }}
-              onChange={(e) => setEditingHl((cur) => (cur ? { ...cur, draft: e.target.value } : cur))}
-              onPointerDown={(e) => e.stopPropagation()}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') { e.preventDefault(); commitHighlightNote() }
-                else if (e.key === 'Escape') { e.preventDefault(); setEditingHl(null) }
-              }}
-              onBlur={commitHighlightNote}
-            />
-          )}
-        </div>
-      </div>
-
-      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+            {/* Inline highlight-note editor — lives inside the viewer overlay */}
+            {editingHl && (
+              <input
+                className={styles.hlNoteInput}
+                autoFocus
+                value={editingHl.draft}
+                placeholder="Add a note for this highlight…"
+                style={{ position: 'absolute', left: editingHl.left, top: editingHl.top, zIndex: 30 }}
+                onChange={(e) => setEditingHl((cur) => (cur ? { ...cur, draft: e.target.value } : cur))}
+                onPointerDown={(e) => e.stopPropagation()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') { e.preventDefault(); commitHighlightNote() }
+                  else if (e.key === 'Escape') { e.preventDefault(); setEditingHl(null) }
+                }}
+                onBlur={commitHighlightNote}
+              />
+            )}
+          </div>
+        </>
+      )}
     </div>
   )
 }

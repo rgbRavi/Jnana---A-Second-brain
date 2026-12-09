@@ -8,7 +8,7 @@
 // remark/mdast (react-markdown's AST) are different ecosystems with no
 // shared parsing code, only shared *patterns*.
 //
-// Defines three inline node types: `JnanaWikilink`, `JnanaTimestamp`, and
+// Defines four inline node types: `JnanaWikilink`, `JnanaTimestamp`, and
 // `JnanaDocRef`. Nodes only carry position (from/to) — LiveEditor.decorations.tsx
 // re-slices the source text and re-matches the same anchored regex to recover
 // the title / kind / index / time / page / coords, which is the normal way
@@ -19,16 +19,29 @@ import type { MarkdownConfig } from '@lezer/markdown'
 import {
   audioTimestampAnchored,
   docRefAnchored,
+  noteEmbedAnchored,
   simpleTimestampAnchored,
   videoTimestampAnchored,
   wikilinkAnchored,
 } from './tokenPatterns'
 
 const OPEN_BRACKET = '['.charCodeAt(0)
+const BANG = '!'.charCodeAt(0)
 
 export const lezerJnana: MarkdownConfig = {
-  defineNodes: ['JnanaWikilink', 'JnanaTimestamp', 'JnanaDocRef'],
+  defineNodes: ['JnanaWikilink', 'JnanaTimestamp', 'JnanaDocRef', 'JnanaNoteEmbed'],
   parseInline: [
+    {
+      name: 'JnanaNoteEmbed',
+      // `![[Note]]` — must beat the built-in Image parser (also starts at `!`).
+      before: 'Image',
+      parse(cx, next, pos) {
+        if (next !== BANG) return -1
+        const m = noteEmbedAnchored().exec(cx.slice(pos, cx.end))
+        if (!m || !m[1].trim()) return -1
+        return cx.addElement(cx.elt('JnanaNoteEmbed', pos, pos + m[0].length))
+      },
+    },
     {
       name: 'JnanaTokens',
       // Run before the standard Link parser so `[[Title]]`/`[V0::…]` aren't

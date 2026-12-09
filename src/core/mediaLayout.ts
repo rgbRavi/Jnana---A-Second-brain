@@ -14,6 +14,8 @@ export type MediaAlignment = 'left' | 'center' | 'right'
 export interface MediaLayout {
   /** Pixel width of the embed. Height follows from the media's own aspect ratio. */
   width?: number
+  /** Pixel height — only note embeds (resizable boxes) use it; `mediaLayoutStyle` ignores it, the box applies it. */
+  height?: number
   alignment?: MediaAlignment
   caption?: string
 }
@@ -39,6 +41,37 @@ export function mediaLayoutStyle(layout: MediaLayout | undefined): CSSProperties
  *  this is the named seam both renderers use so the mapping lives in one place. */
 export function alignmentTextAlign(alignment: MediaAlignment | undefined): MediaAlignment | undefined {
   return alignment
+}
+
+export const ROW_GAP_PX = 8
+/** Share-weight for an embed with no saved width (its natural size isn't known up front). */
+const DEFAULT_MEDIA_WEIGHT = 480
+
+/** An embed's weight in a shared row: its saved width, else a nominal one. */
+export function mediaWeight(layout: MediaLayout | undefined): number {
+  return layout?.width ?? DEFAULT_MEDIA_WEIGHT
+}
+
+/** Sizing for one of `rowSize` embeds sharing a markdown line (`rowTotal` = the
+ *  row's summed weights). Each is capped at its weight's share of the line, so
+ *  a row that fits shows every embed at its own width, and one that wouldn't
+ *  shrinks them all in proportion — side by side, never wrapping. Applied to
+ *  the editor's frame and read-mode's row wrapper alike. */
+export function mediaRowStyle(rowSize: number, weight: number, rowTotal: number): CSSProperties | undefined {
+  if (rowSize < 2 || rowTotal <= 0) return undefined
+  return {
+    maxWidth: `calc((100% - ${rowSize * ROW_GAP_PX}px) * ${weight / rowTotal})`,
+    marginInlineEnd: ROW_GAP_PX,
+  }
+}
+
+/** The saved width that makes an embed *show* `display` px in a row whose other
+ *  embeds weigh `rest` in total, given `available` px (line minus gaps). While
+ *  the row fits that's `display` itself; past that, every embed shrinks in
+ *  proportion, so the width has to outgrow what's shown — the inverse of
+ *  `available * w / (w + rest) = display`. */
+export function rowWidthForDisplay(display: number, rest: number, available: number): number {
+  return display + rest <= available ? display : (display * rest) / (available - display)
 }
 
 interface MediaLayoutRow {

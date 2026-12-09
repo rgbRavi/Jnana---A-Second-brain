@@ -11,11 +11,11 @@ import Styles from './NotesView.module.css'
 
 /**
  * The Notes route shell: the **Notes** gallery (browse/filter/sort — the library)
- * or **Working Notes** (tabbed, splittable editor — the desk). The sub-view is
- * switched from the Sidebar (Notes / Working Notes entries) and Ctrl+Shift+E, not
+ * or **Desk** (tabbed, splittable editor — the desk). The sub-view is
+ * switched from the Sidebar (Notes / Desk entries) and Ctrl+Shift+E, not
  * from anything on this page; it and the layout persist across restart via the
  * module store. A gallery card opens a read-only peek; the card's pencil (or a
- * wikilink) opens the note in Working Notes (openNoteInWorking).
+ * wikilink) opens the note on the Desk (openNoteInWorking).
  */
 export default function NotesView() {
   const sub = useNotesSubView()

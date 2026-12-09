@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 import { describe, it, expect } from 'vitest'
-import { shouldRefresh, selectRules, DEFAULT_ADVANCED_AI, type AdvancedAiSettings } from './ruleEngine'
+import { shouldRefresh, selectRules, refreshState, type InjectionMark, DEFAULT_ADVANCED_AI, type AdvancedAiSettings } from './ruleEngine'
 import type { AiRule } from '../../types'
 
 const cfg = (o: Partial<AdvancedAiSettings> = {}): AdvancedAiSettings => ({ ...DEFAULT_ADVANCED_AI, ...o })
@@ -45,5 +45,35 @@ describe('selectRules', () => {
 describe('web settings', () => {
   it('defaults web answers to checked citations', () => {
     expect(DEFAULT_ADVANCED_AI.webCitations).toBe('checked')
+  })
+})
+
+describe('refreshState', () => {
+  const c = cfg({ refreshStrategy: 'counters', everyNTurns: 4, tokenThreshold: 1e9 })
+  it('refreshes exactly at turns 4, 8, 12', () => {
+    let mark: InjectionMark | undefined
+    const fired: number[] = []
+    for (let t = 1; t <= 12; t++) {
+      if (shouldRefresh(refreshState(mark, 'c1', t, t * 10), c)) {
+        fired.push(t)
+        mark = { convId: 'c1', turn: t, tokens: t * 10 }
+      }
+    }
+    expect(fired).toEqual([4, 8, 12])
+  })
+  it('a different conversation ignores the mark', () => {
+    const mark = { convId: 'a', turn: 8, tokens: 500 }
+    expect(refreshState(mark, 'b', 3, 600)).toEqual({ turnIndex: 3, approxTokens: 600, lastInjectedTurn: 0 })
+  })
+  it('measures tokens since the mark', () => {
+    const mark = { convId: 'a', turn: 4, tokens: 2000 }
+    expect(refreshState(mark, 'a', 5, 2500)).toEqual({ turnIndex: 5, approxTokens: 500, lastInjectedTurn: 4 })
+    expect(refreshState(mark, 'a', 5, 100).approxTokens).toBe(0)
+  })
+})
+
+describe('refreshState stale mark', () => {
+  it('ignores a mark from the future (history was truncated by edit/retry)', () => {
+    expect(refreshState({ convId: 'c', turn: 8, tokens: 100 }, 'c', 5, 400).lastInjectedTurn).toBe(0)
   })
 })

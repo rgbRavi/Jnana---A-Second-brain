@@ -6,6 +6,7 @@
 // opens it, and Settings → General (Replay the tour) or Developer can open it on demand.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { COMFORTS, ROLES, selectSteps, type StepId } from '../../core/onboarding/steps'
 import {
   completeOnboarding,
@@ -14,9 +15,34 @@ import {
   useOnboardingOpen,
   useOnboardingState,
 } from '../../hooks/useOnboarding'
+import { openComposer } from '../editor/NoteCreator'
 import { STEP_ART } from './OnboardingArt'
 import { COMFORT_COPY, ROLE_COPY, STEP_COPY } from './OnboardingContent'
 import styles from './Onboarding.module.css'
+
+// Own component so useNavigate (needs a Router) only runs on the finish card.
+function FinishExtras({ role, comfort }: { role: string | null; comfort: string | null }) {
+  const navigate = useNavigate()
+  const go = (path: string) => {
+    completeOnboarding()
+    navigate(path)
+  }
+  if (comfort !== 'power' && role !== 'student') return null
+  return (
+    <div className={styles.extras}>
+      {comfort === 'power' && (
+        <button type="button" className={styles.secondaryBtn} onClick={() => go('/settings/data')}>
+          Import my notes
+        </button>
+      )}
+      {role === 'student' && (
+        <button type="button" className={styles.secondaryBtn} onClick={() => go('/settings/ai')}>
+          Set up AI
+        </button>
+      )}
+    </div>
+  )
+}
 
 export function OnboardingOverlay() {
   const state = useOnboardingState()
@@ -149,14 +175,19 @@ export function OnboardingOverlay() {
         aria-label="Getting started with Jnana"
         tabIndex={-1}
       >
-        <div className={styles.dots}>
-          {deck.map((id, i) => (
-            <span
-              key={id}
-              data-testid="onboarding-dot"
-              className={`${styles.dot} ${i === index ? styles.dotActive : ''}`}
-            />
-          ))}
+        <div className={styles.progress}>
+          <div className={styles.dots}>
+            {deck.map((id, i) => (
+              <span
+                key={id}
+                data-testid="onboarding-dot"
+                className={`${styles.dot} ${i === index ? styles.dotActive : ''}`}
+              />
+            ))}
+          </div>
+          <span className={styles.counter}>
+            {index + 1} of {deck.length}
+          </span>
         </div>
 
         {/* Everything that varies in height lives in one scroll region, so the
@@ -200,28 +231,44 @@ export function OnboardingOverlay() {
             </div>
           )}
 
-          {/* `margin-top: auto` parks the figure at the foot of the scroll
-              region, so the slack a short card leaves is where it lands. */}
+          {isLast && <FinishExtras role={state.role} comfort={state.comfort} />}
+
           {art && <div className={styles.art}>{art}</div>}
         </div>
 
         <footer className={styles.footer}>
-          <button type="button" className={styles.ghostBtn} onClick={skipOnboarding}>
-            Skip onboarding
-          </button>
+          {isLast ? (
+            <span />
+          ) : (
+            <button type="button" className={styles.ghostBtn} onClick={skipOnboarding}>
+              Skip tour
+            </button>
+          )}
           <div className={styles.footerRight}>
             {index > 0 && (
               <button type="button" className={styles.secondaryBtn} onClick={back}>
                 Back
               </button>
             )}
+            {isLast && (
+              <button type="button" className={styles.secondaryBtn} onClick={next}>
+                Start using Jnana
+              </button>
+            )}
             <button
               type="button"
               className={styles.primaryBtn}
               disabled={!canAdvance}
-              onClick={next}
+              onClick={
+                isLast
+                  ? () => {
+                      completeOnboarding()
+                      openComposer()
+                    }
+                  : next
+              }
             >
-              {isLast ? 'Start using Jnana' : 'Next'}
+              {isLast ? 'Write my first note' : 'Next'}
             </button>
           </div>
         </footer>

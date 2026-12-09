@@ -3,7 +3,7 @@
 
 import { invoke } from '../ipc'
 import { eventBus } from '../../lib/eventBus'
-import type { AiConfig, AiProviderKind, TranscriptionProviderKind } from '../../types'
+import type { AiConfig, AiProviderKind, TranscriptionProviderKind, WebSearchProviderKind } from '../../types'
 
 /** Pre-Rust-storage location of the config; cleared on load. */
 const LEGACY_STORAGE_KEY = 'jnana.ai.config'
@@ -108,6 +108,14 @@ export function hasWebSearch(config: AiConfig): boolean {
     : !!config.hasWebSearchApiKey
 }
 
+/** Whether transcription is set up: AI on, and a saved key or a server other than
+ *  OpenAI's. Says nothing about whether that server is running. */
+export function hasTranscription(config: AiConfig): boolean {
+  const url = config.transcriptionBaseUrl.trim()
+  const ownServer = url !== '' && url !== TRANSCRIPTION_DEFAULTS.openai.transcriptionBaseUrl
+  return config.enabled && (ownServer || !!config.hasTranscriptionApiKey)
+}
+
 /** Old localStorage config (incl. keys) is obsolete — the Rust store + its
  * file migration own the config now; just clear the stale browser copy. */
 function clearLegacyConfig(): void {
@@ -115,6 +123,8 @@ function clearLegacyConfig(): void {
 }
 
 const asKind = (v: unknown): AiProviderKind => (v === 'openai' ? 'openai' : 'ollama')
+
+const OTHER_WEB_SEARCH_PROVIDERS: readonly WebSearchProviderKind[] = ['tavily', 'searxng', 'ollama', 'exa']
 
 /**
  * Config is persisted on the Rust side (`ai_config.json`). API keys are
@@ -155,10 +165,9 @@ export function fromStoredConfig(stored: Partial<AiConfig>): AiConfig {
     embeddingProvider: asKind(stored.embeddingProvider),
     transcriptionProvider: stored.transcriptionProvider === 'local' ? 'local' : 'openai',
     deepResearchProvider: asKind(stored.deepResearchProvider),
-    webSearchProvider:
-      stored.webSearchProvider === 'tavily' || stored.webSearchProvider === 'searxng'
-        ? stored.webSearchProvider
-        : 'brave',
+    webSearchProvider: OTHER_WEB_SEARCH_PROVIDERS.includes(stored.webSearchProvider as WebSearchProviderKind)
+      ? (stored.webSearchProvider as WebSearchProviderKind)
+      : 'brave',
     // Keys are write-only — always blank on load.
     chatApiKey: '',
     embeddingApiKey: '',

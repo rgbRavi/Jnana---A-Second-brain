@@ -50,7 +50,8 @@
   min-width: 0;
 }
 
-.sidebarLogo h1 {
+.wordmarkTitle {
+  display: block;
   font-size: 1.125rem;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -60,6 +61,7 @@
 }
 
 .logoMark {
+  line-height: 0;
   display: flex;
   align-items: center;
   color: var(--accent);
@@ -157,8 +159,52 @@
 .workingBadge {
   background: var(--surface-3);
   padding: 2px 6px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   font-size: 0.75rem;
+}
+
+/* Collapsed rail: the open-note count sits on the icon (the .label that holds .workingBadge is hidden). */
+.navIconBadged {
+  position: relative;
+}
+
+.railBadge {
+  position: absolute;
+  top: -6px;
+  right: -8px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-lg);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
+  font-family: var(--font-body);
+}
+
+/* Plugin actions sit in their own group below the routes; the divider stays when collapsed. */
+.pluginGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin-top: 0.4rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--border);
+}
+
+.groupLabel {
+  padding: 0 0.8rem 0.2rem;
+  font-size: 0.75rem;
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-3);
 }
 
 .sidebarNavItem {
@@ -184,7 +230,7 @@
 }
 
 .sidebarNavItem:hover {
-  background: rgba(var(--wash-rgb), 0.05);
+  background: var(--surface-hover);
   color: var(--text-1);
 }
 
@@ -206,8 +252,7 @@
   color: var(--sidebar-quicknote-color, var(--text-1));
 }
 
-.quickNoteItem:hover,
-.quickNoteItem.active {
+.quickNoteItem:hover {
   color: var(--sidebar-quicknote-color, var(--text-1));
 }
 
@@ -262,7 +307,7 @@
 
 .wsDisclosure:hover {
   color: var(--text-1);
-  background: rgba(var(--wash-rgb), 0.06);
+  background: var(--surface-hover);
 }
 
 .wsDisclosure svg {
@@ -333,7 +378,7 @@
 }
 
 .openWsClose:hover {
-  background: rgba(var(--wash-rgb), 0.06);
+  background: var(--surface-hover);
   color: var(--danger);
 }
 
@@ -385,7 +430,7 @@
   font-size: 0.8125rem;
   font-family: var(--font-body);
   cursor: pointer;
-  transition: transform var(--dur-fast) cubic-bezier(0.34, 1.56, 0.64, 1), all var(--dur-fast) var(--motion-ease);
+  transition: transform var(--dur-fast) cubic-bezier(0.34, 1.56, 0.64, 1), border-color var(--dur-fast) var(--motion-ease), color var(--dur-fast) var(--motion-ease);
 }
 
 .transcribeToggle:hover {
@@ -396,6 +441,9 @@
 .transcribeToggle:active {
   transform: scale(0.97);
 }
+
+.transcribeWarn { color: var(--warning); flex-shrink: 0; }
+.transcribeOk { color: var(--success); flex-shrink: 0; }
 
 .transcribeChevron {
   margin-left: auto;
@@ -423,10 +471,9 @@
 }
 
 .transcribeTray {
-  position: absolute;
-  bottom: calc(100% - 0.25rem);
-  left: 0;
-  right: 0;
+  position: fixed;
+  z-index: 10000;
+  max-width: calc(100vw - 16px);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);

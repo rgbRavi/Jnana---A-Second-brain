@@ -109,7 +109,8 @@ pub async fn convert_to_pdf(file_path: String) -> Result<String, String> {
     let out_file = out_dir.join(out_name);
     let mut success = false;
 
-    // 1. Try LibreOffice (PATH, then standard install locations).
+    // LibreOffice only (PATH, then standard install locations). Pandoc is no fallback:
+    // it needs a separate PDF engine, and LibreOffice isn't one it accepts.
     for candidate in SOFFICE_CANDIDATES {
         let mut cmd = Command::new(candidate);
         // Pass paths as OsStr via .arg() rather than to_str().unwrap() so a
@@ -128,28 +129,37 @@ pub async fn convert_to_pdf(file_path: String) -> Result<String, String> {
         }
     }
 
-    // 2. Pandoc fallback — explicitly request the libreoffice PDF engine so
-    //    Pandoc never falls through to pdflatex/MikTeX which prompts for package installs.
     if !success || !out_file.exists() {
-        let mut pdf_cmd = Command::new(pandoc_program());
-        pdf_cmd
-            .arg(&file_path)
-            .arg("-o")
-            .arg(&out_file)
-            .arg("--pdf-engine=libreoffice");
-        if let Ok(status) = pdf_cmd.status() {
-            if status.success() {
-                success = true;
-            }
-        }
-    }
-
-    if !success || !out_file.exists() {
-        log::error!("convert_to_pdf: no converter (LibreOffice/Pandoc) succeeded for {}", file_path);
-        return Err("Failed to convert document to PDF. Ensure LibreOffice or Pandoc+PDFEngine is installed and in your system PATH.".to_string());
+        log::error!("convert_to_pdf: LibreOffice missing or failed");
+        return Err("Converting to PDF needs LibreOffice, which wasn't found or couldn't read this file. Extracting the text works without it for .docx and .odt files.".to_string());
     }
 
     Ok(out_file.to_string_lossy().to_string())
+}
+
+/// Largest XML part read out of a document: a guard against a zip bomb.
+const MAX_DOCUMENT_XML: u64 = 100 * 1024 * 1024;
+
+/// The main XML part of a DOCX or ODT, which core/documentText.ts turns into text.
+#[tauri::command]
+pub async fn read_document_xml(file_path: String) -> Result<String, String> {
+    use std::io::Read;
+    let ext = Path::new(&file_path).extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    let part = match ext.as_str() {
+        "docx" => "word/document.xml",
+        "odt" => "content.xml",
+        _ => return Err("Only .docx and .odt files are supported.".to_string()),
+    };
+    let file = std::fs::File::open(&file_path).map_err(|e| format!("Failed to open the document: {e}"))?;
+    let damaged = |_| "The document is damaged or password-protected.".to_string();
+    let mut zip = zip::ZipArchive::new(file).map_err(damaged)?;
+    let entry = zip.by_name(part).map_err(damaged)?;
+    let mut xml = String::new();
+    let read = entry.take(MAX_DOCUMENT_XML + 1).read_to_string(&mut xml).map_err(|_| "The document is damaged.".to_string())?;
+    if read as u64 > MAX_DOCUMENT_XML {
+        return Err("The document is too large.".to_string());
+    }
+    Ok(xml)
 }
 
 #[tauri::command]
@@ -292,6 +302,25 @@ mod tests {
     /// A GUI app often doesn't inherit the shell PATH (macOS apps opened from
     /// Finder never see Homebrew; the Windows installer doesn't add LibreOffice
     /// to PATH), so conversion probes each platform's standard install too.
+    #[test]
+    fn reads_the_main_part_of_a_document() {
+        use std::io::Write;
+        let path = |ext: &str| std::env::temp_dir().join(format!("jnana-doc-{}.{ext}", std::process::id()));
+        let read = |p: &Path| tauri::async_runtime::block_on(read_document_xml(p.to_string_lossy().to_string()));
+        for (ext, part) in [("docx", "word/document.xml"), ("odt", "content.xml")] {
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(path(ext)).unwrap());
+            zip.start_file(part, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(b"<x>hi</x>").unwrap();
+            zip.finish().unwrap();
+            assert_eq!(read(&path(ext)).unwrap(), "<x>hi</x>");
+        }
+        std::fs::write(path("docx"), b"not a zip").unwrap();
+        assert!(read(&path("docx")).is_err());
+        assert!(read(&path("txt")).is_err());
+        let _ = std::fs::remove_file(path("docx"));
+        let _ = std::fs::remove_file(path("odt"));
+    }
+
     #[test]
     fn soffice_candidates_cover_every_platform() {
         for expected in [

@@ -1,0 +1,67 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Copyright (c) 2026 Jnana Project */
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.bar {
+  display: flex;
+  padding: 2px 8px;
+}
+
+.approve {
+  border: 1px solid var(--border-control);
+  background: transparent;
+  color: var(--text-1);
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm, 6px);
+  cursor: pointer;
+}
+.approve:hover:not(:disabled) {
+  background: var(--surface-hover-strong);
+}
+.approve:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  font-size: 0.82rem;
+  color: var(--text-2);
+  border-radius: var(--radius-sm, 6px);
+  cursor: pointer;
+  min-width: 0;
+}
+.row:hover {
+  background: var(--surface-hover-strong);
+  color: var(--text-1);
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty {
+  padding: 4px 8px;
+  font-size: 0.78rem;
+  color: var(--text-3);
+}
+
+.banner {
+  font-size: 0.78rem;
+  color: var(--text-2);
+}

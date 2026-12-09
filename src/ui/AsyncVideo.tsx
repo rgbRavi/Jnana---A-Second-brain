@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useState, useEffect, useRef } from 'react'
-import { assetUrl } from '../core/notes'
+import { mediaUrl } from '../core/notes'
 
 interface Props {
   filename: string
@@ -64,7 +64,7 @@ export function AsyncVideo({ filename, className, controls = true, preload = 'me
     <div ref={containerRef} style={{ width: '100%' }}>
       <video
         ref={videoRef}
-        src={assetUrl(filename)}
+        src={mediaUrl(filename)}
         controls={controls}
         preload={preload}
         className={className}

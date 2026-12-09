@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Jnana Project
+
+// Rust-calling service for agent review folders (staged notes) and persisted
+// background-run records. Run rows travel with steps/transcript as JSON strings.
+
+import { invoke } from './ipc'
+import { DEFAULT_VAULT_ID, type Folder, type Note } from '../types'
+import type { AgentRun } from './ai/agent/agents'
+import { eventBus } from '../lib/eventBus'
+import { toast } from '../lib/toast'
+import { log } from '../lib/logger'
+import { listFolders } from './folders'
+import { inferTags, isAutoTag } from './tags'
+import { saveNote } from './notes'
+
+export async function createReviewFolder(vaultId: string, name: string, runId: string): Promise<Folder> {
+  const f = await invoke<Folder>('create_review_folder', { vaultId, name, runId })
+  eventBus.emit('folder:changed', { id: f.id })
+  return f
+}
+
+export async function createStagedNote(folderId: string, title: string, content: string, tags: string[]): Promise<Note> {
+  const n = await invoke<Note>('create_staged_note', { folderId, title, content, tags })
+  eventBus.emit('review:changed', { folderId })
+  return n
+}
+
+export function listStagedNotes(folderId: string): Promise<Note[]> {
+  return invoke<Note[]>('list_staged_notes', { folderId })
+}
+
+export async function approveReviewFolder(folderId: string): Promise<Note[]> {
+  const approved = await invoke<Note[]>('approve_review_folder', { folderId })
+  const notes: Note[] = []
+  for (const note of approved) {
+    try {
+      const auto = await inferTags(note)
+      // saveNote emits note:saved itself.
+      notes.push(await saveNote({ ...note, tags: [...auto, ...note.tags.filter((t) => !isAutoTag(t))] }))
+    } catch (e) {
+      log.error('Tagging approved note failed', e)
+      eventBus.emit('note:saved', note)
+      notes.push(note)
+    }
+  }
+  eventBus.emit('folder:changed', { id: folderId })
+  eventBus.emit('review:changed', { folderId })
+  return notes
+}
+
+export async function discardStagedNote(id: string, folderId: string): Promise<void> {
+  await invoke<void>('discard_staged_note', { id })
+  eventBus.emit('review:changed', { folderId })
+}
+
+export async function discardReviewFolder(folderId: string): Promise<number> {
+  const n = await invoke<number>('discard_review_folder', { folderId })
+  eventBus.emit('folder:deleted', { id: folderId })
+  eventBus.emit('review:changed', { folderId })
+  return n
+}
+
+export function expireReviewFolders(): Promise<number> {
+  return invoke<number>('expire_review_folders')
+}
+
+type WireRun = Omit<AgentRun, 'steps' | 'transcript'> & { steps: string; transcript: string }
+
+export async function saveAgentRun(run: AgentRun): Promise<void> {
+  const wire: WireRun = { ...run, steps: JSON.stringify(run.steps), transcript: JSON.stringify(run.transcript) }
+  await invoke<void>('save_agent_run', { run: wire })
+}
+
+export async function listAgentRuns(): Promise<AgentRun[]> {
+  const rows = await invoke<WireRun[]>('list_agent_runs')
+  return rows.map((r) => ({ ...r, steps: JSON.parse(r.steps), transcript: JSON.parse(r.transcript) }))
+}
+
+export async function deleteAgentRun(id: string): Promise<void> {
+  await invoke<void>('delete_agent_run', { id })
+}
+
+export function markInterruptedRuns(): Promise<number> {
+  return invoke<number>('mark_interrupted_runs')
+}
+
+export const isReviewFolder = (f: Folder): boolean => f.reviewExpiresAt != null
+
+const DAY = 86_400_000
+export const reviewDaysLeft = (expiresAt: number, now: number): number =>
+  Math.max(0, Math.ceil((expiresAt - now) / DAY))
+
+/** Staged notes whose title (trimmed, case-insensitive) matches a live note in the same vault. */
+export function titleClashes(staged: Note[], live: Note[]): Note[] {
+  const key = (n: Note) => `${n.vaultId ?? DEFAULT_VAULT_ID}\u0000${n.title.trim().toLowerCase()}`
+  const taken = new Set(live.map(key))
+  return staged.filter((n) => taken.has(key(n)))
+}
+
+/** Expire overdue review folders (notes go to Trash) and warn about ones expiring soon. Never throws. */
+export async function runReviewSweep(now = Date.now()): Promise<void> {
+  try {
+    const n = await expireReviewFolders()
+    if (n > 0) {
+      toast.info(n === 1
+        ? '1 unapproved review folder expired \u2014 its notes are in Trash.'
+        : `${n} unapproved review folders expired \u2014 their notes are in Trash.`)
+    }
+    const soon = (await listFolders()).filter(
+      (f) => isReviewFolder(f) && reviewDaysLeft(f.reviewExpiresAt as number, now) <= 3,
+    ).length
+    if (soon > 0) toast.info(soon === 1 ? '1 review folder expires within 3 days.' : `${soon} review folders expire within 3 days.`)
+  } catch (e) {
+    log.error('Review folder sweep failed', e)
+  }
+}

@@ -58,8 +58,10 @@ export interface MotionApi {
   /** DOM event anywhere inside an anchor. Returns an unsubscribe. */
   listen(anchor: string, type: string, handler: (el: HTMLElement, event: Event) => void): () => void
   every(ms: number, fn: () => void): () => void
-  /** Fires once after `ms` without pointer/keyboard input; re-arms on input. */
-  idle(ms: number, fn: () => void): () => void
+  /** Fires once after `ms` without pointer/keyboard input; re-arms on input.
+   *  `onWake` runs on the first input after `fn` fired — use it to dismiss an
+   *  idle effect. It runs even under reduced motion, so dismissal never fails. */
+  idle(ms: number, fn: () => void, onWake?: () => void): () => void
   /** Claim an app moment (an event name, e.g. `note:trashing`). Only one claimant
    *  plays per moment — the user's pick, else third-party over built-in. Returns
    *  an unclaim. Prefer this over `ctx.bus.on` for anything you animate. (v2) */
@@ -370,12 +372,28 @@ export function createMotionApi(pluginId: string, opts?: { builtin?: boolean }):
       return track(s, () => clearInterval(id))
     },
 
-    idle: (ms, fn) => {
+    idle: (ms, fn, onWake) => {
       if (!register()) return () => {}
       const wait = clampEveryMs(ms)
-      const fire = () => run(s, fn)
+      let fired = false
+      const fire = () => {
+        fired = true
+        run(s, fn)
+      }
       let timer = setTimeout(fire, wait)
       const poke = () => {
+        if (fired) {
+          fired = false
+          // Teardown, not motion: runs even under reduced motion (which refuses
+          // `run`), or an idle overlay could never be dismissed.
+          if (onWake && !s.dead) {
+            try {
+              onWake()
+            } catch (err) {
+              fault(s, err)
+            }
+          }
+        }
         clearTimeout(timer)
         timer = setTimeout(fire, wait)
       }

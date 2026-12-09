@@ -31,6 +31,10 @@ export interface Folder {
   vaultId: string
   createdAt: number
   updatedAt: number
+  /** Set on agent review folders: when the staged notes auto-expire (ms epoch). */
+  reviewExpiresAt?: number | null
+  /** The agent run that produced this review folder. */
+  agentRunId?: string | null
 }
 
 /** An Obsidian-style vault — the top-level container. Each note and folder
@@ -65,20 +69,14 @@ export interface Workspace {
   vaultId: string
   createdAt: number
   updatedAt: number
+  /** When it was archived (ms epoch); null/absent = active. */
+  archivedAt?: number | null
 }
 
 /** A note's membership in a workspace, with the per-workspace pin flag. */
 export interface WorkspaceNote {
   noteId: string
   pinned: boolean
-}
-
-/** A lightweight sub-group inside a workspace. */
-export interface Collection {
-  id: string
-  workspaceId: string
-  name: string
-  createdAt: number
 }
 
 /** A persisted AI-chat conversation (history). `messages`/`scope` are JSON strings. */
@@ -216,7 +214,7 @@ export interface Annotation {
 export type AiProviderKind = 'openai' | 'ollama'
 
 /** Web search backend used by Web quizzes and answer rechecks. */
-export type WebSearchProviderKind = 'brave' | 'tavily' | 'searxng'
+export type WebSearchProviderKind = 'brave' | 'tavily' | 'searxng' | 'ollama' | 'exa'
 
 /** Transcription backend: OpenAI cloud, or a local OpenAI-compatible Whisper server. */
 export type TranscriptionProviderKind = 'openai' | 'local'

@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { useState } from 'react'
+import { Bot, ChevronDown } from 'lucide-react'
 import type { AgentStep } from '../../core/ai'
+import { plural } from '../../lib/plural'
+import styles from './Ai.module.css'
 
 const ICON: Record<string, string> = {
   search_notes: '🔍',
@@ -22,57 +26,41 @@ function label(step: AgentStep): string {
   return hint ? `${step.tool}: ${String(hint).slice(0, 48)}` : step.tool
 }
 
-/** The agent's trace: the model's reasoning for each round, then the tool it ran. */
-export function AgentSteps({ steps }: { steps: AgentStep[] }) {
+/**
+ * The agent's trace (its reasoning for each round, then the tool it ran), folded
+ * like a reasoning model's thinking: while it works, an animated "Working…" over
+ * the latest step; once done, "Worked through N steps", expandable to the lot.
+ */
+export function AgentSteps({ steps, live }: { steps: AgentStep[]; live: boolean }) {
+  const [open, setOpen] = useState(false)
   if (!steps.length) return null
+  const shown = open ? steps : live ? steps.slice(-1) : []
   let lastThought = ''
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginBottom: '0.5rem', width: '100%' }}>
-      {steps.map((s, i) => {
-        const thought = s.thought?.trim() ?? ''
-        const showThought = thought !== '' && thought !== lastThought
-        if (thought) lastThought = thought
-        return (
-          <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-            {showThought && (
-              <div
-                style={{
-                  fontSize: '0.78rem',
-                  color: 'var(--text-2)',
-                  lineHeight: 1.45,
-                  whiteSpace: 'pre-wrap',
-                  borderLeft: '2px solid var(--accent)',
-                  paddingLeft: '0.6rem',
-                }}
-              >
-                {thought}
+    <div className={styles.thinking} style={{ width: '100%' }}>
+      <button type="button" className={styles.thinkingToggle} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Bot size={13} aria-hidden />
+        <span className={live ? styles.liveLabel : undefined}>{live ? 'Working…' : `Worked through ${plural(steps.length, 'step')}`}</span>
+        <ChevronDown size={13} aria-hidden className={open ? styles.thinkingChevronOpen : undefined} />
+      </button>
+      {shown.length > 0 && (
+        <div className={styles.stepsBody}>
+          {shown.map((s, i) => {
+            const thought = s.thought?.trim() ?? ''
+            const showThought = thought !== '' && thought !== lastThought
+            if (thought) lastThought = thought
+            return (
+              <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                {showThought && <div className={styles.stepThought}>{thought}</div>}
+                <span title={s.result.slice(0, 400)} className={styles.stepChip}>
+                  <span aria-hidden>{ICON[s.tool] ?? '•'}</span>
+                  {label(s)}
+                </span>
               </div>
-            )}
-            <span
-              title={s.result.slice(0, 400)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                alignSelf: 'flex-start',
-                background: 'var(--surface-2)',
-                border: '1px solid var(--border)',
-                borderRadius: '999px',
-                padding: '0.15rem 0.6rem',
-                fontSize: '0.7rem',
-                color: 'var(--text-3)',
-                maxWidth: '320px',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              <span aria-hidden>{ICON[s.tool] ?? '•'}</span>
-              {label(s)}
-            </span>
-          </div>
-        )
-      })}
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }

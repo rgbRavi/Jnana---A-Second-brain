@@ -53,3 +53,6 @@ if (!Range.prototype.getClientRects) {
     Object.assign([] as unknown[], { item: () => null }) as unknown as DOMRectList
   Range.prototype.getBoundingClientRect = () => new DOMRect()
 }
+
+// pdf.js touches DOMMatrix at import time; jsdom has none. Any test whose module graph reaches PdfViewer needs it.
+if (!('DOMMatrix' in globalThis)) (globalThis as { DOMMatrix?: unknown }).DOMMatrix = class {}

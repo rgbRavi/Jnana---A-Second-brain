@@ -75,15 +75,14 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { label: 'Index all notes', tab: 'ai', where: 'Search by meaning', anchor: 'search-by-meaning', keywords: 'reindex index embeddings stale' },
   { label: 'Transcription', tab: 'ai', where: 'Transcription', anchor: 'transcription', keywords: 'whisper audio voice speech recording' },
   { label: 'Deep research', tab: 'ai', where: 'Deep research', anchor: 'deep-research', keywords: 'research reports' },
-  { label: 'Web search provider', tab: 'ai', where: 'Web search', anchor: 'web-search', keywords: 'brave tavily searxng internet web' },
+  { label: 'Web search provider', tab: 'ai', where: 'Web search', anchor: 'web-search', keywords: 'brave tavily searxng ollama exa internet web' },
   { label: 'Web answers', tab: 'advanced-ai', where: 'Web answers', anchor: 'web-answers', keywords: 'web citations sources answers' },
   { label: 'Global system prompt', tab: 'advanced-ai', where: 'Chat defaults', anchor: 'chat-defaults', keywords: 'system prompt instructions persona' },
   { label: 'Chat toolbar', tab: 'advanced-ai', where: 'Chat defaults', anchor: 'chat-defaults', keywords: 'chat composer toolbar buttons order reorder' },
 
   // How the AI answers
   { label: 'Notes the AI may read', tab: 'advanced-ai', where: 'Reading your notes', anchor: 'reading-your-notes', keywords: 'context tokens analyze ask quiz' },
-  { label: 'Remind the AI of your Rules', tab: 'advanced-ai', where: 'Rules', anchor: 'rules', keywords: 'rules reminders drift long chats' },
-  { label: 'Which Rules to send', tab: 'advanced-ai', where: 'Rules', anchor: 'rules', keywords: 'rules top-k number' },
+  { label: 'Remind the AI of your instructions', tab: 'advanced-ai', where: 'Reminders', anchor: 'reminders', keywords: 'rules instructions reminders drift long chats' },
   { label: 'Strategy metrics', tab: 'advanced-ai', where: 'Developer: strategy metrics', anchor: 'developer-strategy-metrics', keywords: 'metrics a/b log', dev: true },
 
   // Backup & export

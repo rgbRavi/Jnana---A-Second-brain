@@ -1,4 +1,4 @@
-/* Working Notes — tabbed, splittable editor surface. */
+/* Desk — tabbed, splittable editor surface. */
 
 .surface {
   flex: 1;
@@ -176,7 +176,6 @@
   flex: 1;
   min-width: 0;
   overflow-x: auto;
-  scrollbar-width: thin;
 }
 
 .tab {
@@ -209,6 +208,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 150px;
+}
+
+.tabIcon {
+  flex-shrink: 0;
+  color: var(--text-3);
 }
 
 .tabClose {
@@ -252,6 +256,15 @@
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.tabActionsFull { display: contents; }
+.tabMoreBtn { display: none; }
+
+/* Narrow strip: the four actions fold into one ⋯ menu. */
+@container (max-width: 400px) {
+  .tabActionsFull { display: none; }
+  .tabMoreBtn { display: flex; }
 }
 
 .tabActionBtn:hover {

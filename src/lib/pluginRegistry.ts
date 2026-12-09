@@ -17,6 +17,9 @@ import {
   unregisterBlockPanel,
   registerFence,
   unregisterFence,
+  registerDashboardCard,
+  unregisterDashboardCards,
+  MAX_DASHBOARD_CARDS,
 } from './pluginContributions'
 import { registerRailPanel, unregisterRailPanel } from './rightRailPanels'
 import {
@@ -95,6 +98,10 @@ const WORKER_BLOCKED_EVENTS = new Set([
 
 
 /** `ctx.log` for a main-thread plugin: write-only, charged to its call budget. */
+function cardRefused(pluginId: string, id: unknown): void {
+  pluginLog('warn', `Dashboard card refused: "${String(id)}" (bad id, or more than ${MAX_DASHBOARD_CARDS} cards)`, pluginId)
+}
+
 function makeCtxLog(pluginId: string): PluginLogApi {
   const write = (level: 'debug' | 'info' | 'warn' | 'error') => (message: string, data?: unknown) => {
     if (!chargePluginCall(pluginId)) return
@@ -198,6 +205,7 @@ class PluginRegistry {
       this.pluginContribs.delete(id)
     }
     unregisterSettings(id)
+    unregisterDashboardCards(id)
     unregisterPluginActions(id)
     clearPluginAppearance(id)
     disposeMotion(id)
@@ -376,6 +384,16 @@ class PluginRegistry {
             onAction: (actionId) => worker.postMessage({ k: 'action', panelId: m.id, actionId }),
           })
           if (!panelIds.includes(m.id)) panelIds.push(m.id)
+          return
+        }
+        case 'card': {
+          const ok = registerDashboardCard(meta.id, {
+            id: m.id,
+            title: m.title,
+            blocks: sanitizeBlocks(m.blocks),
+            onAction: (actionId) => worker.postMessage({ k: 'cardAction', cardId: m.id, actionId }),
+          })
+          if (!ok) cardRefused(meta.id, m.id)
           return
         }
         case 'actionFailed': {
@@ -615,6 +633,23 @@ class PluginRegistry {
             registerBlockPanel(plugin.id, panel)
             if (!contribBlockPanels.includes(panel.id)) contribBlockPanels.push(panel.id)
           },
+          registerDashboardCard: (card) => {
+            if (!chargePluginCall(plugin.id)) return
+            const run = card.onAction
+            // A React click handler bypasses error boundaries, so a throw here would
+            // reach window.onerror as "Jnana broke". Catch it and blame the plugin.
+            const onAction = run
+              ? (actionId: string) => {
+                  try {
+                    run(actionId)
+                  } catch (err) {
+                    const message = err instanceof Error ? err.message : String(err)
+                    pluginLog('error', `Dashboard card "${card.id}" action failed: ${message}`, plugin.id)
+                  }
+                }
+              : undefined
+            if (!registerDashboardCard(plugin.id, { ...card, onAction })) cardRefused(plugin.id, card.id)
+          },
           registerTheme: (theme) => {
             if (!chargePluginCall(plugin.id)) return
             if (!registerPluginTheme(plugin.id, theme)) {
@@ -643,6 +678,7 @@ class PluginRegistry {
       disposeMotion(plugin.id)
       // Never registered, so `unregister` can't reach these later.
       unregisterPluginActions(plugin.id)
+      unregisterDashboardCards(plugin.id)
       bus.dispose()
       throw err
     }

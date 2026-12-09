@@ -9,6 +9,8 @@ import type { Note } from '../types'
 import { getNoteType } from '../lib/noteTypes'
 import { TABLE_BLOCK, parseCsv, tableToGfm, parseTableMeta } from './table'
 import { getAllNotes } from './notes'
+import { noteWorkspaceNames, workspaceNamesFor } from './workspaces'
+import { scopedLog } from '../lib/logger'
 
 interface ExportFile {
   name: string
@@ -51,22 +53,27 @@ export function toExportMarkdown(content: string, assetDir = 'assets'): { markdo
 
 /** Quote + escape a string as a double-quoted YAML scalar (safe for any value). */
 function yamlString(s: string): string {
-  return `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+  const esc = s
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/[\x00-\x1f\x7f]/g, (c) => ({ '\n': '\\n', '\r': '\\r', '\t': '\\t' })[c] ?? `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`)
+  return `"${esc}"`
 }
 
 /**
  * YAML frontmatter carrying the note metadata that isn't recoverable from the
- * markdown body (tags, timestamps, id). Obsidian/VS Code read this block, so an
+ * markdown body (tags, workspaces, timestamps, id). Obsidian/VS Code read this block, so an
  * exported note keeps its tags instead of dropping them. Presentation-only state
- * that lives outside the note text — PDF highlights, canvas, workspace membership,
- * media layout — is still not exported (see the scope note in the UI/README).
+ * that lives outside the note text — PDF highlights, canvas, media layout — is
+ * still not exported (see the scope note in the UI/README).
  */
-function buildFrontmatter(n: Note): string {
+function buildFrontmatter(n: Note, workspaces: string[]): string {
   const lines = ['---']
   lines.push(`title: ${yamlString(n.title?.trim() || 'Untitled')}`)
   if (Number.isFinite(n.createdAt)) lines.push(`created: ${new Date(n.createdAt).toISOString()}`)
   if (Number.isFinite(n.updatedAt)) lines.push(`updated: ${new Date(n.updatedAt).toISOString()}`)
   if (n.tags && n.tags.length) lines.push(`tags: [${n.tags.map(yamlString).join(', ')}]`)
+  if (workspaces.length) lines.push(`workspaces: [${[...workspaces].sort((a, b) => a.localeCompare(b, 'en')).map(yamlString).join(', ')}]`)
   lines.push(`id: ${yamlString(n.id)}`)
   lines.push('---')
   return lines.join('\n')
@@ -84,6 +91,7 @@ export function exportNoteContent(
   n: Note,
   assetDir = 'assets',
   titleOf?: (id: string) => string | undefined,
+  workspacesOf?: (id: string) => string[] | undefined,
 ): { content: string; assets: string[] } {
   // A typed note exports via its note-type's markdown projection (e.g. a deck as a
   // Q/A list); the result still runs through the asset rewriter below. Plain notes
@@ -97,7 +105,7 @@ export function exportNoteContent(
     })
   }
   const { markdown, assets } = toExportMarkdown(source, assetDir)
-  const content = `${buildFrontmatter(n)}\n\n# ${n.title?.trim() || 'Untitled'}\n\n${markdown}\n`
+  const content = `${buildFrontmatter(n, workspacesOf?.(n.id) ?? [])}\n\n# ${n.title?.trim() || 'Untitled'}\n\n${markdown}\n`
   return { content, assets }
 }
 
@@ -118,12 +126,12 @@ export function safeName(title: string): string {
   return cleaned ? cleaned.replace(RESERVED, '$1_') : 'Untitled'
 }
 
-function buildFiles(notes: Note[], titleOf: (id: string) => string | undefined): { files: ExportFile[]; assets: string[] } {
+function buildFiles(notes: Note[], titleOf: (id: string) => string | undefined, workspacesOf: (id: string) => string[]): { files: ExportFile[]; assets: string[] } {
   const seen = new Map<string, number>()
   const allAssets = new Set<string>()
 
   const files = notes.map((n) => {
-    const { content, assets } = exportNoteContent(n, 'assets', titleOf)
+    const { content, assets } = exportNoteContent(n, 'assets', titleOf, workspacesOf)
     assets.forEach((a) => allAssets.add(a))
 
     const base = safeName(n.title)
@@ -163,7 +171,13 @@ export async function exportNotes(notes: Note[]): Promise<ExportResult | null> {
   // If titles can't be read, cards export as "(missing note)" rather than failing the export.
   const all = notes.some((n) => n.kind) ? await getAllNotes().catch(() => []) : []
   const titles = new Map(all.map((n) => [n.id, n.title]))
-  const { files, assets } = buildFiles(notes, (id) => titles.get(id))
+  // Unreadable membership exports without the workspaces field rather than failing.
+  const members = await noteWorkspaceNames().catch((err) => {
+    scopedLog('export').warn('workspace membership unreadable; exporting without it', err)
+    return null
+  })
+  const byId = new Map(notes.map((n) => [n.id, n]))
+  const { files, assets } = buildFiles(notes, (id) => titles.get(id), (id) => (members ? workspaceNamesFor(members, byId.get(id)!) : []))
   const { written: count, failed } = await invoke<{ written: number; failed: string[] }>('export_notes', { dir, files, assets })
   if (failed.length) toast.error(`Couldn't write ${failed.length === 1 ? 'one file' : `${failed.length} files`}: ${failed.join(', ')}`)
   // Mirrors the guard in the Rust command, which skips names it won't write.

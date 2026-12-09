@@ -39,7 +39,9 @@ function renderThumbnail(filename: string): Promise<string> {
     .promise.then((pdf) => pdf.getPage(1))
     .then((page) => {
       const unscaled = page.getViewport({ scale: 1 })
-      const scale = Math.min(THUMB_WIDTH / unscaled.width, THUMB_HEIGHT / unscaled.height)
+      // ponytail: fixed 3× oversample — sharp on HiDPI and when the embed is
+      // resized up to ~3× the default box; render on resize if larger matters.
+      const scale = 3 * Math.min(THUMB_WIDTH / unscaled.width, THUMB_HEIGHT / unscaled.height)
       const viewport = page.getViewport({ scale })
       const canvas = document.createElement('canvas')
       const context = canvas.getContext('2d')

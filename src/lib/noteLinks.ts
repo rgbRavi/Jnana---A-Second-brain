@@ -6,7 +6,7 @@
 // the panel tracks the live draft as you type and needs no IPC.
 
 import { DEFAULT_VAULT_ID, type Note } from '../types'
-import { extractWikilinkTitles, normalizeTitle, resolveNoteByTitle } from '../core/markdown/wikilinks'
+import { extractWikilinkTitles, isPlaceholderTitle, normalizeTitle, resolveNoteByTitle } from '../core/markdown/wikilinks'
 import { noteLinkText } from './noteTypes'
 
 export interface OutgoingLink {
@@ -40,7 +40,7 @@ export function outgoingLinks(note: Note, allNotes: Note[]): OutgoingLink[] {
  *  when a note with that title is created or renamed. */
 export function notesLinkingTo(title: string, vaultId: string, allNotes: Note[], excludeId?: string): Note[] {
   const key = normalizeTitle(title)
-  if (!key) return []
+  if (!key || isPlaceholderTitle(key)) return []
   const titleOf = titleLookup(allNotes)
   return allNotes.filter(
     (n) =>

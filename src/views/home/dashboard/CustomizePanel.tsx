@@ -4,13 +4,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { ArrowDown, ArrowUp, X } from 'lucide-react'
 import styles from './Dashboard.module.css'
-import { SECTIONS } from './registry'
+import { itemTitle } from './registry'
 import { SettingToggle } from '../../../ui/settings/SettingControls'
 import { useEscapeKey } from '../../../hooks/useEscapeKey'
 import { showConfirmDialog } from '../../../lib/dialog'
 import { useDashboardPrefs } from './useDashboardPrefs'
 import { compact } from './components/DashboardGrid'
-import { GRID_COLS, type GridItem, type SectionId } from './types'
+import { GRID_COLS, type DashboardItemId, type GridItem } from './types'
 
 const byYX = (a: GridItem, b: GridItem) => a.y - b.y || a.x - b.x
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -59,13 +59,15 @@ export function CustomizePanel({ onClose }: { onClose: () => void }) {
   }
 
   const grid = prefs.active.grid
-  // Shown cards in on-screen order, then hidden ones.
-  const shown = grid.filter((g) => !prefs.isHidden(g.i)).sort(byYX)
-  const hidden = grid.filter((g) => prefs.isHidden(g.i)).sort(byYX)
+  // Shown cards in on-screen order, then hidden ones. A saved plugin card whose
+  // plugin isn't loaded has no title and isn't listed.
+  const listed = grid.filter((g) => itemTitle(g.i) !== undefined)
+  const shown = listed.filter((g) => !prefs.isHidden(g.i)).sort(byYX)
+  const hidden = listed.filter((g) => prefs.isHidden(g.i)).sort(byYX)
 
   /** Swap a shown card with its neighbour in reading order, then let the grid's
    *  own compaction settle any overlap from differing sizes. */
-  const move = (id: SectionId, dir: -1 | 1) => {
+  const move = (id: DashboardItemId, dir: -1 | 1) => {
     const idx = shown.findIndex((g) => g.i === id)
     const other = shown[idx + dir]
     if (!other) return
@@ -75,11 +77,11 @@ export function CustomizePanel({ onClose }: { onClose: () => void }) {
     const movedB = place(other, a)
     const next = compact(grid.map((g) => (g.i === a.i ? movedA : g.i === other.i ? movedB : g)), a.i)
     prefs.setGrid(grid.map((g) => next.find((n) => n.i === g.i) ?? g))
-    setLive(`${SECTIONS[id].title} moved ${dir < 0 ? 'up' : 'down'}`)
+    setLive(`${itemTitle(id)} moved ${dir < 0 ? 'up' : 'down'}`)
   }
 
   const row = (g: GridItem, i: number, list: GridItem[], canMove: boolean) => {
-    const title = SECTIONS[g.i].title
+    const title = itemTitle(g.i)!
     return (
       <div key={g.i} className={styles.customizeRow}>
         <SettingToggle checked={!prefs.isHidden(g.i)} onChange={() => prefs.toggleHidden(g.i)} label={title} />
