@@ -628,6 +628,8 @@ Notes:
 - [x] Agent loop (`runAgent`) with step cap, write de-duplication, and live step callbacks
 - [x] 🤖 Agent toggle in AI Chat — step chips + propose-then-confirm ProposalCards (Apply/Skip)
 - [x] Reasoning shown per step (`AgentSteps` renders the model's narration above each tool chip)
+- [x] A thinking model's own reasoning (DeepSeek `reasoning_content`, OpenRouter `reasoning`, Ollama `thinking`)
+      kept by `chatWithTools` and shown in the reply's Thinking block, round by round (`runAgent` `onReasoning`)
 - [x] Apply-all composes `[[wikilinks]]` into the note and saves once, so AI-applied links
       surface as graph edges (fixes a link-sync race from the old create-then-update path)
 - [x] Message actions — ↻ retry under the newest prompt (keeps every answer as a ‹ n / N › version);

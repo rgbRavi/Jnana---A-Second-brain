@@ -217,7 +217,8 @@ through Rust to only the host you configured.
   chat composer
 - **Your own system prompt** — optional global, per-preset (replaces the global one) and per-conversation
   (added on top) instructions for chat and Agent; Analyze / Ask / Quiz stay grounded and ignore them
-- **Shows the model's thinking** — reasoning models stream their thinking into a collapsible block
+- **Shows the model's thinking** — reasoning models stream their thinking into a collapsible block, in chat
+  and in Agent mode (where web pages Jnana read up front also show as steps)
   (tell Jnana a model reasons if it doesn't recognise it)
 - **Customisable composer** — show, hide and reorder the chat toolbar's controls in **Settings → How the AI answers**
 - **Reads as much as your model can** — choose how much note text the AI may read (**Settings →
