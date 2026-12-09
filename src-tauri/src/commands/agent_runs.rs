@@ -7,6 +7,7 @@
 use crate::commands::folders::FolderRow;
 use crate::commands::notes::Note;
 use crate::db::{queries, DbState};
+use serde::{Deserialize, Serialize};
 use tauri::{command, State};
 
 fn now_ms() -> i64 {
@@ -93,4 +94,52 @@ pub fn expire_review_folders(state: State<'_, DbState>) -> Result<usize, String>
         count += 1;
     }
     Ok(count)
+}
+
+/// One background agent run. `steps` / `transcript` are JSON owned by the frontend.
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRunRow {
+    pub id: String,
+    pub agent_id: String,
+    pub vault_id: String,
+    pub prompt: String,
+    pub status: String,
+    pub steps: String,
+    pub transcript: String,
+    pub answer: String,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub review_folder_id: Option<String>,
+    pub step_count: i64,
+    pub note_count: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[command]
+pub fn save_agent_run(state: State<'_, DbState>, run: AgentRunRow) -> Result<(), String> {
+    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    queries::upsert_agent_run(&conn, &run).map_err(|e| format!("Failed to save agent run: {}", e))
+}
+
+#[command]
+pub fn list_agent_runs(state: State<'_, DbState>) -> Result<Vec<AgentRunRow>, String> {
+    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    queries::list_agent_runs(&conn).map_err(|e| format!("Failed to list agent runs: {}", e))
+}
+
+#[command]
+pub fn delete_agent_run(state: State<'_, DbState>, id: String) -> Result<(), String> {
+    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    queries::delete_agent_run(&conn, &id).map_err(|e| format!("Failed to delete agent run: {}", e))
+}
+
+/// Startup sweep: runs left queued/running by a previous session become `interrupted`.
+#[command]
+pub fn mark_interrupted_runs(state: State<'_, DbState>) -> Result<usize, String> {
+    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    queries::mark_interrupted_runs(&conn, now_ms())
+        .map_err(|e| format!("Failed to mark interrupted runs: {}", e))
 }

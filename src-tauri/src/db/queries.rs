@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+use crate::commands::agent_runs::AgentRunRow;
 use crate::commands::ai_rules::RuleRow;
 use crate::commands::ai_workspace::{KnowledgeRow, PresetRow, ProjectRow};
 use crate::commands::canvas::CanvasRow;
@@ -829,6 +830,73 @@ pub fn expired_review_folder_ids(conn: &Connection, now: i64) -> Result<Vec<Stri
     )?;
     let rows = stmt.query_map(params![now], |r| r.get(0))?;
     rows.collect()
+}
+
+// ── Agent runs ──────────────────────────────────────────────────────────────
+
+pub fn upsert_agent_run(conn: &Connection, r: &AgentRunRow) -> Result<()> {
+    conn.execute(
+        "INSERT INTO agent_runs (id, agent_id, vault_id, prompt, status, steps, transcript, answer,
+                                 error, review_folder_id, step_count, note_count, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+         ON CONFLICT(id) DO UPDATE SET
+           prompt           = excluded.prompt,
+           status           = excluded.status,
+           steps            = excluded.steps,
+           transcript       = excluded.transcript,
+           answer           = excluded.answer,
+           error            = excluded.error,
+           review_folder_id = excluded.review_folder_id,
+           step_count       = excluded.step_count,
+           note_count       = excluded.note_count,
+           updated_at       = excluded.updated_at",
+        params![
+            r.id, r.agent_id, r.vault_id, r.prompt, r.status, r.steps, r.transcript, r.answer,
+            r.error, r.review_folder_id, r.step_count, r.note_count, r.created_at, r.updated_at
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn list_agent_runs(conn: &Connection) -> Result<Vec<AgentRunRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, agent_id, vault_id, prompt, status, steps, transcript, answer, error,
+                review_folder_id, step_count, note_count, created_at, updated_at
+         FROM agent_runs ORDER BY created_at DESC LIMIT 50",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(AgentRunRow {
+            id: r.get(0)?,
+            agent_id: r.get(1)?,
+            vault_id: r.get(2)?,
+            prompt: r.get(3)?,
+            status: r.get(4)?,
+            steps: r.get(5)?,
+            transcript: r.get(6)?,
+            answer: r.get(7)?,
+            error: r.get(8)?,
+            review_folder_id: r.get(9)?,
+            step_count: r.get(10)?,
+            note_count: r.get(11)?,
+            created_at: r.get(12)?,
+            updated_at: r.get(13)?,
+        })
+    })?;
+    rows.collect()
+}
+
+pub fn delete_agent_run(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute("DELETE FROM agent_runs WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+/// Runs still queued/running at startup were cut off by the app closing.
+pub fn mark_interrupted_runs(conn: &Connection, now: i64) -> Result<usize> {
+    conn.execute(
+        "UPDATE agent_runs SET status = 'interrupted', updated_at = ?1
+         WHERE status IN ('queued', 'running')",
+        params![now],
+    )
 }
 
 pub fn upsert_folder(conn: &Connection, f: &FolderRow) -> Result<()> {
@@ -2088,5 +2156,44 @@ mod tests {
         w.archived_at = None;
         upsert_workspace(&conn, &w).unwrap();
         assert_eq!(list_workspaces(&conn).unwrap()[0].archived_at, None);
+    }
+
+    fn run_row(id: &str, status: &str) -> AgentRunRow {
+        AgentRunRow {
+            id: id.into(), agent_id: "a".into(), vault_id: "vault-default".into(),
+            prompt: "p".into(), status: status.into(), steps: "[]".into(),
+            transcript: "[]".into(), answer: String::new(), error: None,
+            review_folder_id: None, step_count: 0, note_count: 0, created_at: 1, updated_at: 1,
+        }
+    }
+
+    #[test]
+    fn agent_run_round_trips() {
+        let conn = setup_db();
+        let mut r = run_row("r1", "running");
+        upsert_agent_run(&conn, &r).unwrap();
+        r.status = "done".into();
+        r.step_count = 3;
+        upsert_agent_run(&conn, &r).unwrap();
+        let rows = list_agent_runs(&conn).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].status, "done");
+        assert_eq!(rows[0].step_count, 3);
+        delete_agent_run(&conn, "r1").unwrap();
+        assert!(list_agent_runs(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn mark_interrupted_only_touches_active_runs() {
+        let conn = setup_db();
+        for (id, s) in [("r1", "running"), ("r2", "queued"), ("r3", "done")] {
+            upsert_agent_run(&conn, &run_row(id, s)).unwrap();
+        }
+        assert_eq!(mark_interrupted_runs(&conn, 5).unwrap(), 2);
+        let rows = list_agent_runs(&conn).unwrap();
+        let st = |id: &str| rows.iter().find(|r| r.id == id).unwrap().status.clone();
+        assert_eq!(st("r1"), "interrupted");
+        assert_eq!(st("r2"), "interrupted");
+        assert_eq!(st("r3"), "done");
     }
 }
