@@ -9,6 +9,9 @@ const { chatWithTools } = vi.hoisted(() => ({ chatWithTools: vi.fn() }))
 vi.mock('../provider', () => ({ chatWithTools }))
 
 import { runAgent } from './run'
+import { FatalToolError, type AgentTool } from './tools'
+import type { AgentMessage } from '../provider'
+import type { ToolDef } from '../provider'
 
 const config = { chatProvider: 'openai', chatModel: 'gpt-4o' } as unknown as AiConfig
 const notes: Note[] = [
@@ -110,5 +113,48 @@ describe('runAgent', () => {
     expect(res.answer).toBe('Just an answer.')
     expect(res.steps).toHaveLength(0)
     expect(res.proposals).toHaveLength(0)
+  })
+  const fakeTool = (name: string, run: AgentTool['run'] = async () => 'res'): AgentTool => ({
+    def: { name, description: name, parameters: { type: 'object', properties: {} } } as unknown as ToolDef,
+    run,
+  })
+
+  it('opts.tools replaces the native tools', async () => {
+    chatWithTools.mockReset()
+    chatWithTools.mockResolvedValueOnce({ content: 'ok', toolCalls: [] })
+    await runAgent(config, 'q', [], notes, { tools: [fakeTool('only_me')] })
+    expect(chatWithTools.mock.calls[0][2].map((d: ToolDef) => d.name)).toEqual(['only_me'])
+  })
+
+  it('checkpoints after each round and resumes from a transcript', async () => {
+    chatWithTools.mockReset()
+    chatWithTools
+      .mockResolvedValueOnce({ content: 'go', toolCalls: [{ id: '1', name: 't', args: {} }] })
+      .mockResolvedValueOnce({ content: 'done', toolCalls: [] })
+    const t = fakeTool('t')
+    const cps: AgentMessage[][] = []
+    await runAgent(config, 'q', [], notes, { tools: [t], system: 'SYS', onCheckpoint: (m) => cps.push(m) })
+    expect(cps).toHaveLength(1)
+    expect(cps[0][0]).toEqual({ role: 'system', content: 'SYS' })
+    chatWithTools.mockReset().mockResolvedValueOnce({ content: 'resumed', toolCalls: [] })
+    const res = await runAgent(config, 'ignored', [], notes, { tools: [t], resume: cps[0] })
+    expect(chatWithTools.mock.calls[0][1]).toEqual(cps[0])
+    expect(res.answer).toBe('resumed')
+  })
+
+  it('a FatalToolError ends the run; other errors are fed back', async () => {
+    chatWithTools.mockReset()
+    chatWithTools.mockResolvedValueOnce({ content: '', toolCalls: [{ id: '1', name: 't', args: {} }] })
+    const fatal = fakeTool('t', async () => { throw new FatalToolError('gone') })
+    await expect(runAgent(config, 'q', [], notes, { tools: [fatal] })).rejects.toThrow('gone')
+    expect(chatWithTools).toHaveBeenCalledTimes(1)
+
+    chatWithTools.mockReset()
+    chatWithTools
+      .mockResolvedValueOnce({ content: '', toolCalls: [{ id: '1', name: 't', args: {} }] })
+      .mockResolvedValueOnce({ content: 'ok', toolCalls: [] })
+    const soft = fakeTool('t', async () => { throw new Error('meh') })
+    const res = await runAgent(config, 'q', [], notes, { tools: [soft] })
+    expect(res.steps[0].result).toBe('Tool error: meh')
   })
 })

@@ -3,7 +3,7 @@
 
 // src/core/ai/agent/run.ts
 import { chatWithTools, type AgentMessage } from '../provider'
-import { NATIVE_TOOLS, type AgentTool, type ProposedAction, type ToolContext } from './tools'
+import { FatalToolError, NATIVE_TOOLS, type AgentTool, type ProposedAction, type ToolContext } from './tools'
 import type { AiConfig, Note } from '../../../types'
 
 export interface AgentStep {
@@ -54,9 +54,17 @@ export async function runAgent(
     systemExtra?: string
     /** The user's own system prompt — sent as the very first system turn, before SYSTEM. */
     leadingSystem?: string
+    /** Replaces the native tool set (`extraTools` is still appended). */
+    tools?: AgentTool[]
+    /** Replaces the built-in SYSTEM prompt (`systemExtra` is still appended). */
+    system?: string
+    /** Continue from this transcript; userText, history, leadingSystem and rulesSystem are ignored. */
+    resume?: AgentMessage[]
+    /** Called with the full transcript after each round's tool results are appended. */
+    onCheckpoint?: (messages: AgentMessage[]) => void
   } = {},
 ): Promise<AgentRunResult> {
-  const tools = [...NATIVE_TOOLS, ...(opts.extraTools ?? [])]
+  const tools = [...(opts.tools ?? NATIVE_TOOLS), ...(opts.extraTools ?? [])]
   const maxSteps = opts.maxSteps ?? 8
   const byName = new Map(tools.map((t) => [t.def.name, t]))
   const toolDefs = tools.map((t) => t.def)
@@ -100,15 +108,16 @@ export async function runAgent(
     },
   }
 
-  const messages: AgentMessage[] = [
+  const sys = opts.system ?? SYSTEM
+  const messages: AgentMessage[] = opts.resume ? [...opts.resume] : [
     ...(opts.leadingSystem ? [{ role: 'system' as const, content: opts.leadingSystem }] : []),
-    { role: 'system', content: opts.systemExtra ? `${SYSTEM}\n\n${opts.systemExtra}` : SYSTEM },
+    { role: 'system', content: opts.systemExtra ? `${sys}\n\n${opts.systemExtra}` : sys },
     ...(opts.rulesSystem ? [{ role: 'system' as const, content: opts.rulesSystem }] : []),
     ...history,
     { role: 'user', content: userText },
   ]
   // Tail-refresh: repeat rules right before the newest user turn.
-  if (opts.rulesSystem) messages.splice(messages.length - 1, 0, { role: 'system', content: opts.rulesSystem })
+  if (!opts.resume && opts.rulesSystem) messages.splice(messages.length - 1, 0, { role: 'system', content: opts.rulesSystem })
 
   for (let i = 0; i < maxSteps; i++) {
     if (opts.signal?.aborted) break
@@ -129,6 +138,7 @@ export async function runAgent(
         try {
           result = await tool.run(call.args, ctx)
         } catch (e) {
+          if (e instanceof FatalToolError) throw e
           result = `Tool error: ${e instanceof Error ? e.message : String(e)}`
         }
       }
@@ -137,6 +147,7 @@ export async function runAgent(
       opts.onStep?.(step)
       messages.push({ role: 'tool', content: result, toolCallId: call.id, name: call.name })
     }
+    opts.onCheckpoint?.([...messages])
   }
 
   // Stopped by the user: no further model call — keep the steps and the last narration.

@@ -47,6 +47,14 @@ export interface AgentTool {
   run: (args: Record<string, unknown>, ctx: ToolContext) => Promise<string>
 }
 
+/** A tool error that must end the whole run (not be fed back to the model). */
+export class FatalToolError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'FatalToolError'
+  }
+}
+
 const titleOf = (notes: Note[], id: string) => notes.find((n) => n.id === id)?.title?.trim() || 'Untitled'
 
 function findNote(notes: Note[], idOrTitle: unknown): Note | undefined {
