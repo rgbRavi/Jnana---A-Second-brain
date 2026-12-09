@@ -31,6 +31,7 @@ const MIGRATIONS: &[(i32, fn(&Connection) -> Result<()>)] = &[
     (22, migrate_v22),
     (23, migrate_v23),
     (24, migrate_v24),
+    (25, migrate_v25),
 ];
 
 /// Stable id of the auto-seeded default vault (migrate_v14). Existing notes and
@@ -42,7 +43,7 @@ pub const DEFAULT_VAULT_ID: &str = "vault-default";
 /// `MIGRATIONS` via a `debug_assert` in `run_migrations`, and used by `init_db` to
 /// decide whether an existing DB is about to be upgraded (and so should be
 /// snapshotted first). Bump this when you add a `migrate_vN`.
-pub const LATEST_VERSION: i32 = 24;
+pub const LATEST_VERSION: i32 = 25;
 
 /// Run all pending migrations in order.
 /// This is safe to call on every app launch — it only applies new migrations.
@@ -747,6 +748,34 @@ fn migrate_v24(conn: &Connection) -> Result<()> {
     )
 }
 
+/// V25: background agent runs. `notes.staged_at` hides a note (NULL = live) until its
+/// review folder is accepted; `folders.review_expires_at`/`agent_run_id` mark a review
+/// folder; `agent_runs` stores each run's steps, transcript and result.
+fn migrate_v25(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "ALTER TABLE notes ADD COLUMN staged_at INTEGER;
+        ALTER TABLE folders ADD COLUMN review_expires_at INTEGER;
+        ALTER TABLE folders ADD COLUMN agent_run_id TEXT;
+        CREATE TABLE agent_runs (
+            id TEXT PRIMARY KEY,
+            agent_id TEXT NOT NULL,
+            vault_id TEXT NOT NULL REFERENCES vaults(id) ON DELETE CASCADE,
+            prompt TEXT NOT NULL,
+            status TEXT NOT NULL,
+            steps TEXT NOT NULL DEFAULT '[]',
+            transcript TEXT NOT NULL DEFAULT '[]',
+            answer TEXT NOT NULL DEFAULT '',
+            error TEXT,
+            review_folder_id TEXT,
+            step_count INTEGER NOT NULL DEFAULT 0,
+            note_count INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+        INSERT INTO schema_version VALUES (25);",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -764,7 +793,7 @@ mod tests {
             .query_row("SELECT MAX(version) FROM schema_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(version, LATEST_VERSION);
-        assert_eq!(LATEST_VERSION, 24);
+        assert_eq!(LATEST_VERSION, 25);
 
         // ai_rules + ai_project_rules exist
         let n: i64 = conn
@@ -801,6 +830,7 @@ mod tests {
         assert!(tables.contains(&"folders".to_string()));
         assert!(tables.contains(&"vaults".to_string()));
         assert!(tables.contains(&"plugin_kv".to_string()));
+        assert!(tables.contains(&"agent_runs".to_string()));
         assert!(tables.contains(&"attachment_text".to_string()));
 
         // v18 added notes.deleted_at
@@ -1003,7 +1033,7 @@ mod tests {
         let version: i32 = conn
             .query_row("SELECT MAX(version) FROM schema_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 24);
+        assert_eq!(version, LATEST_VERSION);
         let left: i64 = conn
             .query_row(
                 "SELECT count(*) FROM sqlite_master WHERE name IN

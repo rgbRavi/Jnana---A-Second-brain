@@ -49,7 +49,7 @@ pub fn insert_or_update_note(conn: &Connection, note: &NoteRow) -> Result<()> {
 pub fn fetch_all_notes(conn: &Connection) -> Result<Vec<NoteRow>> {
     let mut stmt = conn.prepare(
         "SELECT id, title, content, tags, created_at, updated_at, folder_id, vault_id, kind
-         FROM notes WHERE deleted_at IS NULL ORDER BY updated_at DESC",
+         FROM notes WHERE deleted_at IS NULL AND staged_at IS NULL ORDER BY updated_at DESC",
     )?;
     let rows = stmt.query_map([], |row| {
         Ok(NoteRow {
@@ -211,7 +211,7 @@ pub fn sync_links_for_note(
     {
         let mut stmt = tx.prepare(
             "SELECT id, title FROM notes
-             WHERE deleted_at IS NULL
+             WHERE deleted_at IS NULL AND staged_at IS NULL
                AND COALESCE(vault_id, 'vault-default') =
                    (SELECT COALESCE(vault_id, 'vault-default') FROM notes WHERE id = ?1)",
         )?;
@@ -1010,7 +1010,7 @@ pub fn recent_media(conn: &Connection, limit: i64, vault_id: Option<&str>) -> Re
                 "SELECT m.path, m.media_type, m.note_id, n.title, m.created_at
                  FROM media_refs m JOIN notes n ON n.id = m.note_id
                  WHERE n.vault_id = ?2
-                   AND n.deleted_at IS NULL
+                   AND n.deleted_at IS NULL AND n.staged_at IS NULL
                    AND instr(n.content, m.path) > 0
                  ORDER BY m.created_at DESC, m.rowid DESC
                  LIMIT ?1",
@@ -1022,7 +1022,7 @@ pub fn recent_media(conn: &Connection, limit: i64, vault_id: Option<&str>) -> Re
             let mut stmt = conn.prepare(
                 "SELECT m.path, m.media_type, m.note_id, n.title, m.created_at
                  FROM media_refs m JOIN notes n ON n.id = m.note_id
-                 WHERE n.deleted_at IS NULL
+                 WHERE n.deleted_at IS NULL AND n.staged_at IS NULL
                    AND instr(n.content, m.path) > 0
                  ORDER BY m.created_at DESC, m.rowid DESC
                  LIMIT ?1",
@@ -1510,6 +1510,38 @@ mod tests {
         let mut conn = Connection::open_in_memory().unwrap();
         run_migrations(&mut conn).unwrap();
         conn
+    }
+
+    fn add_note(conn: &Connection, id: &str, title: &str) {
+        conn.execute(
+            "INSERT INTO notes (id, title, content, tags, vault_id, created_at, updated_at)
+             VALUES (?1, ?2, '', '[]', 'vault-default', 1, 1)",
+            params![id, title],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn staged_notes_hidden_from_fetch_all_notes() {
+        let conn = setup_db();
+        add_note(&conn, "live", "Live");
+        add_note(&conn, "staged", "Staged");
+        conn.execute("UPDATE notes SET staged_at = 1 WHERE id = 'staged'", []).unwrap();
+        let ids: Vec<String> = fetch_all_notes(&conn).unwrap().into_iter().map(|n| n.id).collect();
+        assert_eq!(ids, vec!["live".to_string()]);
+    }
+
+    #[test]
+    fn sync_links_ignores_staged_targets() {
+        let mut conn = setup_db();
+        add_note(&conn, "src", "Source");
+        add_note(&conn, "tgt", "Target");
+        conn.execute("UPDATE notes SET staged_at = 1 WHERE id = 'tgt'", []).unwrap();
+        let (added, _) = sync_links_for_note(&mut conn, "src", &["Target".into()]).unwrap();
+        assert!(added.is_empty());
+        conn.execute("UPDATE notes SET staged_at = NULL WHERE id = 'tgt'", []).unwrap();
+        let (added, _) = sync_links_for_note(&mut conn, "src", &["Target".into()]).unwrap();
+        assert_eq!(added, vec!["tgt".to_string()]);
     }
 
     #[test]
