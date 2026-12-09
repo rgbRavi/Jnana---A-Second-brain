@@ -10,6 +10,7 @@ mod db;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod media_server;
 
+use commands::agent_runs::*;
 use commands::ai::*;
 use commands::ai_presets::*;
 use commands::ai_rules::*;
@@ -421,6 +422,13 @@ fn main() {
             delete_folder,
             move_folder,
             set_note_folder,
+            create_review_folder,
+            create_staged_note,
+            list_staged_notes,
+            approve_review_folder,
+            discard_staged_note,
+            discard_review_folder,
+            expire_review_folders,
             list_vaults,
             save_vault,
             delete_vault,

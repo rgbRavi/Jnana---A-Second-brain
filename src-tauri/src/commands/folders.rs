@@ -38,6 +38,12 @@ pub struct FolderRow {
     pub vault_id: String,
     pub created_at: i64,
     pub updated_at: i64,
+    /// Set (ms) only on an agent review folder awaiting approval (v25).
+    #[serde(default)]
+    pub review_expires_at: Option<i64>,
+    /// The agent run that created a review folder (v25).
+    #[serde(default)]
+    pub agent_run_id: Option<String>,
 }
 
 #[command]

@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Jnana Project
+
+// Agent review folders and staged notes. An agent's notes are created hidden
+// (`staged_at` set) inside a review folder until the user approves them.
+
+use crate::commands::folders::FolderRow;
+use crate::commands::notes::Note;
+use crate::db::{queries, DbState};
+use tauri::{command, State};
+
+fn now_ms() -> i64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn notes(rows: Vec<crate::commands::notes::NoteRow>) -> Vec<Note> {
+    rows.into_iter().map(Note::from_row).collect()
+}
+
+#[command]
+pub fn create_review_folder(
+    state: State<'_, DbState>,
+    vault_id: String,
+    name: String,
+    run_id: String,
+) -> Result<FolderRow, String> {
+    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    let id = uuid::Uuid::new_v4().to_string();
+    queries::create_review_folder(&conn, &id, &vault_id, &name, &run_id, now_ms())
+        .map_err(|e| format!("Failed to create review folder: {}", e))
+}
+
+#[command]
+pub fn create_staged_note(
+    state: State<'_, DbState>,
+    folder_id: String,
+    title: String,
+    content: String,
+    tags: Vec<String>,
+) -> Result<Note, String> {
+    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let tags_json = serde_json::to_string(&tags).unwrap_or_else(|_| "[]".into());
+    queries::create_staged_note(&conn, &id, &folder_id, &title, &content, &tags_json, now_ms())
+        .map(Note::from_row)
+}
+
+#[command]
+pub fn list_staged_notes(state: State<'_, DbState>, folder_id: String) -> Result<Vec<Note>, String> {
+    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    queries::list_staged_notes(&conn, &folder_id)
+        .map(notes)
+        .map_err(|e| format!("Failed to list staged notes: {}", e))
+}
+
+#[command]
+pub fn approve_review_folder(state: State<'_, DbState>, folder_id: String) -> Result<Vec<Note>, String> {
+    let mut conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    queries::approve_review_folder(&mut conn, &folder_id)
+        .map(notes)
+        .map_err(|e| format!("Failed to approve review folder: {}", e))
+}
+
+#[command]
+pub fn discard_staged_note(state: State<'_, DbState>, id: String) -> Result<(), String> {
+    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    queries::discard_staged_note(&conn, &id, now_ms())
+        .map_err(|e| format!("Failed to discard note: {}", e))
+}
+
+#[command]
+pub fn discard_review_folder(state: State<'_, DbState>, folder_id: String) -> Result<usize, String> {
+    let mut conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    queries::discard_review_folder(&mut conn, &folder_id, now_ms())
+        .map_err(|e| format!("Failed to discard review folder: {}", e))
+}
+
+/// Startup sweep: discard review folders past their TTL. Returns how many were removed.
+#[command]
+pub fn expire_review_folders(state: State<'_, DbState>) -> Result<usize, String> {
+    let mut conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    let now = now_ms();
+    let ids = queries::expired_review_folder_ids(&conn, now)
+        .map_err(|e| format!("Failed to list expired review folders: {}", e))?;
+    let mut count = 0;
+    for id in &ids {
+        queries::discard_review_folder(&mut conn, id, now)
+            .map_err(|e| format!("Failed to discard review folder: {}", e))?;
+        count += 1;
+    }
+    Ok(count)
+}

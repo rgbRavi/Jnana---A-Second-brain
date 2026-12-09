@@ -649,7 +649,8 @@ pub fn list_folders(conn: &Connection) -> Result<Vec<FolderRow>> {
     // Ordered so siblings come out in manual `position`, then name as a
     // deterministic tie-break.
     let mut stmt = conn.prepare(
-        "SELECT id, parent_id, name, position, vault_id, created_at, updated_at
+        "SELECT id, parent_id, name, position, vault_id, created_at, updated_at,
+                review_expires_at, agent_run_id
          FROM folders ORDER BY position, name COLLATE NOCASE",
     )?;
     let rows = stmt.query_map([], |row| {
@@ -661,8 +662,172 @@ pub fn list_folders(conn: &Connection) -> Result<Vec<FolderRow>> {
             vault_id: row.get(4)?,
             created_at: row.get(5)?,
             updated_at: row.get(6)?,
+            review_expires_at: row.get(7)?,
+            agent_run_id: row.get(8)?,
         })
     })?;
+    rows.collect()
+}
+
+// ─── Agent review folders + staged notes ────────────────
+
+/// How long an unapproved review folder lives before it is discarded (15 days).
+pub const REVIEW_TTL_MS: i64 = 15 * 86_400_000;
+
+/// A top-level folder holding an agent run's staged notes until the user approves.
+pub fn create_review_folder(
+    conn: &Connection,
+    id: &str,
+    vault_id: &str,
+    name: &str,
+    run_id: &str,
+    now: i64,
+) -> Result<FolderRow> {
+    let expires = now + REVIEW_TTL_MS;
+    conn.execute(
+        "INSERT INTO folders (id, parent_id, name, position, vault_id, created_at, updated_at,
+                              review_expires_at, agent_run_id)
+         VALUES (?1, NULL, ?2, ?3, ?4, ?3, ?3, ?5, ?6)",
+        params![id, name, now, vault_id, expires, run_id],
+    )?;
+    Ok(FolderRow {
+        id: id.into(),
+        parent_id: None,
+        name: name.into(),
+        position: now,
+        vault_id: vault_id.into(),
+        created_at: now,
+        updated_at: now,
+        review_expires_at: Some(expires),
+        agent_run_id: Some(run_id.into()),
+    })
+}
+
+/// Insert a staged (hidden until approved) note into a review folder. The vault
+/// comes from the folder. The `Err` string is shown to the model.
+pub fn create_staged_note(
+    conn: &Connection,
+    id: &str,
+    folder_id: &str,
+    title: &str,
+    content: &str,
+    tags_json: &str,
+    now: i64,
+) -> std::result::Result<NoteRow, String> {
+    let gone = "The review folder no longer exists, so the note was not created.".to_string();
+    let vault_id: String = conn
+        .query_row(
+            "SELECT vault_id FROM folders WHERE id = ?1 AND review_expires_at IS NOT NULL",
+            params![folder_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .ok_or(gone)?;
+
+    let wanted = title.trim().to_lowercase();
+    let taken = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT title FROM notes
+                 WHERE deleted_at IS NULL
+                   AND ((staged_at IS NULL AND COALESCE(vault_id, 'vault-default') = ?1)
+                        OR (staged_at IS NOT NULL AND folder_id = ?2))",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![vault_id, folder_id], |r| r.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        let mut hit = false;
+        for t in rows {
+            if t.map_err(|e| e.to_string())?.trim().to_lowercase() == wanted {
+                hit = true;
+                break;
+            }
+        }
+        hit
+    };
+    if taken {
+        return Err(format!(
+            "A note titled \"{title}\" already exists. Pick a different title, or link to it with [[{title}]]."
+        ));
+    }
+
+    conn.execute(
+        "INSERT INTO notes (id, title, content, tags, created_at, updated_at, folder_id, vault_id, staged_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?5)",
+        params![id, title, content, tags_json, now, folder_id, vault_id],
+    )
+    .map_err(|e| format!("Failed to create note: {e}"))?;
+    fetch_note(conn, id).map_err(|e| e.to_string())
+}
+
+pub fn list_staged_notes(conn: &Connection, folder_id: &str) -> Result<Vec<NoteRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, title, content, tags, created_at, updated_at, folder_id, vault_id, kind
+         FROM notes WHERE folder_id = ?1 AND staged_at IS NOT NULL AND deleted_at IS NULL
+         ORDER BY created_at",
+    )?;
+    let rows = stmt.query_map(params![folder_id], |row| {
+        Ok(NoteRow {
+            id: row.get(0)?,
+            title: row.get(1)?,
+            content: row.get(2)?,
+            tags: row.get(3)?,
+            created_at: row.get(4)?,
+            updated_at: row.get(5)?,
+            folder_id: row.get(6)?,
+            vault_id: row.get(7)?,
+            kind: row.get(8)?,
+        })
+    })?;
+    rows.collect()
+}
+
+/// Make the folder's staged notes live and the folder an ordinary one, atomically.
+pub fn approve_review_folder(conn: &mut Connection, folder_id: &str) -> Result<Vec<NoteRow>> {
+    let tx = conn.transaction()?;
+    let approved = list_staged_notes(&tx, folder_id)?;
+    tx.execute(
+        "UPDATE notes SET staged_at = NULL
+         WHERE folder_id = ?1 AND staged_at IS NOT NULL AND deleted_at IS NULL",
+        params![folder_id],
+    )?;
+    tx.execute(
+        "UPDATE folders SET review_expires_at = NULL WHERE id = ?1",
+        params![folder_id],
+    )?;
+    tx.commit()?;
+    Ok(approved)
+}
+
+/// Trash a staged note. Clearing `staged_at` means a Trash restore yields a normal note.
+pub fn discard_staged_note(conn: &Connection, id: &str, now: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE notes SET deleted_at = ?2, staged_at = NULL WHERE id = ?1 AND staged_at IS NOT NULL",
+        params![id, now],
+    )?;
+    Ok(())
+}
+
+/// Trash every staged note in the folder, delete the folder, return the note count.
+pub fn discard_review_folder(conn: &mut Connection, folder_id: &str, now: i64) -> Result<usize> {
+    let tx = conn.transaction()?;
+    let n = tx.execute(
+        "UPDATE notes SET deleted_at = ?2, staged_at = NULL
+         WHERE folder_id = ?1 AND staged_at IS NOT NULL AND deleted_at IS NULL",
+        params![folder_id, now],
+    )?;
+    tx.execute("DELETE FROM folders WHERE id = ?1", params![folder_id])?;
+    tx.commit()?;
+    Ok(n)
+}
+
+pub fn expired_review_folder_ids(conn: &Connection, now: i64) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM folders WHERE review_expires_at IS NOT NULL AND review_expires_at < ?1",
+    )?;
+    let rows = stmt.query_map(params![now], |r| r.get(0))?;
     rows.collect()
 }
 
@@ -1519,6 +1684,90 @@ mod tests {
             params![id, title],
         )
         .unwrap();
+    }
+
+    /// Second vault "v2" with a review folder "f" in it.
+    fn review_fixture() -> Connection {
+        let conn = setup_db();
+        conn.execute(
+            "INSERT INTO vaults (id, name, created_at, updated_at) VALUES ('v2', 'Second', 1, 1)",
+            [],
+        )
+        .unwrap();
+        create_review_folder(&conn, "f", "v2", "Review", "run1", 1000).unwrap();
+        conn
+    }
+
+    #[test]
+    fn create_staged_note_takes_vault_from_folder() {
+        let conn = review_fixture();
+        let f = list_folders(&conn).unwrap().into_iter().find(|f| f.id == "f").unwrap();
+        assert_eq!(f.review_expires_at, Some(1000 + REVIEW_TTL_MS));
+        assert_eq!(f.agent_run_id.as_deref(), Some("run1"));
+        let n = create_staged_note(&conn, "n1", "f", "Attention", "body", "[]", 2000).unwrap();
+        assert_eq!(n.vault_id.as_deref(), Some("v2"));
+        assert_eq!(n.folder_id.as_deref(), Some("f"));
+        assert!(fetch_all_notes(&conn).unwrap().is_empty());
+        assert_eq!(list_staged_notes(&conn, "f").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn create_staged_note_refuses_duplicate_titles() {
+        let conn = review_fixture();
+        conn.execute(
+            "INSERT INTO notes (id, title, content, tags, vault_id, created_at, updated_at)
+             VALUES ('live', ' attention ', '', '[]', 'v2', 1, 1)",
+            [],
+        )
+        .unwrap();
+        create_staged_note(&conn, "e", "f", "Encoder", "", "[]", 1).unwrap();
+        let e = create_staged_note(&conn, "x", "f", "Attention", "", "[]", 1).unwrap_err();
+        assert!(e.contains("already exists"));
+        assert!(create_staged_note(&conn, "y", "f", "encoder", "", "[]", 1).is_err());
+        // a note with the same title in another vault is fine
+        add_note(&conn, "other", "Only-in-default");
+        assert!(create_staged_note(&conn, "z", "f", "Only-in-default", "", "[]", 1).is_ok());
+    }
+
+    #[test]
+    fn create_staged_note_requires_review_folder() {
+        let conn = review_fixture();
+        assert!(create_staged_note(&conn, "a", "missing", "T", "", "[]", 1)
+            .unwrap_err()
+            .contains("no longer exists"));
+        conn.execute("UPDATE folders SET review_expires_at = NULL WHERE id = 'f'", []).unwrap();
+        assert!(create_staged_note(&conn, "a", "f", "T", "", "[]", 1).is_err());
+    }
+
+    #[test]
+    fn approve_makes_notes_live_and_folder_normal() {
+        let mut conn = review_fixture();
+        for (id, t) in [("n1", "A"), ("n2", "B"), ("n3", "C")] {
+            create_staged_note(&conn, id, "f", t, "", "[]", 1).unwrap();
+        }
+        discard_staged_note(&conn, "n3", 5).unwrap();
+        let approved = approve_review_folder(&mut conn, "f").unwrap();
+        assert_eq!(approved.len(), 2);
+        assert_eq!(fetch_all_notes(&conn).unwrap().len(), 2);
+        let f = list_folders(&conn).unwrap().into_iter().find(|f| f.id == "f").unwrap();
+        assert_eq!(f.review_expires_at, None);
+    }
+
+    #[test]
+    fn discard_and_expire_send_notes_to_trash() {
+        let mut conn = review_fixture();
+        create_staged_note(&conn, "n1", "f", "A", "", "[]", 1).unwrap();
+        create_staged_note(&conn, "n2", "f", "B", "", "[]", 1).unwrap();
+        discard_staged_note(&conn, "n1", 5).unwrap();
+        assert_eq!(fetch_trashed_notes(&conn, "v2").unwrap().len(), 1);
+        assert_eq!(
+            expired_review_folder_ids(&conn, REVIEW_TTL_MS + 1001).unwrap(),
+            vec!["f".to_string()]
+        );
+        assert!(expired_review_folder_ids(&conn, REVIEW_TTL_MS + 1000).unwrap().is_empty());
+        assert_eq!(discard_review_folder(&mut conn, "f", 9).unwrap(), 1);
+        assert!(list_folders(&conn).unwrap().iter().all(|f| f.id != "f"));
+        assert_eq!(fetch_trashed_notes(&conn, "v2").unwrap().len(), 2);
     }
 
     #[test]

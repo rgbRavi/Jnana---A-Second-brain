@@ -5,6 +5,7 @@ use crate::db::{queries, DbState, assets_dir};
 use serde::{Deserialize, Serialize};
 use tauri::{command, State};
 
+#[derive(Debug)]
 pub struct NoteRow {
     pub id: String,
     pub title: String,
@@ -87,7 +88,7 @@ impl Note {
             kind: self.kind.clone(),
         }
     }
-    fn from_row(row: NoteRow) -> Self {
+    pub(crate) fn from_row(row: NoteRow) -> Self {
         Note {
             id: row.id,
             title: row.title,
