@@ -2,18 +2,28 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, MessageSquare, Search, Trash2 } from 'lucide-react'
+import { ArrowLeft, Bot, LogIn, MessageSquare, Search, Trash2 } from 'lucide-react'
 import { listConversations } from '../../core/chat'
 import { eventBus } from '../../lib/eventBus'
 import { log } from '../../lib/logger'
 import { requestChatAction, deleteChats, renameChat } from '../../hooks/useChatHistory'
 import { useActiveVaultId } from '../../hooks/useVaults'
 import { useProjects } from '../../hooks/useProjects'
+import { useAgents } from '../../hooks/useAgents'
+import { useViewState } from '../../hooks/useViewState'
 import { goToAiMode, backAiMode, useAiBackLabel } from '../../hooks/aiNav'
 import { ContextMenu, type MenuItem } from '../../ui/ContextMenu'
 import { relativeTime } from '../home/dashboard/format'
 import styles from './ChatsView.module.css'
 import type { ConversationMeta } from '../../types'
+
+type Filter = 'all' | 'agent' | 'elsewhere'
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'agent', label: 'Agent runs' },
+  { value: 'elsewhere', label: 'Started elsewhere' },
+]
+const SOURCE_LABEL = { note: 'Started from a note', folder: 'Started from a folder', dashboard: 'Started from the dashboard' } as const
 
 const checkbox: React.CSSProperties = { margin: 0, width: 16, height: 16, cursor: 'pointer', accentColor: 'var(--accent)', flexShrink: 0 }
 
@@ -23,6 +33,8 @@ export function ChatsView() {
   const vaultId = useActiveVaultId()
   const { projects } = useProjects()
   const backLabel = useAiBackLabel()
+  const agents = useAgents()
+  const [filter, setFilter] = useViewState<Filter>('ai.chats.filter', 'all')
   const [chats, setChats] = useState<ConversationMeta[] | null>(null)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -54,9 +66,11 @@ export function ChatsView() {
   // ponytail: title-only search; matching message text needs a Rust-side query.
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
-    const all = [...(chats ?? [])].sort((a, b) => b.updatedAt - a.updatedAt)
+    const all = [...(chats ?? [])]
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .filter((c) => filter === 'all' || (c.agentId != null && (filter === 'agent' || c.agentSource !== 'chat')))
     return q ? all.filter((c) => (c.title || 'Untitled').toLowerCase().includes(q)) : all
-  }, [chats, query])
+  }, [chats, query, filter])
 
   // "Select all" acts on what the search shows.
   const visibleSelected = visible.filter((c) => selected.has(c.id)).length
@@ -122,9 +136,10 @@ export function ChatsView() {
         <MessageSquare size={22} color="var(--accent)" /> Chats
       </h1>
 
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
       <label
         style={{
-          display: 'flex', alignItems: 'center', gap: '8px', padding: '0.55rem 0.75rem',
+          flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px', padding: '0.55rem 0.75rem',
           background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)',
         }}
       >
@@ -139,6 +154,21 @@ export function ChatsView() {
           style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', color: 'var(--text-1)', fontSize: '0.92rem' }}
         />
       </label>
+        <div className={styles.seg} role="radiogroup" aria-label="Filter chats">
+          {FILTERS.map((f) => (
+            <button
+              key={f.value}
+              type="button"
+              role="radio"
+              aria-checked={filter === f.value}
+              className={`${styles.segBtn}${filter === f.value ? ` ${styles.segBtnActive}` : ''}`}
+              onClick={() => setFilter(f.value)}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {chats && chats.length > 0 && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minHeight: 30, padding: '0 0.6rem', fontSize: '0.8rem', color: 'var(--text-3)' }}>
@@ -155,7 +185,7 @@ export function ChatsView() {
           <span style={{ flex: 1 }}>
             {selected.size > 0
               ? `${selected.size} selected`
-              : query.trim() ? `${visible.length} of ${chats.length} chats` : `${chats.length} chat${chats.length === 1 ? '' : 's'}`}
+              : (query.trim() || filter !== 'all') ? `${visible.length} of ${chats.length} chats` : `${chats.length} chat${chats.length === 1 ? '' : 's'}`}
           </span>
           {selected.size > 0 && (
             <>
@@ -184,7 +214,7 @@ export function ChatsView() {
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', borderTop: '1px solid var(--border)' }}>
         {chats && visible.length === 0 && (
           <p style={{ color: 'var(--text-3)', fontSize: '0.88rem', padding: '1.5rem 0', textAlign: 'center' }}>
-            {chats.length === 0 ? 'No chats yet.' : `No chats match “${query.trim()}”.`}
+            {chats.length === 0 ? 'No chats yet.' : query.trim() ? `No chats match “${query.trim()}”.` : 'No chats match this filter.'}
           </p>
         )}
         {visible.map((c) => {
@@ -229,8 +259,20 @@ export function ChatsView() {
                     cursor: 'pointer', padding: '0.75rem 0', background: 'transparent', border: 'none', color: 'var(--text-1)',
                   }}
                 >
-                  <span style={{ maxWidth: '100%', fontSize: '0.92rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {c.title || 'Untitled'}
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '6px', maxWidth: '100%' }}>
+                    {c.agentId != null && (() => {
+                      const agentName = agents.find((a) => a.id === c.agentId)?.name ?? 'Deleted agent'
+                      const from = c.agentSource && c.agentSource !== 'chat' ? SOURCE_LABEL[c.agentSource] : null
+                      return (
+                        <span className={styles.tags}>
+                          <span title={agentName} aria-label={agentName} role="img" style={{ display: 'inline-flex' }}><Bot size={14} /></span>
+                          {from && <span title={from} aria-label={from} role="img" style={{ display: 'inline-flex' }}><LogIn size={14} /></span>}
+                        </span>
+                      )
+                    })()}
+                    <span style={{ fontSize: '0.92rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {c.title || 'Untitled'}
+                    </span>
                   </span>
                   <span style={{ fontSize: '0.75rem', color: 'var(--text-3)' }}>
                     Last message {relativeTime(c.updatedAt)}{project ? ` · ${project}` : ''}
