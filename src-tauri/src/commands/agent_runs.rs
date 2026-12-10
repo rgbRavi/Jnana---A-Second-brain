@@ -116,6 +116,72 @@ pub struct AgentRunRow {
     pub note_count: i64,
     pub created_at: i64,
     pub updated_at: i64,
+    /// The chat this run belongs to (v26); null for Project 1 runs.
+    #[serde(default)]
+    pub conversation_id: Option<String>,
+    /// JSON array of skill ids attached to the run (v26).
+    #[serde(default = "empty_json_array")]
+    pub skill_ids: String,
+}
+
+pub fn empty_json_array() -> String {
+    "[]".into()
+}
+
+/// A user-defined agent; `definition` is JSON owned by the frontend.
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentDefRow {
+    pub id: String,
+    pub definition: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// A tool grant for an agent, valid only while its tools/limits fingerprint matches.
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentGrantRow {
+    pub agent_id: String,
+    pub fingerprint: String,
+    pub granted_at: i64,
+}
+
+#[command]
+pub fn list_agents(state: State<'_, DbState>) -> Result<Vec<AgentDefRow>, String> {
+    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    queries::list_agents(&conn).map_err(|e| format!("Failed to list agents: {}", e))
+}
+
+#[command]
+pub fn save_agent(state: State<'_, DbState>, agent: AgentDefRow) -> Result<(), String> {
+    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    queries::upsert_agent(&conn, &agent).map_err(|e| format!("Failed to save agent: {}", e))
+}
+
+#[command]
+pub fn delete_agent(state: State<'_, DbState>, id: String) -> Result<(), String> {
+    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    queries::delete_agent(&conn, &id).map_err(|e| format!("Failed to delete agent: {}", e))
+}
+
+#[command]
+pub fn list_agent_grants(state: State<'_, DbState>) -> Result<Vec<AgentGrantRow>, String> {
+    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    queries::list_agent_grants(&conn).map_err(|e| format!("Failed to list agent grants: {}", e))
+}
+
+#[command]
+pub fn set_agent_grant(state: State<'_, DbState>, agent_id: String, fingerprint: String) -> Result<(), String> {
+    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    queries::set_agent_grant(&conn, &agent_id, &fingerprint, now_ms())
+        .map_err(|e| format!("Failed to set agent grant: {}", e))
+}
+
+#[command]
+pub fn clear_agent_grant(state: State<'_, DbState>, agent_id: String) -> Result<(), String> {
+    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    queries::clear_agent_grant(&conn, &agent_id).map_err(|e| format!("Failed to clear agent grant: {}", e))
 }
 
 #[command]

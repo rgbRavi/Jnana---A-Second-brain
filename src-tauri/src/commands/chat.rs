@@ -39,6 +39,25 @@ pub struct ConversationMeta {
     pub title: String,
     pub project_id: Option<String>,
     pub updated_at: i64,
+    /// Named agent that started this chat (v26), or null.
+    pub agent_id: Option<String>,
+    /// "chat" | "note" | "folder" | "dashboard"
+    pub agent_source: Option<String>,
+    pub agent_source_ref: Option<String>,
+}
+
+/// Sets the agent columns only; `save_conversation` never touches them.
+#[command]
+pub fn set_conversation_agent(
+    state: State<'_, DbState>,
+    id: String,
+    agent_id: String,
+    source: String,
+    source_ref: Option<String>,
+) -> Result<(), String> {
+    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    queries::set_conversation_agent(&conn, &id, &agent_id, &source, source_ref.as_deref())
+        .map_err(|e| format!("Failed to set conversation agent: {}", e))
 }
 
 #[command]

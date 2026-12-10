@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-use crate::commands::agent_runs::AgentRunRow;
+use crate::commands::agent_runs::{AgentDefRow, AgentGrantRow, AgentRunRow};
 use crate::commands::ai_rules::RuleRow;
 use crate::commands::ai_workspace::{KnowledgeRow, PresetRow, ProjectRow};
 use crate::commands::canvas::CanvasRow;
@@ -323,13 +323,16 @@ pub fn list_conversations(
             title: row.get(2)?,
             project_id: row.get(3)?,
             updated_at: row.get(4)?,
+            agent_id: row.get(5)?,
+            agent_source: row.get(6)?,
+            agent_source_ref: row.get(7)?,
         })
     };
     // Chat history is per-vault (v16); a null vault_id lists across all vaults.
     match (mode, vault_id) {
         (Some(m), Some(v)) => {
             let mut stmt = conn.prepare(
-                "SELECT id, mode, title, project_id, updated_at FROM conversations
+                "SELECT id, mode, title, project_id, updated_at, agent_id, agent_source, agent_source_ref FROM conversations
                  WHERE mode = ?1 AND vault_id = ?2 ORDER BY updated_at DESC",
             )?;
             let rows = stmt.query_map(params![m, v], to_meta)?;
@@ -337,7 +340,7 @@ pub fn list_conversations(
         }
         (Some(m), None) => {
             let mut stmt = conn.prepare(
-                "SELECT id, mode, title, project_id, updated_at FROM conversations
+                "SELECT id, mode, title, project_id, updated_at, agent_id, agent_source, agent_source_ref FROM conversations
                  WHERE mode = ?1 ORDER BY updated_at DESC",
             )?;
             let rows = stmt.query_map(params![m], to_meta)?;
@@ -345,7 +348,7 @@ pub fn list_conversations(
         }
         (None, Some(v)) => {
             let mut stmt = conn.prepare(
-                "SELECT id, mode, title, project_id, updated_at FROM conversations
+                "SELECT id, mode, title, project_id, updated_at, agent_id, agent_source, agent_source_ref FROM conversations
                  WHERE vault_id = ?1 ORDER BY updated_at DESC",
             )?;
             let rows = stmt.query_map(params![v], to_meta)?;
@@ -353,12 +356,27 @@ pub fn list_conversations(
         }
         (None, None) => {
             let mut stmt = conn.prepare(
-                "SELECT id, mode, title, project_id, updated_at FROM conversations ORDER BY updated_at DESC",
+                "SELECT id, mode, title, project_id, updated_at, agent_id, agent_source, agent_source_ref FROM conversations ORDER BY updated_at DESC",
             )?;
             let rows = stmt.query_map([], to_meta)?;
             rows.collect()
         }
     }
+}
+
+/// Sets only the agent columns, so `upsert_conversation` can't clobber them.
+pub fn set_conversation_agent(
+    conn: &Connection,
+    id: &str,
+    agent_id: &str,
+    source: &str,
+    source_ref: Option<&str>,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE conversations SET agent_id = ?2, agent_source = ?3, agent_source_ref = ?4 WHERE id = ?1",
+        params![id, agent_id, source, source_ref],
+    )?;
+    Ok(())
 }
 
 pub fn delete_conversation(conn: &Connection, id: &str) -> Result<()> {
@@ -429,7 +447,7 @@ pub fn set_project_rules(conn: &Connection, project_id: &str, rule_ids: &[String
 
 pub fn list_presets(conn: &Connection, kind: &str) -> Result<Vec<PresetRow>> {
     let mut stmt = conn.prepare(
-        "SELECT id, kind, name, description, body, created_at, updated_at
+        "SELECT id, kind, name, description, body, created_at, updated_at, agents
          FROM ai_presets WHERE kind = ?1 ORDER BY name COLLATE NOCASE",
     )?;
     let rows = stmt.query_map(params![kind], |row| {
@@ -441,6 +459,7 @@ pub fn list_presets(conn: &Connection, kind: &str) -> Result<Vec<PresetRow>> {
             body: row.get(4)?,
             created_at: row.get(5)?,
             updated_at: row.get(6)?,
+            agents: row.get(7)?,
         })
     })?;
     rows.collect()
@@ -448,14 +467,15 @@ pub fn list_presets(conn: &Connection, kind: &str) -> Result<Vec<PresetRow>> {
 
 pub fn upsert_preset(conn: &Connection, p: &PresetRow) -> Result<()> {
     conn.execute(
-        "INSERT INTO ai_presets (id, kind, name, description, body, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        "INSERT INTO ai_presets (id, kind, name, description, body, created_at, updated_at, agents)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT(id) DO UPDATE SET
            name        = excluded.name,
            description = excluded.description,
            body        = excluded.body,
+           agents      = excluded.agents,
            updated_at  = excluded.updated_at",
-        params![p.id, p.kind, p.name, p.description, p.body, p.created_at, p.updated_at],
+        params![p.id, p.kind, p.name, p.description, p.body, p.created_at, p.updated_at, p.agents],
     )?;
     Ok(())
 }
@@ -837,8 +857,9 @@ pub fn expired_review_folder_ids(conn: &Connection, now: i64) -> Result<Vec<Stri
 pub fn upsert_agent_run(conn: &Connection, r: &AgentRunRow) -> Result<()> {
     conn.execute(
         "INSERT INTO agent_runs (id, agent_id, vault_id, prompt, status, steps, transcript, answer,
-                                 error, review_folder_id, step_count, note_count, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                                 error, review_folder_id, step_count, note_count, created_at, updated_at,
+                                 conversation_id, skill_ids)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
          ON CONFLICT(id) DO UPDATE SET
            prompt           = excluded.prompt,
            status           = excluded.status,
@@ -849,10 +870,13 @@ pub fn upsert_agent_run(conn: &Connection, r: &AgentRunRow) -> Result<()> {
            review_folder_id = excluded.review_folder_id,
            step_count       = excluded.step_count,
            note_count       = excluded.note_count,
+           conversation_id  = excluded.conversation_id,
+           skill_ids        = excluded.skill_ids,
            updated_at       = excluded.updated_at",
         params![
             r.id, r.agent_id, r.vault_id, r.prompt, r.status, r.steps, r.transcript, r.answer,
-            r.error, r.review_folder_id, r.step_count, r.note_count, r.created_at, r.updated_at
+            r.error, r.review_folder_id, r.step_count, r.note_count, r.created_at, r.updated_at,
+            r.conversation_id, r.skill_ids
         ],
     )?;
     Ok(())
@@ -861,7 +885,8 @@ pub fn upsert_agent_run(conn: &Connection, r: &AgentRunRow) -> Result<()> {
 pub fn list_agent_runs(conn: &Connection) -> Result<Vec<AgentRunRow>> {
     let mut stmt = conn.prepare(
         "SELECT id, agent_id, vault_id, prompt, status, steps, transcript, answer, error,
-                review_folder_id, step_count, note_count, created_at, updated_at
+                review_folder_id, step_count, note_count, created_at, updated_at,
+                conversation_id, skill_ids
          FROM agent_runs ORDER BY created_at DESC LIMIT 50",
     )?;
     let rows = stmt.query_map([], |r| {
@@ -880,6 +905,8 @@ pub fn list_agent_runs(conn: &Connection) -> Result<Vec<AgentRunRow>> {
             note_count: r.get(11)?,
             created_at: r.get(12)?,
             updated_at: r.get(13)?,
+            conversation_id: r.get(14)?,
+            skill_ids: r.get(15)?,
         })
     })?;
     rows.collect()
@@ -887,6 +914,56 @@ pub fn list_agent_runs(conn: &Connection) -> Result<Vec<AgentRunRow>> {
 
 pub fn delete_agent_run(conn: &Connection, id: &str) -> Result<()> {
     conn.execute("DELETE FROM agent_runs WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+// ── User agents + grants ────────────────────────────────────────────────────
+
+pub fn list_agents(conn: &Connection) -> Result<Vec<AgentDefRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, definition, created_at, updated_at FROM ai_agents ORDER BY created_at",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(AgentDefRow { id: r.get(0)?, definition: r.get(1)?, created_at: r.get(2)?, updated_at: r.get(3)? })
+    })?;
+    rows.collect()
+}
+
+pub fn upsert_agent(conn: &Connection, a: &AgentDefRow) -> Result<()> {
+    conn.execute(
+        "INSERT INTO ai_agents (id, definition, created_at, updated_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(id) DO UPDATE SET definition = excluded.definition, updated_at = excluded.updated_at",
+        params![a.id, a.definition, a.created_at, a.updated_at],
+    )?;
+    Ok(())
+}
+
+/// Deletes the agent and its grant row.
+pub fn delete_agent(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute("DELETE FROM agent_grants WHERE agent_id = ?1", params![id])?;
+    conn.execute("DELETE FROM ai_agents WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+pub fn list_agent_grants(conn: &Connection) -> Result<Vec<AgentGrantRow>> {
+    let mut stmt = conn.prepare("SELECT agent_id, fingerprint, granted_at FROM agent_grants")?;
+    let rows = stmt.query_map([], |r| {
+        Ok(AgentGrantRow { agent_id: r.get(0)?, fingerprint: r.get(1)?, granted_at: r.get(2)? })
+    })?;
+    rows.collect()
+}
+
+pub fn set_agent_grant(conn: &Connection, agent_id: &str, fingerprint: &str, now: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO agent_grants (agent_id, fingerprint, granted_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(agent_id) DO UPDATE SET fingerprint = excluded.fingerprint, granted_at = excluded.granted_at",
+        params![agent_id, fingerprint, now],
+    )?;
+    Ok(())
+}
+
+pub fn clear_agent_grant(conn: &Connection, agent_id: &str) -> Result<()> {
+    conn.execute("DELETE FROM agent_grants WHERE agent_id = ?1", params![agent_id])?;
     Ok(())
 }
 
@@ -2164,6 +2241,7 @@ mod tests {
             prompt: "p".into(), status: status.into(), steps: "[]".into(),
             transcript: "[]".into(), answer: String::new(), error: None,
             review_folder_id: None, step_count: 0, note_count: 0, created_at: 1, updated_at: 1,
+            conversation_id: None, skill_ids: "[]".into(),
         }
     }
 
@@ -2181,6 +2259,62 @@ mod tests {
         assert_eq!(rows[0].step_count, 3);
         delete_agent_run(&conn, "r1").unwrap();
         assert!(list_agent_runs(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn set_conversation_agent_survives_upsert() {
+        let conn = setup_db();
+        let c = ConversationRow {
+            id: "c1".into(), mode: "chat".into(), title: "t".into(), messages: "[]".into(),
+            scope: None, project_id: None, vault_id: "vault-default".into(), rule_ids: None,
+            system_prompt: None, created_at: 1, updated_at: 1,
+        };
+        upsert_conversation(&conn, &c).unwrap();
+        set_conversation_agent(&conn, "c1", "builtin:knowledge-base", "note", Some("n1")).unwrap();
+        upsert_conversation(&conn, &c).unwrap();
+        let m = list_conversations(&conn, Some("chat"), Some("vault-default")).unwrap();
+        assert_eq!(m[0].agent_id.as_deref(), Some("builtin:knowledge-base"));
+        assert_eq!(m[0].agent_source.as_deref(), Some("note"));
+        assert_eq!(m[0].agent_source_ref.as_deref(), Some("n1"));
+    }
+
+    #[test]
+    fn agent_run_round_trips_conversation_and_skills() {
+        let conn = setup_db();
+        let mut r = run_row("r1", "running");
+        r.conversation_id = Some("c1".into());
+        r.skill_ids = "[\"s1\"]".into();
+        upsert_agent_run(&conn, &r).unwrap();
+        let rows = list_agent_runs(&conn).unwrap();
+        assert_eq!(rows[0].conversation_id.as_deref(), Some("c1"));
+        assert_eq!(rows[0].skill_ids, "[\"s1\"]");
+    }
+
+    #[test]
+    fn agents_crud_and_delete_clears_grant() {
+        let conn = setup_db();
+        let mut a = AgentDefRow { id: "a1".into(), definition: "{}".into(), created_at: 1, updated_at: 1 };
+        upsert_agent(&conn, &a).unwrap();
+        a.definition = "{\"x\":1}".into();
+        upsert_agent(&conn, &a).unwrap();
+        assert_eq!(list_agents(&conn).unwrap().len(), 1);
+        assert_eq!(list_agents(&conn).unwrap()[0].definition, "{\"x\":1}");
+        set_agent_grant(&conn, "a1", "fp", 5).unwrap();
+        assert_eq!(list_agent_grants(&conn).unwrap()[0].fingerprint, "fp");
+        delete_agent(&conn, "a1").unwrap();
+        assert!(list_agents(&conn).unwrap().is_empty());
+        assert!(list_agent_grants(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn preset_agents_round_trip() {
+        let conn = setup_db();
+        let p = PresetRow {
+            id: "p1".into(), kind: "skill".into(), name: "n".into(), description: "".into(),
+            body: "b".into(), created_at: 1, updated_at: 1, agents: "[\"a1\"]".into(),
+        };
+        upsert_preset(&conn, &p).unwrap();
+        assert_eq!(list_presets(&conn, "skill").unwrap()[0].agents, "[\"a1\"]");
     }
 
     #[test]

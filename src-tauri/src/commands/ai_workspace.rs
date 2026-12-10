@@ -18,6 +18,9 @@ pub struct PresetRow {
     pub body: String,
     pub created_at: i64,
     pub updated_at: i64,
+    /// JSON array of agent ids this skill is attached to (v26).
+    #[serde(default = "crate::commands::agent_runs::empty_json_array")]
+    pub agents: String,
 }
 
 #[command]
