@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { readText } from '@tauri-apps/plugin-clipboard-manager'
 import {
@@ -28,8 +28,9 @@ import type { AiLayer } from '../../core/ai/aiLayers'
 import { FocusedContent } from './FocusedMenu'
 import { StylesBody, SkillsBody } from './PresetPicker'
 import type { AgentDefinition } from '../../core/ai/agent/agents'
-import { mentionQuery, matchAgents } from '../../core/ai/agent/mention'
+import { mentionQuery, matchAgents, leadingAgentMention } from '../../core/ai/agent/mention'
 import { AgentMentionMenu, MENTION_LISTBOX_ID, mentionOptionId } from './AgentMentionMenu'
+import { AgentChip } from './AgentChip'
 import styles from './Ai.module.css'
 
 interface Props {
@@ -479,12 +480,31 @@ export function ChatComposer({
   const [caret, setCaret] = useState(0)
   const [mentionActive, setMentionActive] = useState(0)
   const [mentionDismissed, setMentionDismissed] = useState(false)
-  const mq = agents ? mentionQuery(value, caret) : null
+  // A leading `@Agent ` renders as a chip over the textarea, which then holds only the text after it.
+  const [dismissedChip, setDismissedChip] = useState<string | null>(null)
+  const lead = agents ? leadingAgentMention(value, agents) : null
+  const chip = lead && lead.agent.name !== dismissedChip ? lead : null
+  const prefixLen = chip ? value.length - chip.rest.length : 0
+  const chipRef = useRef<HTMLSpanElement>(null)
+  const [chipIndent, setChipIndent] = useState(0)
+  const pendingCaret = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (chipRef.current) setChipIndent(chipRef.current.offsetWidth + 6)
+  }, [chip?.agent.name])
+  useLayoutEffect(() => {
+    const ta = boxRef.current?.querySelector('textarea')
+    if (pendingCaret.current !== null && ta) { ta.setSelectionRange(pendingCaret.current, pendingCaret.current); pendingCaret.current = null }
+  }, [dismissedChip])
+  useEffect(() => {
+    if (dismissedChip && !value.toLowerCase().startsWith(`@${dismissedChip.toLowerCase()}`)) setDismissedChip(null)
+  }, [value, dismissedChip])
+  const mq = agents && !chip ? mentionQuery(value, caret) : null
   const mentionMatches = mq !== null && !mentionDismissed ? matchAgents(mq, agents!) : []
   const menuOpen = mentionMatches.length > 0
   const mentionIdx = Math.min(mentionActive, Math.max(mentionMatches.length - 1, 0))
   const pickAgent = (a: AgentDefinition, el: HTMLTextAreaElement) => {
     const text = `@${a.name} `
+    setDismissedChip(null)
     el.focus()
     el.setSelectionRange(0, caret)
     // execCommand keeps native undo; jsdom has none, so fall back to the controlled path.
@@ -653,6 +673,8 @@ export function ChatComposer({
         <AgentMentionMenu agents={mentionMatches} active={mentionIdx} onPick={(a) => pickAgent(a, boxRef.current!.querySelector('textarea')!)} onClose={() => setMentionDismissed(true)} />
       )}
       <div ref={boxRef} className={`${styles.composerBox} ${dropActive ? styles.composerBoxDrop : ''}`}>
+        <div style={{ position: 'relative' }}>
+        {chip && <span style={{ position: 'absolute', top: 0, left: 0, display: 'flex', height: '1.38rem', alignItems: 'center' }}><AgentChip ref={chipRef} agent={chip.agent} /></span>}
         <textarea
           ref={inputRef}
           aria-label="Message"
@@ -668,14 +690,21 @@ export function ChatComposer({
           }}
           rows={2}
           placeholder="Message the assistant…  (Enter to send, Shift+Enter for newline)"
-          value={value}
-          onChange={(e) => { setCaret(e.target.selectionStart); setMentionDismissed(false); onChange(e.target.value) }}
-          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+          value={chip ? chip.rest : value}
+          onChange={(e) => { setCaret(e.target.selectionStart + prefixLen); setMentionDismissed(false); onChange(value.slice(0, prefixLen) + e.target.value) }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart + prefixLen)}
           role={menuOpen ? 'combobox' : undefined}
           aria-expanded={menuOpen || undefined}
           aria-controls={menuOpen ? MENTION_LISTBOX_ID : undefined}
           aria-activedescendant={menuOpen ? mentionOptionId(mentionIdx) : undefined}
           onKeyDown={(e) => {
+            if (chip && e.key === 'Backspace' && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) {
+              e.preventDefault()
+              pendingCaret.current = chip.agent.name.length + 1
+              setMentionDismissed(true)
+              setDismissedChip(chip.agent.name)
+              return
+            }
             if (menuOpen) {
               const n = mentionMatches.length
               if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -708,8 +737,12 @@ export function ChatComposer({
             minHeight: '44px',
             maxHeight: '200px',
             overflowY: 'auto',
+            padding: 0,
+            display: 'block',
+            textIndent: chip ? chipIndent : 0,
           }}
         />
+        </div>
         {textMenu && (
           <ContextMenu x={textMenu.x} y={textMenu.y} items={textMenuItems(textMenu.el, onAttach, onPasteFiles)} onClose={() => setTextMenu(null)} />
         )}

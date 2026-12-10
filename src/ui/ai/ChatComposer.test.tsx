@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { ChatComposer } from './ChatComposer'
 import { useComposerToolbar } from '../../hooks/useComposerToolbar'
+import { KNOWLEDGE_BASE_CREATOR } from '../../core/ai/agent/agents'
 
 vi.mock('@tauri-apps/api/webview', () => ({
   getCurrentWebview: () => ({ onDragDropEvent: () => Promise.resolve(() => {}) }),
@@ -243,8 +244,36 @@ describe('@agent suggestions', () => {
     fireEvent.change(box, { target: { value: '@kn' } })
     expect(screen.getByRole('option', { name: /Knowledge base creator/ })).toBeTruthy()
     fireEvent.keyDown(box, { key: 'Enter' })
-    expect(box.value).toBe('@Knowledge base creator ')
+    expect(screen.getByLabelText('Agent: Knowledge base creator')).toBeTruthy()
+    expect(box.value).toBe('')
     expect(onSend).not.toHaveBeenCalled()
     expect(screen.queryByRole('option')).toBeNull()
+  })
+})
+
+describe('ChatComposer agent chip', () => {
+  const agents = [KNOWLEDGE_BASE_CREATOR]
+  const full = '@Knowledge base creator make notes'
+  it('shows a chip and only the rest in the textarea', () => {
+    setup({ value: full, agents })
+    expect(screen.getByLabelText('Agent: Knowledge base creator')).toBeTruthy()
+    expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('make notes')
+  })
+  it('maps edits back to the full value', () => {
+    const p = setup({ value: full, agents })
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'make notesX' } })
+    expect(p.onChange).toHaveBeenCalledWith('@Knowledge base creator make notesX')
+  })
+  it('backspace at the start turns the chip into text', () => {
+    setup({ value: full, agents })
+    const ta = screen.getByLabelText('Message') as HTMLTextAreaElement
+    ta.setSelectionRange(0, 0)
+    fireEvent.keyDown(ta, { key: 'Backspace' })
+    expect(screen.queryByLabelText('Agent: Knowledge base creator')).toBeNull()
+    expect(ta.value).toBe(full)
+  })
+  it('no chip without the trailing space', () => {
+    setup({ value: '@Knowledge base creator', agents })
+    expect(screen.queryByLabelText('Agent: Knowledge base creator')).toBeNull()
   })
 })

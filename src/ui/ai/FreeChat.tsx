@@ -84,7 +84,8 @@ import {
 } from '../../core/ai/focusedScope'
 import { getConversation, renameConversation, deleteConversation, saveConversation, setConversationAgent } from '../../core/chat'
 import { cancelRunsForConversation, getRuns, isRunActive, launchRun } from '../../core/ai/agent/runManager'
-import { parseAgentMention } from '../../core/ai/agent/mention'
+import { parseAgentMention, leadingAgentMention } from '../../core/ai/agent/mention'
+import { AgentChip } from './AgentChip'
 import { getAgents, isGranted } from '../../core/ai/agent/agentStore'
 import { makeStartAgentTool } from '../../core/ai/agent/startAgentTool'
 import type { AgentDefinition } from '../../core/ai/agent/agents'
@@ -1493,7 +1494,7 @@ export function FreeChat({
                     </div>
                   ) : (
                     <>
-                      <p className={styles.chatQ}>{m.displayText ?? m.content}</p>
+                      <p className={styles.chatQ}>{(() => { const t = m.displayText ?? m.content; const l = leadingAgentMention(t, agents); return l ? <><AgentChip agent={l.agent} /> {l.rest}</> : t })()}</p>
                       {m.attachments && m.attachments.length > 0 && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', justifyContent: 'flex-end' }}>
                           {m.attachments.map((a) => a.kind === 'image' && a.filename ? (

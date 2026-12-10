@@ -27,3 +27,9 @@ export function parseAgentMention(text: string, agents: AgentDefinition[]): { ag
   }
   return best ? { agent: best, prompt: text.slice(best.name.length + 1).trim() } : null
 }
+
+/** `@<name> ` (one space) at the start of the text for a known agent → the agent and the text after it. */
+export function leadingAgentMention(text: string, agents: AgentDefinition[]): { agent: AgentDefinition; rest: string } | null {
+  const m = parseAgentMention(text, agents)
+  return m && text[m.agent.name.length + 1] === ' ' ? { agent: m.agent, rest: text.slice(m.agent.name.length + 2) } : null
+}
