@@ -4,7 +4,8 @@
 // A named-agent run inside a chat: rendered live from the run store, which is the
 // run's record (the chat message only carries its id).
 
-import { useCallback, useEffect, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useAgentRuns } from '../../hooks/useAgentRuns'
 import { useAgents } from '../../hooks/useAgents'
 import { useFolders } from '../../hooks/useFolders'
@@ -41,6 +42,20 @@ export function AgentRunMessage({ runId }: { runId: string }) {
   const { notes } = useNotesContext()
   const [staged, setStaged] = useState(0)
   const [open, setOpen] = useState(false)
+  const inlineRef = useRef<HTMLDivElement>(null)
+  // The list opens below the card, often past the fold: glide it into view (instantly when the user prefers less motion).
+  // ReviewNotes loads its list after mounting, so follow the list as it grows for the first moment.
+  useEffect(() => {
+    const el = inlineRef.current
+    if (!open || !el) return
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+    const reveal = () => el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'nearest' })
+    reveal()
+    const ro = new ResizeObserver(reveal)
+    ro.observe(el)
+    const stop = window.setTimeout(() => ro.disconnect(), 1000)
+    return () => { window.clearTimeout(stop); ro.disconnect() }
+  }, [open])
   const folder = run?.reviewFolderId ? folders.find((f) => f.id === run.reviewFolderId) : undefined
   const folderId = folder?.id
   const status = run?.status
@@ -89,12 +104,15 @@ export function AgentRunMessage({ runId }: { runId: string }) {
         <div className={styles.review}>
           <span>{plural(staged, 'note')} waiting for review</span>
           <div className={styles.actions}>
-            <button type="button" className={styles.btn} onMouseDown={keepFocus} aria-expanded={open} onClick={() => setOpen((o) => !o)}>Open</button>
+            <button type="button" className={styles.btn} onMouseDown={keepFocus} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+              {open ? 'Hide' : 'Show'}
+              {open ? <ChevronDown size={13} aria-hidden /> : <ChevronRight size={13} aria-hidden />}
+            </button>
             <button type="button" className={styles.btn} onMouseDown={keepFocus} disabled={live} title={live ? 'Wait for the run to finish.' : undefined} onClick={() => void approveFolder(folder, notes)}>Approve all</button>
           </div>
         </div>
       )}
-      {folder && open && staged > 0 && <div className={styles.inline}><ReviewNotes folder={folder} /></div>}
+      {folder && open && staged > 0 && <div ref={inlineRef} className={styles.inline}><ReviewNotes folder={folder} /></div>}
       {run.status === 'interrupted' && (
         <div className={styles.actions}>
           <button type="button" className={styles.btn} onMouseDown={keepFocus} disabled={!def} onClick={() => void attempt(() => resumeRun(run.id), 'resume the run')}>Resume</button>

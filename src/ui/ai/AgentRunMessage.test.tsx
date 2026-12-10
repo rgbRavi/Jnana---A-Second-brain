@@ -86,7 +86,12 @@ describe('AgentRunMessage', () => {
     await waitFor(() => expect(screen.getByText('3 notes waiting for review')).toBeTruthy())
     fireEvent.click(screen.getByRole('button', { name: 'Approve all' }))
     expect(m.approveFolder).toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }))
     expect(screen.getByText('review-notes')).toBeTruthy()
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: 'nearest' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Hide' }))
+    expect(screen.queryByText('review-notes')).toBeNull()
   })
 })

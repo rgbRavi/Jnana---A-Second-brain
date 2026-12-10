@@ -36,7 +36,7 @@
   flex-wrap: wrap;
   padding: 0.4rem 0.6rem;
   border: 1px solid var(--border-control);
-  border-radius: var(--radius-sm, 6px);
+  border-radius: var(--radius-sm);
   font-size: 0.8rem;
   color: var(--text-1);
 }
@@ -45,12 +45,15 @@
   gap: 0.4rem;
 }
 .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   border: 1px solid var(--border-control);
   background: transparent;
   color: var(--text-1);
   font-size: 0.75rem;
   padding: 2px 8px;
-  border-radius: var(--radius-sm, 6px);
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 .btn:hover:not(:disabled) {
