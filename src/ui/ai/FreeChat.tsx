@@ -723,13 +723,17 @@ export function FreeChat({
 
     // `@Agent prompt`: a background run owned by this chat — works with the Agent toggle on or off.
     const mention = parseAgentMention(text, agents)
-    if (mention?.prompt) {
+    if (mention) {
+      const block = attachedNotesBlock(atts, notes)
+      if (!mention.prompt && !block) {
+        toast.info(`Tell ${mention.agent.name} what to do after its name.`)
+        return // text stays in the box
+      }
       if (!(await confirmAgentLaunch(mention.agent))) return // text stays in the box
       const convId = getActiveId()
-      const block = attachedNotesBlock(atts, notes)
       const ok = await launchAgentInChat(
         mention.agent,
-        block ? `${mention.prompt}\n\n${block}` : mention.prompt,
+        mention.prompt && block ? `${mention.prompt}\n\n${block}` : mention.prompt || block,
         convId,
         { role: 'user', content: text, displayText: text, attachments: atts },
       )

@@ -58,6 +58,13 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
   const id = useId()
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }))
 
+  const nameRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null
+    nameRef.current?.focus()
+    return () => { if (prev && document.contains(prev)) prev.focus() }
+  }, [])
+
   useEffect(() => {
     let live = true
     loadAiConfig().then((c) => live && setConfig(c)).catch(() => {})
@@ -149,7 +156,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
 
           <div className={styles.field}>
             <label htmlFor={`${id}-name`} className={styles.label}>Name</label>
-            <input id={`${id}-name`} className={styles.input} value={form.name} onChange={(e) => set('name', e.target.value)} />
+            <input ref={nameRef} id={`${id}-name`} className={styles.input} value={form.name} onChange={(e) => set('name', e.target.value)} />
           </div>
           <div className={styles.field}>
             <span className={styles.label}>Icon</span>

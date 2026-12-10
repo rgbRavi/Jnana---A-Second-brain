@@ -59,6 +59,11 @@ describe('AgentEditor', () => {
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('')
   })
 
+  it('focuses the Name field on open', async () => {
+    await setup()
+    expect(document.activeElement).toBe(screen.getByLabelText('Name'))
+  })
+
   it('append_to_note is disabled', async () => {
     await setup()
     expect(screen.getByRole('switch', { name: /append_to_note/ })).toBeDisabled()
