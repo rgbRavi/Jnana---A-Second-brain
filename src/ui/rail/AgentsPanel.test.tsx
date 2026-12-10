@@ -4,7 +4,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 
-const m = vi.hoisted(() => ({ convs: [] as unknown[], runs: [] as unknown[] }))
+const m = vi.hoisted(() => ({ convs: [] as unknown[], runs: [] as unknown[], agents: null as unknown[] | null }))
+vi.mock('../../hooks/useAgents', async (orig) => {
+  const real = await orig<{ useAgents: () => unknown[] }>()
+  return { useAgents: () => m.agents ?? real.useAgents() }
+})
 vi.mock('../../core/chat', () => ({ listConversations: vi.fn(async () => m.convs) }))
 vi.mock('../../hooks/useAgentRuns', () => ({ useAgentRuns: () => m.runs }))
 vi.mock('../../hooks/useVaults', () => ({ useActiveVaultId: () => 'v1' }))
@@ -26,7 +30,46 @@ describe('AgentsPanel', () => {
   beforeEach(() => {
     m.convs = []
     m.runs = []
+    m.agents = null
+    localStorage.clear()
     vi.clearAllMocks()
+  })
+
+  const user = (n: number, name: string) => ({ id: `user:${n}`, name, icon: 'bot', source: 'user', tools: [], limits: { maxSteps: 10 } })
+  const names = () => [...document.querySelectorAll('[data-agent-row]')].map((li) => li.querySelector('span')!.textContent)
+
+  it('shows five agents, the rest behind Show more', () => {
+    m.agents = Array.from({ length: 7 }, (_, i) => user(i, `Agent ${i}`))
+    render(<AgentsPanel />)
+    expect(names()).toHaveLength(5)
+    fireEvent.click(screen.getByRole('button', { name: 'Show 2 more…' }))
+    expect(names()).toHaveLength(7)
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }))
+    expect(names()).toHaveLength(5)
+  })
+
+  it('sorts by name and keeps pinned agents on top', () => {
+    m.agents = [user(1, 'Zeta'), user(2, 'Alpha'), user(3, 'Mid')]
+    render(<AgentsPanel />)
+    fireEvent.click(screen.getByRole('button', { name: 'Sort agents' }))
+    fireEvent.click(screen.getByText('Name (A–Z)'))
+    expect(names()).toEqual(['Alpha', 'Mid', 'Zeta'])
+    fireEvent.contextMenu(screen.getByText('Zeta').closest('li')!)
+    fireEvent.click(screen.getByText('Pin to top'))
+    expect(names()).toEqual(['Zeta', 'Alpha', 'Mid'])
+  })
+
+  it('collapses the agent list and the chat list', async () => {
+    m.convs = Array.from({ length: 7 }, (_, i) => ({ id: `c${i}`, mode: 'chat', title: `Chat ${i}`, updatedAt: 10 - i, agentId: 'builtin:knowledge-base' }))
+    render(<AgentsPanel />)
+    await screen.findByText('Chat 0')
+    expect(screen.queryByText('Chat 6')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show 2 more…' }))
+    expect(screen.getByText('Chat 6')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^Agent chats/ }))
+    expect(screen.queryByText('Chat 0')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /^Agents/ }))
+    expect(screen.queryByText('Knowledge base creator')).toBeNull()
   })
 
   it('shows built-ins with a badge and no Delete in the menu', () => {

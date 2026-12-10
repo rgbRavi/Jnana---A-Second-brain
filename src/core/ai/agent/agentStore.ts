@@ -13,7 +13,7 @@ interface AgentRow { id: string; definition: string; createdAt: number; updatedA
 interface GrantRow { agentId: string; fingerprint: string; grantedAt: number }
 
 let userAgents: AgentDefinition[] = []
-let rowTimes = new Map<string, number>() // id -> createdAt
+let rowTimes = new Map<string, { createdAt: number; updatedAt: number }>()
 let grants = new Map<string, string>() // agentId -> fingerprint
 // Lazy: agents.ts <-> agentStore.ts import each other, so BUILTIN_AGENTS is not safe at module eval.
 let snapshot: AgentDefinition[] | null = null
@@ -31,6 +31,9 @@ export function subscribeAgents(l: () => void): () => void {
   return () => void listeners.delete(l)
 }
 
+/** When a user agent was created / last saved; built-ins have none. */
+export const agentTimes = (id: string) => rowTimes.get(id)
+
 export async function loadAgents(): Promise<void> {
   const [rows, gs] = await Promise.all([invoke<AgentRow[]>('list_agents'), invoke<GrantRow[]>('list_agent_grants')])
   const next: AgentDefinition[] = []
@@ -44,7 +47,7 @@ export async function loadAgents(): Promise<void> {
       continue
     }
     next.push({ ...v.def, id: row.id })
-    rowTimes.set(row.id, row.createdAt)
+    rowTimes.set(row.id, { createdAt: row.createdAt, updatedAt: row.updatedAt })
   }
   userAgents = next
   grants = new Map(gs.map((g) => [g.agentId, g.fingerprint]))
@@ -55,14 +58,14 @@ export async function saveUserAgent(def: AgentDefinition): Promise<AgentDefiniti
   if (BUILTIN_AGENTS.some((a) => a.id === def.id)) throw new Error("Built-in agents can't be edited. Duplicate it first.")
   const saved: AgentDefinition = { ...def, id: def.id || 'user:' + crypto.randomUUID(), source: 'user', version: 1 }
   const now = Date.now()
-  const createdAt = rowTimes.get(saved.id) ?? now
+  const createdAt = rowTimes.get(saved.id)?.createdAt ?? now
   await invoke('save_agent', { agent: { id: saved.id, definition: JSON.stringify(saved), createdAt, updatedAt: now } })
   const g = grants.get(saved.id)
   if (g !== undefined && g !== agentFingerprint(saved)) {
     await invoke('clear_agent_grant', { agentId: saved.id })
     grants.delete(saved.id)
   }
-  rowTimes.set(saved.id, createdAt)
+  rowTimes.set(saved.id, { createdAt, updatedAt: now })
   userAgents = [...userAgents.filter((a) => a.id !== saved.id), saved]
   publish()
   return saved
