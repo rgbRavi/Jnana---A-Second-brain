@@ -3,5 +3,27 @@
 
 import type { AgentDefinition } from '../../core/ai/agent/agents'
 
-/** Opens the agent editor (new agent when `def` is omitted). Filled in by Task 7. */
-export function openAgentEditor(_def?: AgentDefinition): void {}
+export interface AgentEditorState { key: number; def?: AgentDefinition }
+
+let state: AgentEditorState | null = null
+let nextKey = 1
+const listeners = new Set<() => void>()
+const emit = () => listeners.forEach((l) => l())
+
+export function subscribeAgentEditor(l: () => void): () => void {
+  listeners.add(l)
+  return () => void listeners.delete(l)
+}
+/** Stable between mutations, as useSyncExternalStore requires. */
+export const getAgentEditor = (): AgentEditorState | null => state
+
+/** Opens the agent editor (new agent when `def` is omitted). */
+export function openAgentEditor(def?: AgentDefinition): void {
+  state = { key: nextKey++, def }
+  emit()
+}
+
+export function closeAgentEditor(): void {
+  state = null
+  emit()
+}

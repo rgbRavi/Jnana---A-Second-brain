@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Jnana Project
+
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { AGENT_TOOL_CATALOGUE, validateAgentDefinition } from '../../core/ai/agent/agentDefinition'
+import { draftAgent } from '../../core/ai/agent/draftAgent'
+import { isGranted, saveUserAgent } from '../../core/ai/agent/agentStore'
+import type { AgentDefinition } from '../../core/ai/agent/agents'
+import { loadAiConfig } from '../../core/ai/config'
+import type { AiConfig } from '../../types'
+import { useEscapeKey } from '../../hooks/useEscapeKey'
+import { showConfirmDialog } from '../../lib/dialog'
+import { toast } from '../../lib/toast'
+import { SettingSelect, SettingSlider, SettingToggle } from '../settings/SettingControls'
+import { AGENT_ICON_NAMES } from './agentIcon'
+import { closeAgentEditor, getAgentEditor, subscribeAgentEditor } from './agentEditorStore'
+import styles from './AgentEditor.module.css'
+
+interface Form {
+  name: string
+  icon: string
+  description: string
+  instructions: string
+  tools: string[]
+  output: 'answer' | 'notes'
+  maxSteps: number
+  maxNotes: number
+}
+
+const DEFAULT_MAX_NOTES = 12
+
+const toForm = (d?: AgentDefinition): Form => ({
+  name: d?.name ?? '',
+  icon: d?.icon ?? 'Bot',
+  description: d?.description ?? '',
+  instructions: d?.instructions ?? '',
+  tools: d?.tools ?? [],
+  output: d?.output === 'notes' ? 'notes' : 'answer',
+  maxSteps: d?.limits.maxSteps ?? 20,
+  maxNotes: d?.limits.maxNotes ?? DEFAULT_MAX_NOTES,
+})
+
+/** Renders the agent editor modal. Mount once near the root (next to DialogHost). */
+export function AgentEditorHost() {
+  const s = useSyncExternalStore(subscribeAgentEditor, getAgentEditor, getAgentEditor)
+  return s ? <AgentEditor key={s.key} def={s.def} /> : null
+}
+
+function AgentEditor({ def }: { def?: AgentDefinition }) {
+  const initial = useRef(JSON.stringify(toForm(def))).current
+  const [form, setForm] = useState<Form>(() => toForm(def))
+  const [errors, setErrors] = useState<string[]>([])
+  const [describe, setDescribe] = useState('')
+  const [draftErrors, setDraftErrors] = useState<string[]>([])
+  const [drafting, setDrafting] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [config, setConfig] = useState<AiConfig | null>(null)
+  const id = useId()
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }))
+
+  useEffect(() => {
+    let live = true
+    loadAiConfig().then((c) => live && setConfig(c)).catch(() => {})
+    return () => { live = false }
+  }, [])
+
+  const requestClose = async () => {
+    if (JSON.stringify(form) !== initial) {
+      const discard = await showConfirmDialog({ title: 'Discard changes?', message: 'Your changes to this agent will be lost.', confirmLabel: 'Discard', danger: true })
+      if (!discard) return
+    }
+    closeAgentEditor()
+  }
+  useEscapeKey(requestClose)
+
+  const draft = async () => {
+    if (!config || !describe.trim()) return
+    setDrafting(true)
+    setDraftErrors([])
+    try {
+      const r = await draftAgent(describe.trim(), config)
+      if (r.ok) setForm(toForm(r.def))
+      else setDraftErrors(r.errors)
+    } catch (e) {
+      setDraftErrors([e instanceof Error ? e.message : String(e)])
+    } finally {
+      setDrafting(false)
+    }
+  }
+
+  const save = async () => {
+    const r = validateAgentDefinition({
+      ...def,
+      name: form.name,
+      icon: form.icon,
+      description: form.description,
+      instructions: form.instructions,
+      tools: form.tools,
+      output: form.output,
+      limits: form.output === 'notes' ? { maxSteps: form.maxSteps, maxNotes: form.maxNotes } : { maxSteps: form.maxSteps },
+    })
+    if (!r.ok) return setErrors(r.errors)
+    setErrors([])
+    setSaving(true)
+    try {
+      await saveUserAgent(r.def)
+      closeAgentEditor()
+    } catch (e) {
+      toast.error(`Couldn't save the agent: ${e instanceof Error ? e.message : String(e)}`)
+      setSaving(false)
+    }
+  }
+
+  const known = new Set(AGENT_TOOL_CATALOGUE.map((t) => t.name))
+  const unknown = form.tools.filter((t) => !known.has(t))
+  const toggleTool = (name: string, on: boolean) =>
+    set('tools', on ? [...form.tools, name] : form.tools.filter((t) => t !== name))
+  const aiOff = !config?.enabled
+
+  return (
+    <div className={styles.overlay} role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) void requestClose() }}>
+      <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`}>
+        <div className={styles.header}>
+          <h2 id={`${id}-title`} className={styles.title}>{def?.id ? 'Edit agent' : 'New agent'}</h2>
+        </div>
+        <div className={styles.body}>
+          <div className={styles.describe}>
+            <label htmlFor={`${id}-describe`} className={styles.label}>Describe what you want</label>
+            <textarea
+              id={`${id}-describe`}
+              className={styles.textarea}
+              value={describe}
+              placeholder="e.g. An agent that builds a glossary from my biology notes"
+              onChange={(e) => setDescribe(e.target.value)}
+            />
+            {draftErrors.length > 0 && <ul className={styles.errors}>{draftErrors.map((m) => <li key={m}>{m}</li>)}</ul>}
+            <div className={styles.describeActions}>
+              <button
+                type="button"
+                className={styles.primary}
+                disabled={aiOff || drafting || !describe.trim()}
+                title={aiOff ? 'Turn on AI in Settings → AI to draft an agent.' : 'Fill the form from your description. Nothing is saved.'}
+                onClick={draft}
+              >
+                {drafting ? 'Drafting…' : 'Draft'}
+              </button>
+            </div>
+          </div>
+
+          <div className={styles.field}>
+            <label htmlFor={`${id}-name`} className={styles.label}>Name</label>
+            <input id={`${id}-name`} className={styles.input} value={form.name} onChange={(e) => set('name', e.target.value)} />
+          </div>
+          <div className={styles.field}>
+            <span className={styles.label}>Icon</span>
+            <SettingSelect ariaLabel="Icon" value={form.icon} onChange={(v) => set('icon', v)} options={AGENT_ICON_NAMES.map((n) => ({ value: n, label: n }))} />
+          </div>
+          <div className={styles.field}>
+            <label htmlFor={`${id}-desc`} className={styles.label}>Description</label>
+            <input id={`${id}-desc`} className={styles.input} value={form.description} onChange={(e) => set('description', e.target.value)} />
+          </div>
+          <div className={styles.field}>
+            <label htmlFor={`${id}-instr`} className={styles.label}>Instructions</label>
+            <textarea id={`${id}-instr`} className={styles.textarea} rows={6} value={form.instructions} onChange={(e) => set('instructions', e.target.value)} />
+          </div>
+          <div className={styles.field}>
+            <span className={styles.label}>Output</span>
+            <SettingSelect
+              ariaLabel="Output"
+              value={form.output}
+              onChange={(v) => set('output', v as Form['output'])}
+              options={[{ value: 'answer', label: 'Answer only' }, { value: 'notes', label: 'Writes notes for review' }]}
+            />
+          </div>
+          <div className={styles.field}>
+            <span className={styles.label} id={`${id}-steps`}>Max steps</span>
+            <div className={styles.sliderRow}>
+              <SettingSlider labelledBy={`${id}-steps`} min={1} max={100} value={form.maxSteps} onChange={(v) => set('maxSteps', v)} />
+              <span className={styles.sliderValue}>{form.maxSteps}</span>
+            </div>
+          </div>
+          {form.output === 'notes' && (
+            <div className={styles.field}>
+              <span className={styles.label} id={`${id}-notes`}>Max notes</span>
+              <div className={styles.sliderRow}>
+                <SettingSlider labelledBy={`${id}-notes`} min={1} max={50} value={form.maxNotes} onChange={(v) => set('maxNotes', v)} />
+                <span className={styles.sliderValue}>{form.maxNotes}</span>
+              </div>
+            </div>
+          )}
+
+          <div className={styles.field}>
+            <span className={styles.label}>Tools</span>
+            <div className={styles.tools}>
+              {AGENT_TOOL_CATALOGUE.map((t) => {
+                const checked = form.tools.includes(t.name)
+                const blocked = !t.available && !checked
+                return (
+                  <div key={t.name} className={styles.tool} title={t.available ? undefined : 'Changes to existing notes come in a later update.'}>
+                    <SettingToggle
+                      checked={checked}
+                      disabled={blocked}
+                      onChange={(v) => toggleTool(t.name, v)}
+                      label={<>{t.name}{t.writes && <span className={styles.badge}>writes</span>}</>}
+                    />
+                    <span className={styles.toolDesc}>{t.description}</span>
+                  </div>
+                )
+              })}
+              {unknown.map((name) => (
+                <div key={name} className={styles.tool}>
+                  <SettingToggle
+                    checked
+                    onChange={() => toggleTool(name, false)}
+                    label={<>{name}<span className={styles.badge}>Not available</span></>}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {errors.length > 0 && <ul className={styles.errors}>{errors.map((m) => <li key={m}>{m}</li>)}</ul>}
+        </div>
+        <div className={styles.footer}>
+          {def?.id && isGranted(def) && (
+            <span className={styles.grantNote}>Saving changes to tools or limits turns off 'Allow to run without asking'.</span>
+          )}
+          <button type="button" className={styles.cancel} onClick={() => void requestClose()}>Cancel</button>
+          <button type="button" className={styles.primary} disabled={saving} onClick={save}>Save</button>
+        </div>
+      </div>
+    </div>
+  )
+}

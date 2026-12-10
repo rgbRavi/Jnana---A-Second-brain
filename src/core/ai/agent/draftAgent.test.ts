@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Jnana Project
+
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+const complete = vi.fn()
+vi.mock('../provider', () => ({ getChatProvider: () => ({ complete }) }))
+
+import { draftAgent } from './draftAgent'
+import type { AiConfig } from '../../../types'
+
+const cfg = { enabled: true } as AiConfig
+
+describe('draftAgent', () => {
+  beforeEach(() => complete.mockReset())
+
+  it('parses the first JSON block from a chatty reply', async () => {
+    complete.mockResolvedValue(
+      'Here you go:\n```json\n{"name":"Glossary builder","instructions":"Build a glossary.","tools":["search_notes"],"output":"notes","limits":{"maxSteps":20,"maxNotes":5}}\n```',
+    )
+    const r = await draftAgent('make a glossary', cfg)
+    expect(r.ok).toBe(true)
+    if (r.ok) expect(r.def.name).toBe('Glossary builder')
+    expect(complete.mock.calls[0][1]).toMatchObject({ temperature: 0.2 })
+    expect(complete.mock.calls[0][1].system).toContain('search_notes')
+    expect(complete.mock.calls[0][1].system).not.toContain('append_to_note')
+  })
+
+  it('returns ok:false for a reply with no JSON', async () => {
+    complete.mockResolvedValue('no idea')
+    const r = await draftAgent('x', cfg)
+    expect(r.ok).toBe(false)
+  })
+
+  it('returns ok:false for invalid JSON', async () => {
+    complete.mockResolvedValue('{not json}')
+    expect((await draftAgent('x', cfg)).ok).toBe(false)
+  })
+})

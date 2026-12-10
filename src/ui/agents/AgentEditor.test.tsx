@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Jnana Project
+
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+
+const saveUserAgent = vi.fn()
+vi.mock('../../core/ai/agent/agentStore', () => ({ saveUserAgent: (d: unknown) => saveUserAgent(d), isGranted: () => false }))
+const draftAgent = vi.fn()
+vi.mock('../../core/ai/agent/draftAgent', () => ({ draftAgent: (...a: unknown[]) => draftAgent(...a) }))
+vi.mock('../../core/ai/config', () => ({ loadAiConfig: () => Promise.resolve({ enabled: true }) }))
+const showConfirmDialog = vi.fn()
+vi.mock('../../lib/dialog', () => ({ showConfirmDialog: (...a: unknown[]) => showConfirmDialog(...a), getDialog: () => null }))
+
+import { AgentEditorHost } from './AgentEditor'
+import { openAgentEditor, closeAgentEditor } from './agentEditorStore'
+
+const setup = async () => {
+  render(<AgentEditorHost />)
+  act(() => openAgentEditor())
+  await screen.findByRole('dialog')
+}
+
+describe('AgentEditor', () => {
+  beforeEach(() => {
+    saveUserAgent.mockReset()
+    draftAgent.mockReset()
+    showConfirmDialog.mockReset()
+    act(() => closeAgentEditor())
+  })
+
+  it('Save with an empty name shows the error and does not save', async () => {
+    await setup()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Name is required.')).toBeTruthy()
+    expect(saveUserAgent).not.toHaveBeenCalled()
+  })
+
+  it('Draft fills the form and does not save', async () => {
+    draftAgent.mockResolvedValue({
+      ok: true,
+      def: { id: '', version: 1, source: 'user', name: 'Glossary builder', icon: 'Bot', description: '', instructions: 'Do it.', tools: ['search_notes'], scope: 'optional', output: 'answer', runs: ['chat'], limits: { maxSteps: 10 } },
+    })
+    await setup()
+    fireEvent.change(screen.getByLabelText('Describe what you want'), { target: { value: 'glossary' } })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Draft' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Draft' }))
+    await waitFor(() => expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Glossary builder'))
+    expect(saveUserAgent).not.toHaveBeenCalled()
+  })
+
+  it('shows draft errors inline and leaves the form alone', async () => {
+    draftAgent.mockResolvedValue({ ok: false, errors: ['Bad reply.'] })
+    await setup()
+    fireEvent.change(screen.getByLabelText('Describe what you want'), { target: { value: 'x' } })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Draft' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Draft' }))
+    expect(await screen.findByText('Bad reply.')).toBeTruthy()
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('')
+  })
+
+  it('append_to_note is disabled', async () => {
+    await setup()
+    expect(screen.getByRole('switch', { name: /append_to_note/ })).toBeDisabled()
+  })
+
+  it('Esc with edits asks for confirmation', async () => {
+    showConfirmDialog.mockResolvedValue(false)
+    await setup()
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'X' } })
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(showConfirmDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'Discard changes?' })))
+    expect(screen.getByRole('dialog')).toBeTruthy()
+  })
+
+  it('Esc without edits closes at once', async () => {
+    await setup()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(showConfirmDialog).not.toHaveBeenCalled()
+  })
+})
