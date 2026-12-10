@@ -27,6 +27,9 @@ import { GroundingScope } from './GroundingScope'
 import type { AiLayer } from '../../core/ai/aiLayers'
 import { FocusedContent } from './FocusedMenu'
 import { StylesBody, SkillsBody } from './PresetPicker'
+import type { AgentDefinition } from '../../core/ai/agent/agents'
+import { mentionQuery, matchAgents } from '../../core/ai/agent/mention'
+import { AgentMentionMenu, MENTION_LISTBOX_ID, mentionOptionId } from './AgentMentionMenu'
 import styles from './Ai.module.css'
 
 interface Props {
@@ -96,6 +99,8 @@ interface Props {
   /** Instruction layers behind the next send, for the "What the AI sees" panel. */
   aiLayers: AiLayer[]
   onAiLayersOpen?: () => void
+  /** Agents offered by `@` at the start of the message. Omit for no menu. */
+  agents?: AgentDefinition[]
 }
 
 const kindIcon: Record<ChatAttachment['kind'], React.ReactNode> = {
@@ -413,6 +418,7 @@ export function ChatComposer({
   onFocus,
   projectName,
   inputRef,
+  agents,
   disabled,
   visionDetected,
   onVisionChange,
@@ -470,6 +476,20 @@ export function ChatComposer({
 
   // Analyze/Quiz run on the scope alone (no text needed); Ask + normal chat need input.
   const runsWithoutText = focus.action === 'analyze' || focus.action === 'quiz'
+  const [caret, setCaret] = useState(0)
+  const [mentionActive, setMentionActive] = useState(0)
+  const [mentionDismissed, setMentionDismissed] = useState(false)
+  const mq = agents ? mentionQuery(value, caret) : null
+  const mentionMatches = mq !== null && !mentionDismissed ? matchAgents(mq, agents!) : []
+  const menuOpen = mentionMatches.length > 0
+  const mentionIdx = Math.min(mentionActive, Math.max(mentionMatches.length - 1, 0))
+  const pickAgent = (a: AgentDefinition, el: HTMLTextAreaElement) => {
+    const text = `@${a.name} `
+    el.focus()
+    el.setSelectionRange(0, caret)
+    // execCommand keeps native undo; jsdom has none, so fall back to the controlled path.
+    if (!(document.execCommand?.('insertText', false, text))) { setCaret(text.length); onChange(text + value.slice(caret)) }
+  }
   const canSend = !busy && (runsWithoutText || value.trim() !== '' || attachments.length > 0)
   const sendLabel = focus.action === 'analyze' ? 'Analyze' : focus.action === 'quiz' ? 'Quiz me' : 'Send'
 
@@ -629,6 +649,9 @@ export function ChatComposer({
         onDeepResearchOff={() => onDeepResearchChange(false)}
       />
 
+      {menuOpen && (
+        <AgentMentionMenu agents={mentionMatches} active={mentionIdx} onPick={(a) => pickAgent(a, boxRef.current!.querySelector('textarea')!)} onClose={() => setMentionDismissed(true)} />
+      )}
       <div ref={boxRef} className={`${styles.composerBox} ${dropActive ? styles.composerBoxDrop : ''}`}>
         <textarea
           ref={inputRef}
@@ -646,8 +669,26 @@ export function ChatComposer({
           rows={2}
           placeholder="Message the assistant…  (Enter to send, Shift+Enter for newline)"
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => { setCaret(e.target.selectionStart); setMentionDismissed(false); onChange(e.target.value) }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+          role={menuOpen ? 'combobox' : undefined}
+          aria-expanded={menuOpen || undefined}
+          aria-controls={menuOpen ? MENTION_LISTBOX_ID : undefined}
+          aria-activedescendant={menuOpen ? mentionOptionId(mentionIdx) : undefined}
           onKeyDown={(e) => {
+            if (menuOpen) {
+              const n = mentionMatches.length
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault()
+                setMentionActive((mentionIdx + (e.key === 'ArrowDown' ? 1 : n - 1)) % n)
+                return
+              }
+              if (e.key === 'Enter' || e.key === 'Tab') {
+                e.preventDefault()
+                pickAgent(mentionMatches[mentionIdx], e.currentTarget)
+                return
+              }
+            }
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault()
               if (canSend) onSend()

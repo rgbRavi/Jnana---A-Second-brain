@@ -1,0 +1,29 @@
+.menu {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0.5rem;
+  padding: var(--space-xs);
+  background: var(--surface);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-md, 8px);
+  box-shadow: var(--fx-composer-shadow);
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm, 0.5rem);
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--radius-sm, 6px);
+  color: var(--text-1);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.active { background: var(--surface-hover); }
+.name { font-weight: 600; white-space: nowrap; }
+.desc {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+}

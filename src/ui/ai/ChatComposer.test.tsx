@@ -224,3 +224,27 @@ describe('status line: what the AI sees + notes source', () => {
     expect(screen.getByRole('button', { name: /Notes source/ })).toBeTruthy()
   })
 })
+
+describe('@agent suggestions', () => {
+  const kb = { id: 'kb', name: 'Knowledge base creator', icon: 'Library', description: 'Builds notes' }
+  function Stateful({ onSend }: { onSend: () => void }) {
+    const [v, setV] = useState('')
+    return (
+      <ChatComposer
+        {...(baseProps({ onSend, agents: [kb] }) as unknown as Parameters<typeof ChatComposer>[0])}
+        value={v} onChange={setV}
+      />
+    )
+  }
+  it('suggests on @kn; Enter inserts the name and does not send', () => {
+    const onSend = vi.fn()
+    render(<Stateful onSend={onSend} />)
+    const box = screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
+    fireEvent.change(box, { target: { value: '@kn' } })
+    expect(screen.getByRole('option', { name: /Knowledge base creator/ })).toBeTruthy()
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(box.value).toBe('@Knowledge base creator ')
+    expect(onSend).not.toHaveBeenCalled()
+    expect(screen.queryByRole('option')).toBeNull()
+  })
+})
