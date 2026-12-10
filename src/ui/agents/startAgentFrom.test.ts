@@ -16,6 +16,9 @@ vi.mock('../../core/ai/agent/agentStore', () => ({
   getAgents: () => [{ id: 'builtin:kb', name: 'Knowledge base creator', description: 'd' }],
 }))
 
+const toastError = vi.fn()
+vi.mock('../../lib/toast', () => ({ toast: { error: (...a: unknown[]) => toastError(...a) } }))
+import { publishNotesApi } from '../../lib/notesBridge'
 import { startAgentFrom } from './startAgentFrom'
 import { noteMenuItems } from '../noteMenuItems'
 
@@ -26,16 +29,26 @@ describe('startAgentFrom', () => {
     choice.mockReset()
     request.mockReset()
     emit.mockReset()
+    toastError.mockReset()
+    publishNotesApi({ notes: [mk(1)], update: vi.fn() })
+  })
+
+  it('missing note toasts and opens no dialog', async () => {
+    await startAgentFrom({ kind: 'note', noteId: 'gone' })
+    expect(toastError).toHaveBeenCalledWith("Couldn't find that note.")
+    expect(choice).not.toHaveBeenCalled()
+    expect(request).not.toHaveBeenCalled()
   })
 
   it('note source drafts @Name and attaches the note', async () => {
     choice.mockResolvedValue('builtin:kb')
-    await startAgentFrom({ kind: 'note', note: mk(1) })
+    await startAgentFrom({ kind: 'note', noteId: 'n1' })
     const [mode, action] = request.mock.calls[0]
     expect(mode).toBe('chat')
     expect(action.draft).toBe('@Knowledge base creator ')
     expect(action.attachments).toHaveLength(1)
     expect(action.attachments[0].id).toBe('note:n1')
+    expect(action.attachments[0].name).toBe('T1') // resolved from the bridge by id
     expect(action.source).toEqual({ kind: 'note', ref: 'n1' })
     expect(emit).toHaveBeenCalledWith('app:navigate', { path: '/ai' })
   })

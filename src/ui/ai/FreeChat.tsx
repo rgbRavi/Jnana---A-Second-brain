@@ -738,6 +738,7 @@ export function FreeChat({
       return
     }
 
+    setViewState('ai.free.pendingSource', null) // a plain send drops a stale "started from" source
     setError(null)
     setBusy(true)
     if (!explicit) {

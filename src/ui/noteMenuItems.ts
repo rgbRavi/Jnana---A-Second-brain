@@ -59,7 +59,7 @@ export function noteMenuItems(note: NoteMenuTarget, opts: NoteMenuOpts = {}): Me
   if (opts.onRename) items.push({ label: 'Rename', separator: items.length > 0, onClick: opts.onRename })
   if (opts.onRemoveFromFolder) items.push({ label: 'Remove from folder', onClick: opts.onRemoveFromFolder })
   if (opts.extra) items.push(...opts.extra)
-  items.push({ label: 'Run an agent…', onClick: () => void startAgentFrom({ kind: 'note', note: note as Note }) })
+  items.push({ label: 'Run an agent…', onClick: () => void startAgentFrom({ kind: 'note', noteId: note.id }) })
   items.push(...pluginNoteMenuItems(note.id))
   if (opts.onDelete) items.push({ label: 'Delete note', danger: true, separator: true, onClick: opts.onDelete })
   return items
