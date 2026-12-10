@@ -84,6 +84,8 @@ import {
 import { getConversation, renameConversation, deleteConversation, saveConversation, setConversationAgent } from '../../core/chat'
 import { cancelRunsForConversation, getRuns, isRunActive, launchRun } from '../../core/ai/agent/runManager'
 import { parseAgentMention } from '../../core/ai/agent/mention'
+import { getAgents, isGranted } from '../../core/ai/agent/agentStore'
+import { makeStartAgentTool } from '../../core/ai/agent/startAgentTool'
 import type { AgentDefinition } from '../../core/ai/agent/agents'
 import { buildPresetSystem, buildProjectGrounding, listProjectKnowledge } from '../../core/aiWorkspace'
 import { buildStandingBlock } from '../../core/aiRules'
@@ -833,6 +835,27 @@ export function FreeChat({
 
     // ── Agent mode: tool-loop over the vault (writes staged as proposals) ──
     if (agent) {
+      // Skills can name agents they may start. A granted start happens mid-turn, so it must not
+      // touch the thread (launchAgentInChat would clobber it): collect the run ids and append
+      // their messages after the reply instead.
+      const startedRuns: string[] = []
+      const activeSkillIds = getViewState<string[]>('ai.free.skillIds') ?? []
+      const allowedIds = new Set(skillPresets.filter((s) => activeSkillIds.includes(s.id)).flatMap((s) => s.agents ?? []))
+      const allowedAgents = getAgents().filter((a) => allowedIds.has(a.id))
+      const startTools = allowedAgents.length
+        ? [
+            makeStartAgentTool({
+              agents: allowedAgents,
+              isGranted,
+              launch: async (agentId, prompt) => {
+                const run = await launchRun(agentId, prompt, getActiveVaultId(), { conversationId: convId, skillIds: activeSkillIds })
+                startedRuns.push(run.id)
+                await inflight.get(convId)?.saved // the chat row must exist before it can carry the agent
+                await setConversationAgent(convId, agentId, 'chat', null)
+              },
+            }),
+          ]
+        : []
       const hybrid = effectiveWeb === 'hybrid'
       const history: AgentMessage[] = prior.map((m) => ({ role: m.role, content: m.content }))
       // Notes attached earlier in the chat, by id: "the note I sent you" shouldn't need a search.
@@ -866,7 +889,7 @@ export function FreeChat({
             signal: controller.signal,
             rulesSystem: refreshFired ? rulesBlock : undefined,
             leadingSystem: userSystem,
-            extraTools: makeWebTools(state, budget),
+            extraTools: [...makeWebTools(state, budget), ...startTools],
             maxSteps: 20,
             systemExtra,
           })
@@ -890,6 +913,7 @@ export function FreeChat({
             signal: controller.signal,
             rulesSystem: refreshFired ? rulesBlock : undefined,
             leadingSystem: userSystem,
+            extraTools: startTools,
             systemExtra: systemExtra || undefined,
           })
           finishWeb({ pages, sources: ctx.sources, notice: ctx.notice }, cited, {
@@ -905,6 +929,7 @@ export function FreeChat({
             signal: controller.signal,
             rulesSystem: refreshFired ? rulesBlock : undefined,
             leadingSystem: userSystem,
+            extraTools: startTools,
             systemExtra: attached || undefined,
           })
           patchLastReply(convId, { content: result.answer, steps: result.steps, proposals: result.proposals, pending: false })
@@ -932,6 +957,7 @@ export function FreeChat({
             trigger,
           })
         }
+        if (startedRuns.length) patchThread(convId, (p) => [...p, ...startedRuns.map((id): FreeMessage => ({ role: 'assistant', content: '', agentRunId: id }))])
         await finishThread(convId)
       }
       return
@@ -1041,7 +1067,15 @@ export function FreeChat({
 
   const applyProposal = async (msgIndex: number, p: ProposedAction) => {
     try {
-      if (p.kind === 'create') {
+      if (p.kind === 'agent') {
+        // The card is the confirmation; no turn is in flight, so a whole new run message is safe.
+        const def = getAgents().find((a) => a.id === p.agentId)
+        if (!def) {
+          toast.error('That agent no longer exists.')
+          return
+        }
+        if (!(await launchAgentInChat(def, p.prompt ?? '', getActiveId()))) return
+      } else if (p.kind === 'create') {
         await create(p.title || 'Untitled', p.content || '', undefined, p.tags ?? [])
       } else if (p.kind === 'append') {
         const note = notes.find((n) => n.id === p.noteId)
@@ -1073,7 +1107,8 @@ export function FreeChat({
   const applyAllProposals = async (msgIndex: number) => {
     const msg = (getViewState<FreeMessage[]>('ai.free.messages') ?? [])[msgIndex]
     if (!msg?.proposals) return
-    const pending = msg.proposals.filter((p) => !msg.appliedIds?.includes(p.id) && !msg.skippedIds?.includes(p.id))
+    // Agent starts cost money: each needs its own Start click, never a batch.
+    const pending = msg.proposals.filter((p) => p.kind !== 'agent' && !msg.appliedIds?.includes(p.id) && !msg.skippedIds?.includes(p.id))
     if (pending.length === 0) return
 
     type Edit = { id?: string; title: string; content: string; tags?: string[]; isNew: boolean }
@@ -1613,7 +1648,7 @@ export function FreeChat({
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%' }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                         <span className={styles.scopeLabel}>Proposed changes</span>
-                        {m.proposals.some((p) => !m.appliedIds?.includes(p.id) && !m.skippedIds?.includes(p.id)) && (
+                        {m.proposals.some((p) => p.kind !== 'agent' && !m.appliedIds?.includes(p.id) && !m.skippedIds?.includes(p.id)) && (
                           <button
                             className={styles.btn}
                             style={{ padding: '0.2rem 0.6rem', fontSize: '0.74rem' }}

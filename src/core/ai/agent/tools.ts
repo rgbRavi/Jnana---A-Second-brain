@@ -17,7 +17,7 @@ const newId = () =>
 /** A vault-changing action the agent proposed; applied only on user confirm. */
 export interface ProposedAction {
   id: string
-  kind: 'create' | 'append' | 'link' | 'tags'
+  kind: 'create' | 'append' | 'link' | 'tags' | 'agent'
   summary: string
   // create
   title?: string
@@ -31,6 +31,9 @@ export interface ProposedAction {
   // link (by title, so it can reference a not-yet-created note)
   sourceTitle?: string
   targetTitle?: string
+  // agent
+  agentId?: string
+  prompt?: string
 }
 
 export interface ToolContext {

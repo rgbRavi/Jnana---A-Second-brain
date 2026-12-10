@@ -153,6 +153,8 @@ export interface AiPreset {
   description: string
   /** The instruction text prepended to the system prompt when selected. */
   body: string
+  /** Skills only: ids of the agents this skill may start. */
+  agents?: string[]
   createdAt: number
   updatedAt: number
 }
