@@ -9,7 +9,7 @@ import { createStagedNote } from '../../agentRuns'
 import { hasWebSearch } from '../config'
 import type { AgentDefinition } from './agents'
 import { FatalToolError, NATIVE_TOOLS, type AgentTool } from './tools'
-import { WEB_AGENT_SYSTEM, createWebToolState, makeWebTools } from './webTools'
+import { DEFAULT_WEB_LIMITS, WEB_AGENT_SYSTEM, createWebToolState, makeWebTools } from './webTools'
 
 export type StagedNoteTarget = {
   folderId: string
@@ -60,8 +60,10 @@ export function backgroundTools(
   const web = def.tools.includes('web_search') && hasWebSearch(config)
   if (web) tools.push(...makeWebTools(createWebToolState([], 1), webBudgetTokens, def.limits))
   if (def.tools.includes('create_note')) tools.push(makeStagedNoteTool(target))
+  // Told up front, the model spreads its research across the topic instead of running dry halfway.
+  const budget = `You have ${def.limits.maxSearches ?? DEFAULT_WEB_LIMITS.maxSearches} web searches and ${def.limits.maxReads ?? DEFAULT_WEB_LIMITS.maxReads} page reads for this whole run; plan them across everything you need to cover.`
   return {
     tools,
-    systemExtra: web ? WEB_AGENT_SYSTEM : "Web search isn't set up, so work from the user's notes only and say so in your final answer.",
+    systemExtra: web ? `${WEB_AGENT_SYSTEM}\n${budget}` : "Web search isn't set up, so work from the user's notes only and say so in your final answer.",
   }
 }

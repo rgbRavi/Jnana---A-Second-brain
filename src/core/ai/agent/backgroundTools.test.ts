@@ -65,6 +65,11 @@ describe('backgroundTools web budget', () => {
     expect(out[14]).toBe('Give a search query.')
     expect(out[15]).toMatch(/Search budget reached/)
   })
+
+  it('tells the model its web budget so it can plan', () => {
+    const r = backgroundTools(KNOWLEDGE_BASE_CREATOR, { enabled: true, webSearchProvider: 'searxng', webSearchBaseUrl: 'http://x' } as AiConfig, target(), 1000)
+    expect(r.systemExtra).toContain('15 web searches and 25 page reads')
+  })
 })
 
 describe('agents helpers', () => {
