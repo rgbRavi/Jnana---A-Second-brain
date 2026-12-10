@@ -39,7 +39,7 @@ describe('AgentRunsPanel', () => {
     render(<AgentRunsPanel />)
     fireEvent.change(screen.getByPlaceholderText(/what should it/i), { target: { value: 'Teach me transformers' } })
     fireEvent.click(screen.getByRole('button', { name: 'Start' }))
-    await waitFor(() => expect(launchRun).toHaveBeenCalledWith('builtin:knowledge-base', 'Teach me transformers', 'v1'))
+    await waitFor(() => expect(launchRun).toHaveBeenCalledWith('builtin:knowledge-base', 'Teach me transformers', 'v1', { conversationId: expect.any(String) }))
     const arg = vi.mocked(showConfirmDialog).mock.calls[0][0] as { message: string }
     expect(arg.message).toContain('40 steps')
     expect(arg.message).toContain('12 notes')

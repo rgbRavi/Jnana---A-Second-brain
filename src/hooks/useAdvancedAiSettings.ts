@@ -31,6 +31,7 @@ export function sanitizeAdvancedAi(raw: unknown): AdvancedAiSettings {
     noteContextTokens: Math.round(num(r.noteContextTokens, 1000, 2_000_000, d.noteContextTokens)),
     pdfPageImages: Math.round(num(r.pdfPageImages, 0, 50, d.pdfPageImages)),
     webCitations: oneOf(r.webCitations, ['checked', 'sources'], d.webCitations),
+    agentRunsAtOnce: Math.round(num(r.agentRunsAtOnce, 0, 5, d.agentRunsAtOnce)),
   }
 }
 

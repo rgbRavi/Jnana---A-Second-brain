@@ -65,16 +65,28 @@ export function expireReviewFolders(): Promise<number> {
   return invoke<number>('expire_review_folders')
 }
 
-type WireRun = Omit<AgentRun, 'steps' | 'transcript'> & { steps: string; transcript: string }
+type WireRun = Omit<AgentRun, 'steps' | 'transcript' | 'skillIds'> & { steps: string; transcript: string; skillIds?: string; conversationId?: string | null }
 
 export async function saveAgentRun(run: AgentRun): Promise<void> {
-  const wire: WireRun = { ...run, steps: JSON.stringify(run.steps), transcript: JSON.stringify(run.transcript) }
+  const wire: WireRun = { ...run, steps: JSON.stringify(run.steps), transcript: JSON.stringify(run.transcript), skillIds: JSON.stringify(run.skillIds) }
   await invoke<void>('save_agent_run', { run: wire })
+}
+
+function parseSkillIds(raw: string | undefined): string[] {
+  try {
+    const v = JSON.parse(raw ?? '[]')
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
 }
 
 export async function listAgentRuns(): Promise<AgentRun[]> {
   const rows = await invoke<WireRun[]>('list_agent_runs')
-  return rows.map((r) => ({ ...r, steps: JSON.parse(r.steps), transcript: JSON.parse(r.transcript) }))
+  return rows.map((r) => ({
+    ...r, steps: JSON.parse(r.steps), transcript: JSON.parse(r.transcript),
+    conversationId: r.conversationId ?? null, skillIds: parseSkillIds(r.skillIds),
+  }))
 }
 
 export async function deleteAgentRun(id: string): Promise<void> {

@@ -114,7 +114,7 @@ export function AgentRunsPanel() {
     })
     if (!ok) return
     try {
-      await launchRun(agentId, text, getActiveVaultId())
+      await launchRun(agentId, text, getActiveVaultId(), { conversationId: crypto.randomUUID() })
       setPrompt('')
     } catch {
       toast.error("Couldn't start the run. Please try again.")

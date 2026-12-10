@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 // Module-level manager for background agent runs (no React): runs survive route
-// changes, execute one at a time, and persist every change via saveAgentRun.
+// changes, execute up to a configurable number at once, and persist every change via saveAgentRun.
 
 import { createReviewFolder, deleteAgentRun, discardReviewFolder, listAgentRuns, listStagedNotes, markInterruptedRuns, saveAgentRun } from '../../agentRuns'
 import { getAllNotes } from '../../notes'
@@ -11,6 +11,8 @@ import { getAdvancedAiSettings } from '../../../hooks/useAdvancedAiSettings'
 import { eventBus } from '../../../lib/eventBus'
 import { log } from '../../../lib/logger'
 import { toast } from '../../../lib/toast'
+import { buildPresetSystem, listPresets } from '../../aiWorkspace'
+import type { AiProviderKind } from '../../../types'
 import { loadAiConfig } from '../config'
 import { agentById, type AgentRun } from './agents'
 import { backgroundTools } from './backgroundTools'
@@ -18,7 +20,8 @@ import { runAgent } from './run'
 
 let runs: AgentRun[] = []
 let queue: string[] = []
-let active: string | null = null
+let active = new Set<string>()
+let provider: AiProviderKind = 'openai'
 let inited = false
 let controllers = new Map<string, AbortController>()
 let saves = new Map<string, Promise<void>>()
@@ -35,7 +38,7 @@ export const isRunActive = (id: string | null | undefined): boolean => {
 }
 
 export function __resetRunManagerForTests(): void {
-  runs = []; queue = []; active = null; inited = false
+  runs = []; queue = []; active = new Set(); provider = 'openai'; inited = false
   controllers = new Map(); saves = new Map()
 }
 
@@ -60,25 +63,52 @@ export async function initRunManager(): Promise<void> {
   await markInterruptedRuns()
   runs = await listAgentRuns()
   emit()
+  await cacheProvider()
+}
+
+/** Runs allowed at once: the setting, or (0 = automatic) 1 on Ollama, 3 on a hosted API. */
+export const runsAtOnce = (setting: number, p: AiProviderKind): number => (setting > 0 ? setting : p === 'ollama' ? 1 : 3)
+
+export const isRateLimited = (e: unknown): boolean => /returned 429/.test(e instanceof Error ? e.message : String(e))
+
+const BACKOFF_SECONDS = [15, 30, 60, 120]
+
+// Resolves after `ms`, or at once when `signal` aborts — a cancel never waits out a backoff.
+const abortableSleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve) => {
+  if (signal.aborted) return resolve()
+  const done = () => { clearTimeout(t); signal.removeEventListener('abort', done); resolve() }
+  const t = setTimeout(done, ms)
+  signal.addEventListener('abort', done)
+})
+
+async function cacheProvider(): Promise<void> {
+  try { provider = (await loadAiConfig()).chatProvider } catch { /* keep the last known provider */ }
 }
 
 function pump(): void {
-  if (active) return
-  const id = queue.shift()
-  if (id) void execute(id)
+  const limit = runsAtOnce(getAdvancedAiSettings().agentRunsAtOnce, provider)
+  while (active.size < limit) {
+    const id = queue.shift()
+    if (!id) return
+    active.add(id)
+    void execute(id)
+  }
 }
 
-export async function launchRun(agentId: string, prompt: string, vaultId: string): Promise<AgentRun> {
+export async function launchRun(
+  agentId: string, prompt: string, vaultId: string, opts: { conversationId: string; skillIds?: string[] },
+): Promise<AgentRun> {
   const now = Date.now()
   const run: AgentRun = {
     id: crypto.randomUUID(), agentId, vaultId, prompt, status: 'queued', steps: [], transcript: [],
-    answer: '', error: null, reviewFolderId: null, stepCount: 0, noteCount: 0, createdAt: now, updatedAt: now,
+    answer: '', error: null, reviewFolderId: null, conversationId: opts.conversationId, skillIds: opts.skillIds ?? [], stepCount: 0, noteCount: 0, createdAt: now, updatedAt: now,
   }
   runs = [run, ...runs]
   emit()
   const prev = saves.get(run.id) ?? Promise.resolve()
   saves.set(run.id, prev.then(() => saveAgentRun(run)).catch((e) => log.error('Saving agent run failed', e)))
   queue.push(run.id)
+  await cacheProvider()
   pump()
   return run
 }
@@ -92,10 +122,15 @@ export function cancelRun(id: string): void {
   } else if (run.status === 'running') controllers.get(id)?.abort()
 }
 
+export function cancelRunsForConversation(conversationId: string): void {
+  for (const r of runs) if (r.conversationId === conversationId) cancelRun(r.id)
+}
+
 export async function resumeRun(id: string): Promise<void> {
   if (find(id)?.status !== 'interrupted') return
   patch(id, { status: 'queued', error: null })
   queue.push(id)
+  await cacheProvider()
   pump()
 }
 
@@ -112,7 +147,6 @@ export async function forgetRun(id: string): Promise<void> {
 }
 
 async function execute(id: string): Promise<void> {
-  active = id
   const ctrl = new AbortController()
   controllers.set(id, ctrl)
   patch(id, { status: 'running' })
@@ -140,16 +174,33 @@ async function execute(id: string): Promise<void> {
       },
       getAdvancedAiSettings().noteContextTokens,
     )
-    const resume = run.transcript.length ? run.transcript : undefined
-    await runAgent(config, run.prompt, [], notes, {
-      tools, systemExtra, system: def.instructions, signal: ctrl.signal, resume,
-      maxSteps: def.limits.maxSteps - run.stepCount,
-      onStep: (s) => {
-        const cur = find(id)
-        if (cur) patch(id, { steps: [...cur.steps, { tool: s.tool, thought: s.thought, at: Date.now() }], stepCount: cur.stepCount + 1 })
-      },
-      onCheckpoint: (messages) => { patch(id, { transcript: messages }) },
-    }).then((res) => { if (!ctrl.signal.aborted) patch(id, { answer: res.answer }) })
+    const skills = (await listPresets('skill')).filter((s) => run.skillIds.includes(s.id))
+    const system = [buildPresetSystem(undefined, skills), def.instructions].filter(Boolean).join('\n\n')
+    for (let attempt = 0; ; attempt++) {
+      const cur = find(id)!
+      try {
+        const res = await runAgent(config, run.prompt, [], notes, {
+          tools, systemExtra, system, signal: ctrl.signal,
+          resume: cur.transcript.length ? cur.transcript : undefined,
+          maxSteps: def.limits.maxSteps - cur.stepCount,
+          onStep: (s) => {
+            const c = find(id)
+            if (c) patch(id, { steps: [...c.steps, { tool: s.tool, thought: s.thought, at: Date.now() }], stepCount: c.stepCount + 1 })
+          },
+          onCheckpoint: (messages) => { patch(id, { transcript: messages }) },
+        })
+        if (!ctrl.signal.aborted) patch(id, { answer: res.answer })
+        break
+      } catch (e) {
+        // A 429 never fails the run: wait, then continue from the checkpointed transcript.
+        if (ctrl.signal.aborted || !isRateLimited(e)) throw e
+        const secs = BACKOFF_SECONDS[Math.min(attempt, BACKOFF_SECONDS.length - 1)]
+        const c = find(id)
+        if (c) patch(id, { steps: [...c.steps, { tool: 'rate_limit', thought: `The provider is rate-limiting \u2014 retrying in ${secs}s.`, at: Date.now() }] })
+        await abortableSleep(secs * 1000, ctrl.signal)
+        if (ctrl.signal.aborted) break
+      }
+    }
   } catch (e) {
     if (!ctrl.signal.aborted) error = e instanceof Error ? e.message : String(e)
   }
@@ -167,16 +218,16 @@ async function execute(id: string): Promise<void> {
     const name = def?.name ?? 'Agent'
     if (error != null) toast.error(`${name} stopped: ${error}`)
     else if (!ctrl.signal.aborted) {
-      if (cur.noteCount === 0) toast.success(`${name} finished \u2014 no notes were written.`)
+      const chatId = cur.conversationId
+      const openChat = chatId ? { label: 'Open chat', onClick: () => eventBus.emit('agent:openChat', { conversationId: chatId }) } : undefined
+      if (cur.noteCount === 0) toast.success(`${name} finished \u2014 no notes were written.`, undefined, openChat)
       else {
-        toast.success(`${name} finished \u2014 ${cur.noteCount === 1 ? '1 note' : `${cur.noteCount} notes`} to review`, undefined, {
-          label: 'Review',
-          onClick: () => eventBus.emit('rail:open', { id: 'agent-runs' }),
-        })
+        toast.success(`${name} finished \u2014 ${cur.noteCount === 1 ? '1 note' : `${cur.noteCount} notes`} to review`, undefined,
+          openChat ?? { label: 'Review', onClick: () => eventBus.emit('rail:open', { id: 'agent-runs' }) })
       }
     }
   }
   controllers.delete(id)
-  active = null
+  active.delete(id)
   pump()
 }

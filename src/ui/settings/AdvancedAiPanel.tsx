@@ -43,6 +43,11 @@ const WEB_CITATION_OPTIONS: SelectOption[] = [
   { value: 'sources', label: 'Sources only' },
 ]
 
+const RUNS_AT_ONCE_OPTIONS: SelectOption[] = [
+  { value: '0', label: 'Automatic (1 on Ollama, 3 on API)' },
+  ...[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) })),
+]
+
 /** Settings → How the AI answers: chat defaults, web answers, how much of your notes the AI reads, and how your instructions are re-injected. */
 // Settings owns the one useRag() copy and passes it down (a second copy would
 // double-index every saved note while this tab is open).
@@ -122,6 +127,23 @@ export function AdvancedAiPanel({ config, updateConfig }: { config: AiConfig; up
             options={WEB_CITATION_OPTIONS}
             ariaDescribedBy={hintId(id('web-citations'))}
             onChange={(v) => setAdvancedAiSettings({ webCitations: v as typeof cfg.webCitations })}
+          />
+        </SettingField>
+      </SettingSection>
+
+      <SettingSection title="Agents">
+        <SettingField
+          label="Agent runs at once"
+          htmlFor={id('runs-at-once')}
+          hint="More runs at once cost more and hit provider rate limits sooner."
+          hintVisible
+        >
+          <SettingSelect
+            id={id('runs-at-once')}
+            value={String(cfg.agentRunsAtOnce)}
+            options={RUNS_AT_ONCE_OPTIONS}
+            ariaDescribedBy={hintId(id('runs-at-once'))}
+            onChange={(v) => setAdvancedAiSettings({ agentRunsAtOnce: Number(v) })}
           />
         </SettingField>
       </SettingSection>

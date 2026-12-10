@@ -25,6 +25,9 @@ export interface AgentRun {
   answer: string
   error: string | null
   reviewFolderId: string | null
+  /** The chat this run belongs to (null for runs from before chats). */
+  conversationId: string | null
+  skillIds: string[]
   stepCount: number
   noteCount: number
   createdAt: number

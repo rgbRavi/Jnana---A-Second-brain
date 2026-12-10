@@ -6,6 +6,8 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { eventBus } from "./lib/eventBus";
 import { log, logEvent } from "./lib/logger";
 import { purgeExpiredTrash } from "./core/notes";
+import { requestChatAction } from "./hooks/useChatHistory";
+import { goToAiMode } from "./hooks/aiNav";
 import { initRunManager } from "./core/ai/agent/runManager";
 import { runReviewSweep } from "./core/agentRuns";
 import { installCloseGuard } from "./core/closeGuard";
@@ -240,6 +242,16 @@ function AppInner() {
         }
         eventBus.on('settings:reveal', handler)
         return () => eventBus.off('settings:reveal', handler)
+    }, [navigate])
+    // "Open chat" on an agent-run finish toast: load that chat in the AI view.
+    useEffect(() => {
+        const handler = (e: { conversationId: string }) => {
+            requestChatAction('chat', { type: 'load', id: e.conversationId })
+            goToAiMode('chat')
+            navigate('/ai')
+        }
+        eventBus.on('agent:openChat', handler)
+        return () => eventBus.off('agent:openChat', handler)
     }, [navigate])
     // Materialize a pseudo-note when a missing `[[wikilink]]` is clicked (read/
     // edit mode). The graph handles its own pseudo-node clicks locally.
