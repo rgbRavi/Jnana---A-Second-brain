@@ -12,6 +12,8 @@ import type { FocusState } from '../../core/ai/focusedScope'
 import { cleanTitle, type WebSourceRef, type Citation, type WebNotice, type WebMode, type NumberedPage } from '../../core/ai/webContext'
 import { checkCitations, parseCitations, stripCitationBlock } from '../../core/ai/citations'
 import type { AgentRun } from '../../core/ai/agent/agents'
+import { buildPresetSystem } from '../../core/aiWorkspace'
+import type { AiPreset } from '../../types'
 import { neutralizeEmbeds } from '../../core/markdown/neutralizeEmbeds'
 
 /** A grounded ("Focused") result rendered as an assistant card. Serializable
@@ -375,4 +377,10 @@ export function commitConvPromptEdit(
 export function setInflightPrompt(map: Map<string, { systemPrompt: string | null }>, id: string, value: string): void {
   const e = map.get(id)
   if (e) e.systemPrompt = value || null
+}
+
+/** Agent mode's leading system text: the selected skills first, then the user's own prompt. */
+export function agentLeadingSystem(userSystem: string | undefined, skills: AiPreset[]): string | undefined {
+  const joined = [buildPresetSystem(undefined, skills), userSystem].filter(Boolean).join('\n\n')
+  return joined || undefined
 }

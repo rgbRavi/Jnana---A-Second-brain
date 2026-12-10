@@ -41,6 +41,7 @@ import {
   priorWebSources,
   settleReasoning,
   settleVersions,
+  agentLeadingSystem,
   showVersion,
   splitThinkTags,
   threadScrollKey,
@@ -841,6 +842,7 @@ export function FreeChat({
       const startedRuns: string[] = []
       const activeSkillIds = getViewState<string[]>('ai.free.skillIds') ?? []
       const allowedIds = new Set(skillPresets.filter((s) => activeSkillIds.includes(s.id)).flatMap((s) => s.agents ?? []))
+      const agentLead = agentLeadingSystem(userSystem, skillPresets.filter((s) => activeSkillIds.includes(s.id)))
       const allowedAgents = getAgents().filter((a) => allowedIds.has(a.id))
       const startTools = allowedAgents.length
         ? [
@@ -888,7 +890,7 @@ export function FreeChat({
             onReasoning,
             signal: controller.signal,
             rulesSystem: refreshFired ? rulesBlock : undefined,
-            leadingSystem: userSystem,
+            leadingSystem: agentLead,
             extraTools: [...makeWebTools(state, budget), ...startTools],
             maxSteps: 20,
             systemExtra,
@@ -912,7 +914,7 @@ export function FreeChat({
             onReasoning,
             signal: controller.signal,
             rulesSystem: refreshFired ? rulesBlock : undefined,
-            leadingSystem: userSystem,
+            leadingSystem: agentLead,
             extraTools: startTools,
             systemExtra: systemExtra || undefined,
           })
@@ -928,7 +930,7 @@ export function FreeChat({
             onReasoning,
             signal: controller.signal,
             rulesSystem: refreshFired ? rulesBlock : undefined,
-            leadingSystem: userSystem,
+            leadingSystem: agentLead,
             extraTools: startTools,
             systemExtra: attached || undefined,
           })
@@ -957,7 +959,7 @@ export function FreeChat({
             trigger,
           })
         }
-        if (startedRuns.length) patchThread(convId, (p) => [...p, ...startedRuns.map((id): FreeMessage => ({ role: 'assistant', content: '', agentRunId: id }))])
+        if (startedRuns.length) patchThread(convId, (p) => [...p.slice(0, -1), ...(p.length ? [settleVersions(p[p.length - 1])] : []), ...startedRuns.map((id): FreeMessage => ({ role: 'assistant', content: '', agentRunId: id }))])
         await finishThread(convId)
       }
       return

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { describe, it, expect, vi } from 'vitest'
-import { attachedNotesBlock, settleAgentOffer, stripAgentOffer, settleVersions, showVersion, threadScrollKey, isNearBottom, versionsToKeep, nextPageNumber, priorWebSources, cycleWebMode, webModeAfterAgent, agentAfterWebMode, effectiveWebMode, markWebProposals, isToolUnsupportedError, TOOLS_UNSUPPORTED_NOTICE, toChatHistory, withWebResult, earlierPagesList, compactWebStep, webContextSteps, splitThinkTags, settleReasoning, setInflightPrompt, commitConvPromptEdit, withRunAnswers, type FreeMessage } from './freeThread'
+import { attachedNotesBlock, settleAgentOffer, stripAgentOffer, settleVersions, showVersion, threadScrollKey, isNearBottom, versionsToKeep, nextPageNumber, priorWebSources, cycleWebMode, webModeAfterAgent, agentAfterWebMode, effectiveWebMode, markWebProposals, isToolUnsupportedError, TOOLS_UNSUPPORTED_NOTICE, toChatHistory, withWebResult, earlierPagesList, compactWebStep, webContextSteps, splitThinkTags, settleReasoning, setInflightPrompt, agentLeadingSystem, commitConvPromptEdit, withRunAnswers, type FreeMessage } from './freeThread'
 import type { ChatAttachment, ProposedAction } from '../../core/ai'
 import type { Note } from '../../types'
 import { emptyAttempt } from '../../core/ai/quizGrade'
@@ -392,4 +392,13 @@ describe('withRunAnswers', () => {
     expect(out[0]).toBe(msgs[0])
     expect(out[4]).toBe(msgs[4])
   })
+})
+
+describe('agentLeadingSystem', () => {
+  const skill = { id: 's', kind: 'skill' as const, name: 'Scout', description: '', body: 'Use Scout for research.', createdAt: 1, updatedAt: 1 }
+  it('puts skill text before the user system prompt', () => {
+    const out = agentLeadingSystem('Be brief.', [skill])!
+    expect(out.indexOf('Use Scout')).toBeLessThan(out.indexOf('Be brief.'))
+  })
+  it('is undefined when empty', () => expect(agentLeadingSystem('', [])).toBeUndefined())
 })
