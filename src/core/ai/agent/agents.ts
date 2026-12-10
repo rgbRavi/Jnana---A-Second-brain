@@ -5,6 +5,7 @@
 // docs/superpowers/specs/2026-12-08-custom-agents-design.md).
 
 import type { AgentMessage } from '../provider'
+import { getAgents } from './agentStore'
 
 export type RunStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted'
 
@@ -84,7 +85,7 @@ export const KNOWLEDGE_BASE_CREATOR: AgentDefinition = {
 
 export const BUILTIN_AGENTS: AgentDefinition[] = [KNOWLEDGE_BASE_CREATOR]
 
-export const agentById = (id: string): AgentDefinition | undefined => BUILTIN_AGENTS.find((a) => a.id === id)
+export const agentById = (id: string): AgentDefinition | undefined => getAgents().find((a) => a.id === id)
 
 // ponytail: flat per-step guess; replace with measured averages once runs record usage
 export const estimateRunTokens = (def: AgentDefinition): number => def.limits.maxSteps * 6000

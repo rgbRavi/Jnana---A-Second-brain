@@ -9,6 +9,7 @@ import { purgeExpiredTrash } from "./core/notes";
 import { requestChatAction } from "./hooks/useChatHistory";
 import { goToAiMode } from "./hooks/aiNav";
 import { initRunManager } from "./core/ai/agent/runManager";
+import { loadAgents } from "./core/ai/agent/agentStore";
 import { runReviewSweep } from "./core/agentRuns";
 import { installCloseGuard } from "./core/closeGuard";
 import { foldLegacyRulesOnce } from "./core/aiRules";
@@ -121,6 +122,7 @@ function AppInner() {
     // Agent runs: mark stale runs interrupted, then expire review folders at launch and daily.
     useEffect(() => {
         void initRunManager().catch((e) => log.error('Agent run manager init failed', e))
+        void loadAgents().catch((e) => log.error("Agent store load failed", e))
         void runReviewSweep()
         const t = window.setInterval(() => void runReviewSweep(), 86_400_000)
         return () => window.clearInterval(t)

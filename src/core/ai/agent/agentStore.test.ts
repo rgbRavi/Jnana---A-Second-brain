@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Jnana Project
+
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
+import { invoke } from '@tauri-apps/api/core'
+import { loadAgents, getAgents, saveUserAgent, duplicateAgent, isGranted, setGranted, deleteUserAgent } from './agentStore'
+import { KNOWLEDGE_BASE_CREATOR, agentById, type AgentDefinition } from './agents'
+
+const mock = vi.mocked(invoke)
+let grants: { agentId: string; fingerprint: string; grantedAt: number }[] = []
+let rows: { id: string; definition: string; createdAt: number; updatedAt: number }[] = []
+
+const mk = (name: string): AgentDefinition => ({
+  id: '', version: 1, source: 'user', name, icon: 'Bot', description: '', instructions: 'x',
+  tools: ['search_notes', 'read_note'], scope: 'optional', output: 'answer', runs: ['chat', 'background'], limits: { maxSteps: 10 },
+})
+
+beforeEach(async () => {
+  grants = []
+  rows = []
+  mock.mockReset()
+  mock.mockImplementation((async (cmd: string, args: any) => {
+    switch (cmd) {
+      case 'list_agents': return rows
+      case 'list_agent_grants': return grants
+      case 'save_agent': rows = rows.filter((r) => r.id !== args.agent.id).concat(args.agent); return null
+      case 'delete_agent': rows = rows.filter((r) => r.id !== args.id); grants = grants.filter((g) => g.agentId !== args.id); return null
+      case 'set_agent_grant': grants = grants.filter((g) => g.agentId !== args.agentId).concat({ ...args, grantedAt: 1 }); return null
+      case 'clear_agent_grant': grants = grants.filter((g) => g.agentId !== args.agentId); return null
+    }
+    return null
+  }) as any)
+  await loadAgents()
+})
+
+describe('agent store', () => {
+  it('lists built-ins before user agents sorted by name', async () => {
+    await saveUserAgent(mk('Zed'))
+    await saveUserAgent(mk('Alpha'))
+    expect(getAgents().map((a) => a.name)).toEqual(['Knowledge base creator', 'Alpha', 'Zed'])
+    expect(agentById(getAgents()[1].id)?.name).toBe('Alpha')
+  })
+  it('rejects built-in ids', async () => {
+    await expect(saveUserAgent({ ...mk('x'), id: KNOWLEDGE_BASE_CREATOR.id })).rejects.toThrow()
+  })
+  it('skips invalid rows on load', async () => {
+    rows = [{ id: 'user:bad', definition: '{"name":""}', createdAt: 1, updatedAt: 1 }]
+    await loadAgents()
+    expect(getAgents()).toHaveLength(1)
+  })
+  it('grant is void after editing tools', async () => {
+    const a = await saveUserAgent(mk('G'))
+    await setGranted(a, true)
+    expect(isGranted(a)).toBe(true)
+    const edited = await saveUserAgent({ ...a, tools: ['search_notes'] })
+    expect(isGranted(edited)).toBe(false)
+    expect(grants).toHaveLength(0)
+  })
+  it('duplicates a built-in as a user agent', async () => {
+    const d = await duplicateAgent(KNOWLEDGE_BASE_CREATOR.id)
+    expect(d.id.startsWith('user:')).toBe(true)
+    expect(d.name).toBe('Knowledge base creator (copy)')
+    expect(d.source).toBe('user')
+  })
+  it('deletes', async () => {
+    const a = await saveUserAgent(mk('D'))
+    await deleteUserAgent(a.id)
+    expect(getAgents().find((x) => x.id === a.id)).toBeUndefined()
+  })
+})

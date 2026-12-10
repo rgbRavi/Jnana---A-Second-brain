@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Jnana Project
+
+import { describe, it, expect } from 'vitest'
+import { validateAgentDefinition, parseAgentFile, exportAgentFile, agentFingerprint, AGENT_TOOL_CATALOGUE } from './agentDefinition'
+import { KNOWLEDGE_BASE_CREATOR } from './agents'
+
+const base = { name: 'Tutor', instructions: 'Teach.', tools: ['search_notes'], limits: { maxSteps: 10 } }
+
+describe('validateAgentDefinition', () => {
+  it('accepts a minimal def with defaults', () => {
+    const r = validateAgentDefinition({ ...base, output: 'answer' })
+    expect(r.ok).toBe(true)
+    if (r.ok) expect(r.def).toMatchObject({ version: 1, source: 'user', icon: 'Bot', description: '', scope: 'optional', runs: ['chat', 'background'] })
+  })
+  it('requires a name', () => {
+    const r = validateAgentDefinition({ ...base, name: '', output: 'answer' })
+    expect(r).toEqual({ ok: false, errors: ['Name is required.'] })
+  })
+  it('rejects maxSteps 0', () => {
+    expect(validateAgentDefinition({ ...base, limits: { maxSteps: 0 }, output: 'answer' }).ok).toBe(false)
+  })
+  it('rejects files output', () => {
+    const r = validateAgentDefinition({ ...base, output: 'files' })
+    expect(r).toEqual({ ok: false, errors: ["Changes and files outputs aren't available yet."] })
+  })
+  it('keeps unknown tool names', () => {
+    const r = validateAgentDefinition({ ...base, tools: ['search_notes', 'plugin:x.lookup'], output: 'answer' })
+    expect(r.ok && r.def.tools).toEqual(['search_notes', 'plugin:x.lookup'])
+  })
+  it('forces source user', () => {
+    const r = validateAgentDefinition({ ...base, output: 'answer', source: 'builtin' })
+    expect(r.ok && r.def.source).toBe('user')
+  })
+})
+
+describe('agent files', () => {
+  it('reports invalid JSON', () => {
+    expect(parseAgentFile('{oops')).toEqual({ ok: false, errors: ["This file isn't an agent definition (not valid JSON)."] })
+  })
+  it('round-trips a built-in', () => {
+    const r = parseAgentFile(exportAgentFile(KNOWLEDGE_BASE_CREATOR))
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.def.tools).toEqual(KNOWLEDGE_BASE_CREATOR.tools)
+      expect(r.def.limits).toEqual(KNOWLEDGE_BASE_CREATOR.limits)
+    }
+    expect(exportAgentFile(KNOWLEDGE_BASE_CREATOR)).not.toContain('"id"')
+  })
+})
+
+describe('agentFingerprint', () => {
+  const d = { ...KNOWLEDGE_BASE_CREATOR }
+  it('ignores tool order', () => {
+    expect(agentFingerprint({ ...d, tools: [...d.tools].reverse() })).toBe(agentFingerprint(d))
+  })
+  it('changes with maxSteps', () => {
+    expect(agentFingerprint({ ...d, limits: { ...d.limits, maxSteps: 3 } })).not.toBe(agentFingerprint(d))
+  })
+})
+
+describe('catalogue', () => {
+  it('flags writes and availability', () => {
+    const by = Object.fromEntries(AGENT_TOOL_CATALOGUE.map((t) => [t.name, t]))
+    expect(by.create_note).toMatchObject({ writes: true, available: true })
+    expect(by.append_to_note).toMatchObject({ writes: true, available: false })
+    expect(by.web_search).toMatchObject({ writes: false, available: true })
+    expect(by.read_page).toBeDefined()
+  })
+})
