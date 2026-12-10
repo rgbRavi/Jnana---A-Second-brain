@@ -82,7 +82,7 @@ export function AgentRunMessage({ runId }: { runId: string }) {
       </div>
       {!def && <div className={styles.muted}>This agent was deleted.</div>}
       {run.steps.length > 0 && (
-        <AgentSteps steps={run.steps.map((s) => ({ tool: s.tool, thought: s.thought, args: {}, result: '' }))} live={live} />
+        <AgentSteps steps={run.steps.map((s) => ({ tool: s.tool, thought: s.thought, args: {}, result: '', label: s.label }))} live={live} />
       )}
       {run.answer && <MarkdownLite content={run.answer} />}
       {folder && staged > 0 && (

@@ -4,6 +4,7 @@
 // Module-level manager for background agent runs (no React): runs survive route
 // changes, execute up to a configurable number at once, and persist every change via saveAgentRun.
 
+import { stepLabel } from './stepLabel'
 import { createReviewFolder, deleteAgentRun, discardReviewFolder, listAgentRuns, listStagedNotes, markInterruptedRuns, saveAgentRun } from '../../agentRuns'
 import { getAllNotes } from '../../notes'
 import { DEFAULT_VAULT_ID } from '../../../types'
@@ -185,7 +186,7 @@ async function execute(id: string): Promise<void> {
           maxSteps: def.limits.maxSteps - cur.stepCount,
           onStep: (s) => {
             const c = find(id)
-            if (c) patch(id, { steps: [...c.steps, { tool: s.tool, thought: s.thought, at: Date.now() }], stepCount: c.stepCount + 1 })
+            if (c) patch(id, { steps: [...c.steps, { tool: s.tool, thought: s.thought, at: Date.now(), label: stepLabel(s) }], stepCount: c.stepCount + 1 })
           },
           onCheckpoint: (messages) => { patch(id, { transcript: messages }) },
         })

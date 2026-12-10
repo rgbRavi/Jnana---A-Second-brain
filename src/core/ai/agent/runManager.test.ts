@@ -219,6 +219,17 @@ describe('runManager', () => {
     expect(getRuns()[0]).toMatchObject({ conversationId: 'c1', skillIds: ['s1', 'gone'] })
   })
 
+  it('stores a short label on each step, not args or results', async () => {
+    m.runAgent.mockImplementationOnce(async (_c: unknown, _p: unknown, _h: unknown, _n: unknown, o: { onStep: (s: unknown) => void }) => {
+      o.onStep({ tool: 'web_search', args: { query: 'q' }, result: 'R1. a', thought: 't' })
+      return { answer: 'ok', steps: [], proposals: [], reasoning: '' }
+    })
+    await launchRun(KB, 'p', 'v', C)
+    await flush()
+    expect(getRuns()[0].steps[0]).toMatchObject({ tool: 'web_search', label: 'Searched: q (1 result)' })
+    expect(getRuns()[0].steps[0]).not.toHaveProperty('result')
+  })
+
   it('emits agent:openChat from the finish toast', async () => {
     m.runAgent.mockImplementationOnce(async (_c: unknown, _p: unknown, _h: unknown, _n: unknown, o: { onStep: (s: unknown) => void }) => {
       o.onStep({ tool: 'create_note', thought: 't' })

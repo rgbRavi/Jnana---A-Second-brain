@@ -13,6 +13,8 @@ export interface RunStep {
   tool: string
   thought: string
   at: number
+  /** Short chip text (what it searched/read/created). Args and results are deliberately not stored. */
+  label?: string
 }
 
 export interface AgentRun {

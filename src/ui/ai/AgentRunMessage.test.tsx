@@ -48,6 +48,13 @@ describe('AgentRunMessage', () => {
     expect(screen.getByText('Looking around.')).toBeTruthy()
   })
 
+  it('shows a step label', () => {
+    m.runs = [run({ status: 'done', steps: [{ tool: 'web_search', thought: '', at: 1, label: 'Searched: q' }] })]
+    render(<AgentRunMessage runId="r1" />)
+    fireEvent.click(screen.getByText(/Worked through/))
+    expect(screen.getByText('Searched: q')).toBeTruthy()
+  })
+
   it('offers Resume and Discard for an interrupted run, and Resume resumes', () => {
     m.runs = [run({ status: 'interrupted' })]
     render(<AgentRunMessage runId="r1" />)

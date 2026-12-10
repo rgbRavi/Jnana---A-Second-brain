@@ -4,6 +4,7 @@
 import { useState } from 'react'
 import { Bot, ChevronDown } from 'lucide-react'
 import type { AgentStep } from '../../core/ai'
+import { stepLabel } from '../../core/ai/agent/stepLabel'
 import { plural } from '../../lib/plural'
 import styles from './Ai.module.css'
 
@@ -16,22 +17,19 @@ const ICON: Record<string, string> = {
   append_to_note: '✚',
   set_note_tags: '🏷',
   link_notes: '🔗',
+  web_search: '🌐',
+  read_page: '📄',
+  rate_limit: '⏳',
 }
 
-function label(step: AgentStep): string {
-  // Web steps are stored as a short label ("Searched: …" / "Read page n — host"); show it.
-  if (step.tool === 'web_search' || step.tool === 'read_page') return step.result.slice(0, 80)
-  const a = step.args || {}
-  const hint = (a.query ?? a.note ?? a.title ?? a.from ?? '') as string
-  return hint ? `${step.tool}: ${String(hint).slice(0, 48)}` : step.tool
-}
+type Step = AgentStep & { label?: string }
 
 /**
  * The agent's trace (its reasoning for each round, then the tool it ran), folded
  * like a reasoning model's thinking: while it works, an animated "Working…" over
  * the latest step; once done, "Worked through N steps", expandable to the lot.
  */
-export function AgentSteps({ steps, live }: { steps: AgentStep[]; live: boolean }) {
+export function AgentSteps({ steps, live }: { steps: Step[]; live: boolean }) {
   const [open, setOpen] = useState(false)
   if (!steps.length) return null
   const shown = open ? steps : live ? steps.slice(-1) : []
@@ -54,7 +52,7 @@ export function AgentSteps({ steps, live }: { steps: AgentStep[]; live: boolean 
                 {showThought && <div className={styles.stepThought}>{thought}</div>}
                 <span title={s.result.slice(0, 400)} className={styles.stepChip}>
                   <span aria-hidden>{ICON[s.tool] ?? '•'}</span>
-                  {label(s)}
+                  {s.label ?? stepLabel(s)}
                 </span>
               </div>
             )
