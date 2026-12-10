@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Jnana Project
+
+// Right-rail "Agents" panel: manage agents (right-click menu) and reopen the chats that ran one.
+
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { useAgents } from '../../hooks/useAgents'
+import { useAgentRuns } from '../../hooks/useAgentRuns'
+import { useActiveVaultId } from '../../hooks/useVaults'
+import { deleteUserAgent, duplicateAgent, isGranted, saveUserAgent, setGranted } from '../../core/ai/agent/agentStore'
+import { exportAgentFile, parseAgentFile } from '../../core/ai/agent/agentDefinition'
+import type { AgentDefinition, AgentRun } from '../../core/ai/agent/agents'
+import { listConversations } from '../../core/chat'
+import { listStagedNotes } from '../../core/agentRuns'
+import { saveTextFile } from '../../core/saveCsv'
+import type { ConversationMeta } from '../../types'
+import { eventBus } from '../../lib/eventBus'
+import { showConfirmDialog } from '../../lib/dialog'
+import { toast } from '../../lib/toast'
+import { ContextMenu, type MenuItem } from '../ContextMenu'
+import { agentIcon } from '../agents/agentIcon'
+import { openAgentEditor } from '../agents/agentEditorStore'
+import styles from './AgentsPanel.module.css'
+
+const keepFocus = (e: MouseEvent) => e.preventDefault()
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'agent'
+
+const STATUS: Partial<Record<AgentRun['status'], string>> = {
+  running: 'Running',
+  queued: 'Queued',
+  interrupted: 'Interrupted',
+  failed: 'Failed',
+  cancelled: 'Cancelled',
+}
+
+const attempt = async (fn: () => Promise<unknown>, what: string) => {
+  try {
+    await fn()
+  } catch {
+    toast.error(`Couldn't ${what}. Please try again.`)
+  }
+}
+
+function menuFor(def: AgentDefinition): MenuItem[] {
+  const builtin = def.source === 'builtin'
+  const exportIt = async () => {
+    try {
+      await saveTextFile(`${slug(def.name)}.agent.json`, exportAgentFile(def), {
+        title: 'Export agent', filterName: 'Agent', extensions: ['json'],
+      })
+    } catch {
+      toast.error("Couldn't export the agent.")
+    }
+  }
+  const remove = async () => {
+    const ok = await showConfirmDialog({
+      title: 'Delete agent',
+      message: `Delete ${def.name}? Chats that ran it keep their history.`,
+      confirmLabel: 'Delete',
+      danger: true,
+    })
+    if (ok) await attempt(() => deleteUserAgent(def.id), 'delete the agent')
+  }
+  const dup = () => void attempt(() => duplicateAgent(def.id), 'duplicate the agent')
+  const grant: MenuItem = {
+    label: 'Allow to run without asking',
+    checked: isGranted(def),
+    onClick: () => void attempt(() => setGranted(def, !isGranted(def)), 'change the setting'),
+  }
+  return builtin
+    ? [{ label: 'Duplicate to edit', onClick: dup }, { label: 'Export', onClick: () => void exportIt() }, grant]
+    : [
+        { label: 'Edit', onClick: () => openAgentEditor(def) },
+        { label: 'Duplicate', onClick: dup },
+        { label: 'Export', onClick: () => void exportIt() },
+        grant,
+        { label: 'Delete', danger: true, separator: true, onClick: () => void remove() },
+      ]
+}
+
+
+export function AgentsPanel() {
+  const agents = useAgents()
+  const runs = useAgentRuns()
+  const vaultId = useActiveVaultId()
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
+  const [chats, setChats] = useState<ConversationMeta[]>([])
+  const [review, setReview] = useState<Record<string, boolean>>({})
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  const refresh = useCallback(() => {
+    listConversations('chat', vaultId)
+      .then((rows) => setChats(rows.filter((c) => c.agentId).sort((a, b) => b.updatedAt - a.updatedAt)))
+      .catch(() => {})
+  }, [vaultId])
+  useEffect(() => {
+    refresh()
+    eventBus.on('ai:conversationSaved', refresh)
+    eventBus.on('ai:conversationDeleted', refresh)
+    return () => {
+      eventBus.off('ai:conversationSaved', refresh)
+      eventBus.off('ai:conversationDeleted', refresh)
+    }
+  }, [refresh])
+
+  const newest = (id: string) =>
+    runs.filter((r) => r.conversationId === id).sort((a, b) => b.createdAt - a.createdAt)[0]
+
+  // "Waiting for review": only the newest run per listed chat is checked.
+  useEffect(() => {
+    let off = false
+    for (const c of chats) {
+      const r = newest(c.id)
+      if (r?.status !== 'done' || !r.reviewFolderId) continue
+      listStagedNotes(r.reviewFolderId)
+        .then((n) => !off && setReview((p) => (p[c.id] === n.length > 0 ? p : { ...p, [c.id]: n.length > 0 })))
+        .catch(() => {})
+    }
+    return () => { off = true }
+  }, [chats, runs])
+
+  const statusOf = (c: ConversationMeta): string => {
+    const r = newest(c.id)
+    if (!r) return 'Done'
+    return STATUS[r.status] ?? (review[c.id] ? 'Waiting for review' : 'Done')
+  }
+
+  const open = (e: MouseEvent | KeyboardEvent, def: AgentDefinition) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    setMenu({ x: r.left + 8, y: r.bottom, items: menuFor(def) })
+  }
+
+  const importFile = async (file: File) => {
+    const parsed = parseAgentFile(await file.text())
+    if (!parsed.ok) return void toast.error(parsed.errors.join(' '))
+    try {
+      const saved = await saveUserAgent(parsed.def)
+      toast.success(`Imported ${saved.name}.`)
+    } catch {
+      toast.error("Couldn't import the agent. Please try again.")
+    }
+  }
+
+  return (
+    <div className={styles.panel}>
+      <div className={styles.head}>Agents</div>
+      <ul className={styles.list}>
+        {agents.map((a) => {
+          const Icon = agentIcon(a.icon)
+          return (
+            <li
+              key={a.id}
+              className={styles.row}
+              tabIndex={0}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                setMenu({ x: e.clientX, y: e.clientY, items: menuFor(a) })
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                  e.preventDefault()
+                  open(e, a)
+                }
+              }}
+            >
+              <Icon size={14} aria-hidden />
+              <span className={styles.name}>{a.name}</span>
+              {a.source === 'builtin' && <span className={styles.badge}>Built-in</span>}
+            </li>
+          )
+        })}
+      </ul>
+      <div className={styles.actions}>
+        <button className={styles.btn} onMouseDown={keepFocus} onClick={() => openAgentEditor()}>New agent</button>
+        <button className={styles.btn} onMouseDown={keepFocus} onClick={() => fileRef.current?.click()}>Import</button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".json,application/json"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            e.target.value = ''
+            if (f) void importFile(f)
+          }}
+        />
+      </div>
+      <div className={styles.head}>Agent chats</div>
+      {chats.length === 0 ? (
+        <div className={styles.empty}>No agent chats yet. Type @ in a chat to run an agent.</div>
+      ) : (
+        <ul className={styles.list}>
+          {chats.map((c) => (
+            <li key={c.id}>
+              <button
+                className={styles.chat}
+                onMouseDown={keepFocus}
+                onClick={() => eventBus.emit('agent:openChat', { conversationId: c.id })}
+              >
+                <span className={styles.name}>{c.title}</span>
+                <span className={styles.meta}>
+                  {agents.find((a) => a.id === c.agentId)?.name ?? 'Deleted agent'} · {statusOf(c)}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+    </div>
+  )
+}
+

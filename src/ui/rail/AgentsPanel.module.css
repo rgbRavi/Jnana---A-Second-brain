@@ -1,0 +1,25 @@
+.panel { display: flex; flex-direction: column; gap: var(--space-sm); }
+.head { font-size: 0.75rem; font-weight: 600; color: var(--text-2); margin-top: 0.25rem; }
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.row {
+  display: flex; align-items: center; gap: var(--space-sm); min-width: 0;
+  padding: 0.3rem 0.4rem; border-radius: 6px; font-size: 0.8125rem; color: var(--text-1);
+}
+.row:hover, .row:focus-visible { background: var(--surface-hover); }
+.name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge { font-size: 0.6875rem; color: var(--text-3); border: 1px solid var(--border-strong); border-radius: 999px; padding: 0 0.4rem; }
+.actions { display: flex; gap: var(--space-sm); }
+.btn {
+  background: var(--surface-2); color: var(--text-1);
+  border: 1px solid var(--border-control); border-radius: 6px;
+  padding: 0.25rem 0.65rem; font-size: 0.8125rem; cursor: pointer;
+}
+.btn:hover { background: var(--surface-hover-strong); }
+.chat {
+  display: flex; flex-direction: column; gap: 1px; width: 100%; min-width: 0; text-align: left;
+  background: none; border: none; color: var(--text-1); font: inherit; font-size: 0.8125rem;
+  padding: 0.3rem 0.4rem; border-radius: 6px; cursor: pointer;
+}
+.chat:hover { background: var(--surface-hover); }
+.meta { color: var(--text-3); font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty { color: var(--text-3); font-size: 0.75rem; }

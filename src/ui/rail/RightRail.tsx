@@ -30,7 +30,7 @@ import { TableToolPanel } from './TableToolPanel'
 import { FocusedScopePanel } from './FocusedScopePanel'
 import { NoteToolsPanel } from './NoteToolsPanel'
 import { LinksPanel } from './LinksPanel'
-import { AgentRunsPanel } from './AgentRunsPanel'
+import { AgentsPanel } from './AgentsPanel'
 import { eventBus } from '../../lib/eventBus'
 import { useActiveNote } from '../../lib/activeNote'
 import { dismissToast, toast } from '../../lib/toast'
@@ -314,7 +314,7 @@ export function registerBuiltinRailPanels(): void {
     railOpenWired = true
     eventBus.on('rail:open', ({ id }: { id: string }) => openRailPanel(id))
   }
-  registerRailPanel({ id: 'agent-runs', title: 'Agent runs', icon: Bot, order: 40, Component: AgentRunsPanel })
+  registerRailPanel({ id: 'agent-runs', title: 'Agents', icon: Bot, order: 40, Component: AgentsPanel })
   registerRailPanel({
     id: 'table-tools',
     title: 'Table tools',
