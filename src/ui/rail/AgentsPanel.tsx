@@ -106,18 +106,31 @@ export function AgentsPanel() {
   const newest = (id: string) =>
     runs.filter((r) => r.conversationId === id).sort((a, b) => b.createdAt - a.createdAt)[0]
 
-  // "Waiting for review": only the newest run per listed chat is checked.
+  // "Waiting for review": only the newest run per listed chat is checked, and only
+  // re-checked when that run changes status/folder (or a review changes), not on every step.
+  const [reviewTick, setReviewTick] = useState(0)
+  useEffect(() => {
+    const h = () => setReviewTick((t) => t + 1)
+    eventBus.on('review:changed', h)
+    return () => eventBus.off('review:changed', h)
+  }, [])
+  const checkKey = chats
+    .map((c) => {
+      const r = newest(c.id)
+      return r?.status === 'done' && r.reviewFolderId ? `${c.id}:${r.id}:${r.reviewFolderId}` : ''
+    })
+    .filter(Boolean)
+    .join('|')
   useEffect(() => {
     let off = false
-    for (const c of chats) {
-      const r = newest(c.id)
-      if (r?.status !== 'done' || !r.reviewFolderId) continue
-      listStagedNotes(r.reviewFolderId)
-        .then((n) => !off && setReview((p) => (p[c.id] === n.length > 0 ? p : { ...p, [c.id]: n.length > 0 })))
+    for (const part of checkKey ? checkKey.split('|') : []) {
+      const [chatId, , folderId] = part.split(':')
+      listStagedNotes(folderId)
+        .then((n) => !off && setReview((p) => (p[chatId] === n.length > 0 ? p : { ...p, [chatId]: n.length > 0 })))
         .catch(() => {})
     }
     return () => { off = true }
-  }, [chats, runs])
+  }, [checkKey, reviewTick])
 
   const statusOf = (c: ConversationMeta): string => {
     const r = newest(c.id)
@@ -152,12 +165,16 @@ export function AgentsPanel() {
               key={a.id}
               className={styles.row}
               tabIndex={0}
+              role="button"
+              aria-haspopup="menu"
+              title="Agent actions"
+              onClick={(e) => open(e, a)}
               onContextMenu={(e) => {
                 e.preventDefault()
                 setMenu({ x: e.clientX, y: e.clientY, items: menuFor(a) })
               }}
               onKeyDown={(e) => {
-                if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10') || e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault()
                   open(e, a)
                 }

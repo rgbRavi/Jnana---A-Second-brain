@@ -4,9 +4,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 
-const m = vi.hoisted(() => ({ convs: [] as unknown[] }))
+const m = vi.hoisted(() => ({ convs: [] as unknown[], runs: [] as unknown[] }))
 vi.mock('../../core/chat', () => ({ listConversations: vi.fn(async () => m.convs) }))
-vi.mock('../../hooks/useAgentRuns', () => ({ useAgentRuns: () => [] }))
+vi.mock('../../hooks/useAgentRuns', () => ({ useAgentRuns: () => m.runs }))
 vi.mock('../../hooks/useVaults', () => ({ useActiveVaultId: () => 'v1' }))
 vi.mock('../../core/agentRuns', () => ({ listStagedNotes: vi.fn(async () => []) }))
 vi.mock('../../core/saveCsv', () => ({ saveTextFile: vi.fn() }))
@@ -18,12 +18,14 @@ vi.mock('../../lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn(), i
 
 import { AgentsPanel } from './AgentsPanel'
 import { saveUserAgent } from '../../core/ai/agent/agentStore'
+import { listStagedNotes } from '../../core/agentRuns'
 import { toast } from '../../lib/toast'
 import { eventBus } from '../../lib/eventBus'
 
 describe('AgentsPanel', () => {
   beforeEach(() => {
     m.convs = []
+    m.runs = []
     vi.clearAllMocks()
   })
 
@@ -57,5 +59,24 @@ describe('AgentsPanel', () => {
     fireEvent.change(input, { target: { files: [file] } })
     await waitFor(() => expect(toast.error).toHaveBeenCalled())
     expect(saveUserAgent).not.toHaveBeenCalled()
+  })
+
+  it('clicking an agent row opens its menu', () => {
+    render(<AgentsPanel />)
+    fireEvent.click(screen.getByText('Knowledge base creator').closest('li')!)
+    expect(screen.getByText('Duplicate to edit')).toBeTruthy()
+  })
+
+  it('does not re-check staged notes when a done run only gains a step', async () => {
+    m.convs = [{ id: 'c1', mode: 'chat', title: 'KB chat', updatedAt: 2, agentId: 'builtin:knowledge-base' }]
+    const run = { id: 'r1', conversationId: 'c1', status: 'done', reviewFolderId: 'f1', createdAt: 1, steps: [] }
+    m.runs = [run]
+    const { rerender } = render(<AgentsPanel />)
+    await screen.findByText('KB chat')
+    await waitFor(() => expect(listStagedNotes).toHaveBeenCalledTimes(1))
+    m.runs = [{ ...run, steps: [{}] }]
+    rerender(<AgentsPanel />)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(listStagedNotes).toHaveBeenCalledTimes(1)
   })
 })
