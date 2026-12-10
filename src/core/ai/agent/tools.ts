@@ -126,7 +126,8 @@ const searchNotesTool: AgentTool = {
     const text = textMatches(ctx.notes, query, k)
     let semantic: SearchHit[] = []
     try {
-      const hits = await retrieve(query, ctx.config, k)
+      // ctx.notes is the run's vault, which may not be the vault open in the UI.
+      const hits = await retrieve(query, ctx.config, k, new Set(ctx.notes.map((n) => n.id)))
       semantic = hits.map((h) => ({ noteId: h.noteId, title: titleOf(ctx.notes, h.noteId), snippet: h.chunkText.slice(0, 200) }))
     } catch {
       /* embeddings unavailable — text matches only */

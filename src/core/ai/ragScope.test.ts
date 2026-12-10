@@ -7,7 +7,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('./provider', () => ({ getEmbeddingProvider: () => ({ embed: async () => [[1, 0]] }) }))
 
 import { invoke } from '@tauri-apps/api/core'
-import { retrieve, setRetrievalScope, getRetrievalScope } from './rag'
+import { retrieve, setRetrievalScope, getRetrievalScope, setVaultScope } from './rag'
 import type { AiConfig } from '../../types'
 
 const hit = (noteId: string) => ({ noteId, text: 't', score: 1 })
@@ -28,5 +28,17 @@ describe('retrieval scope', () => {
     expect(await retrieve('q', {} as AiConfig)).toHaveLength(2)
     setRetrievalScope(new Set(['a']))
     expect((await retrieve('q', {} as AiConfig)).map((h) => h.noteId)).toEqual(['a'])
+  })
+
+  it('an empty vault returns nothing, never other vaults\' notes', async () => {
+    setVaultScope(new Set())
+    expect(await retrieve('q', {} as AiConfig)).toEqual([])
+    setVaultScope(null)
+  })
+
+  it('an explicit note set overrides the active vault', async () => {
+    setVaultScope(new Set(['a']))
+    expect((await retrieve('q', {} as AiConfig, 8, new Set(['b']))).map((h) => h.noteId)).toEqual(['b'])
+    setVaultScope(null)
   })
 })
