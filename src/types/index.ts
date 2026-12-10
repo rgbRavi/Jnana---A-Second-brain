@@ -100,12 +100,18 @@ export interface StoredConversation {
 }
 
 /** Lightweight conversation summary for the history list. */
+/** Where a chat's named-agent run was started from. */
+export type AgentSource = 'chat' | 'note' | 'folder' | 'dashboard'
+
 export interface ConversationMeta {
   id: string
   mode: string
   title: string
   projectId: string | null
   updatedAt: number
+  agentId?: string | null
+  agentSource?: AgentSource | null
+  agentSourceRef?: string | null
 }
 
 /** An AI Project: custom instructions + a knowledge base that grounds its chats. */

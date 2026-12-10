@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { describe, it, expect, vi } from 'vitest'
-import { attachedNotesBlock, settleAgentOffer, stripAgentOffer, settleVersions, showVersion, threadScrollKey, isNearBottom, versionsToKeep, nextPageNumber, priorWebSources, cycleWebMode, webModeAfterAgent, agentAfterWebMode, effectiveWebMode, markWebProposals, isToolUnsupportedError, TOOLS_UNSUPPORTED_NOTICE, toChatHistory, withWebResult, earlierPagesList, compactWebStep, webContextSteps, splitThinkTags, settleReasoning, setInflightPrompt, commitConvPromptEdit, type FreeMessage } from './freeThread'
+import { attachedNotesBlock, settleAgentOffer, stripAgentOffer, settleVersions, showVersion, threadScrollKey, isNearBottom, versionsToKeep, nextPageNumber, priorWebSources, cycleWebMode, webModeAfterAgent, agentAfterWebMode, effectiveWebMode, markWebProposals, isToolUnsupportedError, TOOLS_UNSUPPORTED_NOTICE, toChatHistory, withWebResult, earlierPagesList, compactWebStep, webContextSteps, splitThinkTags, settleReasoning, setInflightPrompt, commitConvPromptEdit, withRunAnswers, type FreeMessage } from './freeThread'
 import type { ChatAttachment, ProposedAction } from '../../core/ai'
 import type { Note } from '../../types'
 import { emptyAttempt } from '../../core/ai/quizGrade'
@@ -374,5 +374,22 @@ describe('webContextSteps', () => {
   })
   it('no search step when every page came from a pasted link', () => {
     expect(webContextSteps([page(1, 'https://a.example/', 'link')], 'q').map((s) => s.tool)).toEqual(['read_page'])
+  })
+})
+
+describe('withRunAnswers', () => {
+  const run = (id: string, answer: string) => ({ id, answer }) as never
+  it('fills a run message with its answer, or a fallback when the run is gone or empty', () => {
+    const msgs: FreeMessage[] = [
+      { role: 'user', content: 'hi' },
+      reply('', { agentRunId: 'r1' }),
+      reply('', { agentRunId: 'gone' }),
+      reply('', { agentRunId: 'r2' }),
+      reply('plain'),
+    ]
+    const out = withRunAnswers(msgs, [run('r1', 'The answer'), run('r2', '')])
+    expect(out.map((m) => m.content)).toEqual(['hi', 'The answer', '(The agent run produced no answer.)', '(The agent run produced no answer.)', 'plain'])
+    expect(out[0]).toBe(msgs[0])
+    expect(out[4]).toBe(msgs[4])
   })
 })

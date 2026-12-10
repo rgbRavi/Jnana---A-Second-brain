@@ -884,10 +884,11 @@ pub fn upsert_agent_run(conn: &Connection, r: &AgentRunRow) -> Result<()> {
 
 pub fn list_agent_runs(conn: &Connection) -> Result<Vec<AgentRunRow>> {
     let mut stmt = conn.prepare(
-        "SELECT id, agent_id, vault_id, prompt, status, steps, transcript, answer, error,
-                review_folder_id, step_count, note_count, created_at, updated_at,
+        "SELECT id, agent_id, vault_id, prompt, status, steps,
+                CASE WHEN status = 'interrupted' THEN transcript ELSE '[]' END,
+                answer, error, review_folder_id, step_count, note_count, created_at, updated_at,
                 conversation_id, skill_ids
-         FROM agent_runs ORDER BY created_at DESC LIMIT 50",
+         FROM agent_runs ORDER BY created_at DESC",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok(AgentRunRow {
@@ -2259,6 +2260,21 @@ mod tests {
         assert_eq!(rows[0].step_count, 3);
         delete_agent_run(&conn, "r1").unwrap();
         assert!(list_agent_runs(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn list_agent_runs_is_unbounded_and_loads_transcripts_only_for_interrupted() {
+        let conn = setup_db();
+        for i in 0..60 {
+            let mut r = run_row(&format!("r{i}"), if i == 0 { "interrupted" } else { "done" });
+            r.transcript = "[{\"role\":\"user\"}]".into();
+            r.created_at = i;
+            upsert_agent_run(&conn, &r).unwrap();
+        }
+        let rows = list_agent_runs(&conn).unwrap();
+        assert_eq!(rows.len(), 60);
+        assert_eq!(rows.iter().find(|r| r.id == "r0").unwrap().transcript, "[{\"role\":\"user\"}]");
+        assert_eq!(rows.iter().find(|r| r.id == "r1").unwrap().transcript, "[]");
     }
 
     #[test]

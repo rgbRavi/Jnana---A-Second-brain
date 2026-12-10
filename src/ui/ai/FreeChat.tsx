@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { NavLink } from 'react-router-dom'
 import { ArrowDown, Bot, ChevronLeft, Settings, ChevronRight, ChevronDown, FileSearch, GraduationCap, MoreHorizontal, RotateCcw } from 'lucide-react'
-import type { AiConfig, AiRule, Note, ProjectKnowledge, StoredConversation } from '../../types'
+import type { AgentSource, AiConfig, AiRule, Note, ProjectKnowledge, StoredConversation } from '../../types'
 import { DEFAULT_VAULT_ID } from '../../types'
 import {
   streamChat,
@@ -50,6 +50,7 @@ import {
   settleAgentOffer,
   stripAgentOffer,
   toChatHistory,
+  withRunAnswers,
   TOOLS_UNSUPPORTED_NOTICE,
   versionsToKeep,
   webModeAfterAgent,
@@ -80,7 +81,10 @@ import {
   type FocusAction,
   type FocusState,
 } from '../../core/ai/focusedScope'
-import { getConversation, renameConversation, deleteConversation, saveConversation } from '../../core/chat'
+import { getConversation, renameConversation, deleteConversation, saveConversation, setConversationAgent } from '../../core/chat'
+import { cancelRunsForConversation, getRuns, isRunActive, launchRun } from '../../core/ai/agent/runManager'
+import { parseAgentMention } from '../../core/ai/agent/mention'
+import type { AgentDefinition } from '../../core/ai/agent/agents'
 import { buildPresetSystem, buildProjectGrounding, listProjectKnowledge } from '../../core/aiWorkspace'
 import { buildStandingBlock } from '../../core/aiRules'
 import { describeAiLayers } from '../../core/ai/aiLayers'
@@ -93,6 +97,8 @@ import { useQuizSettings } from '../../hooks/useQuizSettings'
 import { useViewState, getViewState, setViewState } from '../../hooks/useViewState'
 import { useChatHistory } from '../../hooks/useChatHistory'
 import { usePresets } from '../../hooks/usePresets'
+import { useAgents } from '../../hooks/useAgents'
+import { useAgentRuns } from '../../hooks/useAgentRuns'
 import { useProjects } from '../../hooks/useProjects'
 import { getActiveVaultId, useActiveVaultId } from '../../hooks/useVaults'
 import { useNotesContext } from '../../context/NotesContext'
@@ -121,6 +127,8 @@ import { ChatComposer, ImageThumb } from './ChatComposer'
 import { switchPreset } from './switchPreset'
 import { activePreset } from '../../core/ai/presets'
 import { AgentSteps } from './AgentSteps'
+import { AgentRunMessage } from './AgentRunMessage'
+import { confirmAgentLaunch } from '../agents/confirmLaunch'
 import { AnalysisCard } from './AnalysisCard'
 import { QuizRunner } from './QuizRunner'
 import { ProposalCard } from './ProposalCard'
@@ -220,7 +228,9 @@ export function FreeChat({
   const [deepResearch, setDeepResearch] = useViewState('ai.free.deepResearch', false)
   const [agent, setAgent] = useViewState('ai.free.agent', false)
   const [webMode, setWebMode] = useViewState<WebMode>('ai.free.web', 'off')
-  const [busy, setBusy] = useViewState('ai.free.busy', false)
+  const [requestBusy, setBusy] = useViewState('ai.free.busy', false)
+  const agents = useAgents()
+  const runs = useAgentRuns()
   const [error, setError] = useViewState<string | null>('ai.free.error', null)
 
   // Note mutations for applying agent proposals.
@@ -383,6 +393,8 @@ export function FreeChat({
   }, [])
 
   const { persist, setActiveId, activeId, getActiveId } = useChatHistory('chat', loadConv, resetChat, flushPersist)
+  // Busy while a request streams OR while one of this chat's agent runs is going.
+  const busy = requestBusy || runs.some((r) => r.conversationId === activeId && isRunActive(r.id))
 
   useEffect(() => {
     chatMounted++
@@ -648,6 +660,36 @@ export function FreeChat({
     }
   }
 
+  /** Start a named-agent run that belongs to this chat: the assistant message only carries the
+   *  run's id; the run store holds the rest. Returns false (after a toast) if it didn't start. */
+  const launchAgentInChat = async (def: AgentDefinition, prompt: string, convId: string, userMsg?: FreeMessage): Promise<boolean> => {
+    let runId: string
+    try {
+      const run = await launchRun(def.id, prompt, getActiveVaultId(), {
+        conversationId: convId,
+        skillIds: getViewState<string[]>('ai.free.skillIds') ?? [],
+      })
+      runId = run.id
+    } catch (e) {
+      log.error('Starting the agent run failed', e)
+      toast.error("Couldn't start the run. Please try again.")
+      return false
+    }
+    const base = getViewState<FreeMessage[]>('ai.free.messages') ?? []
+    beginThread(convId, [...base, ...(userMsg ? [userMsg] : []), { role: 'assistant', content: '', agentRunId: runId }])
+    const source = getViewState<{ kind: AgentSource; ref: string | null } | null>('ai.free.pendingSource')
+    setViewState('ai.free.pendingSource', null)
+    try {
+      await inflight.get(convId)?.saved // the chat row must exist before it can carry the agent
+      await setConversationAgent(convId, def.id, source?.kind ?? 'chat', source?.ref ?? null)
+    } catch (e) {
+      log.error('Tagging the chat with its agent failed', e)
+      toast.error("Couldn't tag the chat with its agent.")
+    }
+    await finishThread(convId)
+    return true
+  }
+
   const send = async (opts?: { text?: string; atts?: ChatAttachment[]; versions?: ReplyVersion[] }) => {
     if (busy) return
     // `opts.text` is set by edit-&-retry; otherwise use the composer.
@@ -667,6 +709,26 @@ export function FreeChat({
     }
     if (!text && atts.length === 0) return
 
+    // `@Agent prompt`: a background run owned by this chat — works with the Agent toggle on or off.
+    const mention = parseAgentMention(text, agents)
+    if (mention?.prompt) {
+      if (!(await confirmAgentLaunch(mention.agent))) return // text stays in the box
+      const convId = getActiveId()
+      const block = attachedNotesBlock(atts, notes)
+      const ok = await launchAgentInChat(
+        mention.agent,
+        block ? `${mention.prompt}\n\n${block}` : mention.prompt,
+        convId,
+        { role: 'user', content: text, displayText: text, attachments: atts },
+      )
+      if (ok && !explicit) {
+        setInput('')
+        setAttachments([])
+        setError(null)
+      }
+      return
+    }
+
     setError(null)
     setBusy(true)
     if (!explicit) {
@@ -679,7 +741,7 @@ export function FreeChat({
     // chats while attachments/rules below are still resolving.
     const convId = getActiveId()
     const baseMsgs = getViewState<FreeMessage[]>('ai.free.messages') ?? []
-    const prior: ChatTurn[] = toChatHistory(baseMsgs)
+    const prior: ChatTurn[] = toChatHistory(withRunAnswers(baseMsgs, getRuns()))
 
     let userTurn: ChatTurn
     let warnings: string[] = []
@@ -1416,8 +1478,9 @@ export function FreeChat({
                   onContextMenu={(e) => openMenu(e, i)}
                   style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.4rem', width: '100%' }}
                 >
+                  {m.agentRunId && <AgentRunMessage runId={m.agentRunId} />}
                   {m.steps && m.steps.length > 0 && <AgentSteps steps={m.steps} live={!!m.pending} />}
-                  {m.card?.type === 'analysis' ? (
+                  {m.agentRunId ? null : m.card?.type === 'analysis' ? (
                     <AnalysisCard result={m.card.result} onOpenNote={onOpenNote} />
                   ) : m.card?.type === 'quiz' ? (
                     <QuizRunner
@@ -1482,7 +1545,7 @@ export function FreeChat({
                       Turn on Agent mode
                     </button>
                   )}
-                  {!m.pending && (
+                  {!m.pending && !m.agentRunId && (
                   <div className={`${styles.msgActions} ${styles.msgActionsEnd}`}>
                   <button
                     type="button"
@@ -1588,7 +1651,11 @@ export function FreeChat({
             value={input}
             onChange={setInput}
             onSend={() => void send()}
-            onStop={() => inflight.get(getActiveId())?.controller?.abort()}
+            onStop={() => {
+              const id = getActiveId()
+              if (getRuns().some((r) => r.conversationId === id && isRunActive(r.id))) cancelRunsForConversation(id)
+              else inflight.get(id)?.controller?.abort()
+            }}
             busy={busy}
             attachments={attachments}
             onAttach={handleAttach}
@@ -1619,6 +1686,7 @@ export function FreeChat({
             styleId={styleId}
             onStyleId={setStyleId}
             skillIds={skillIds}
+            agents={agents}
             onSkillIds={setSkillIds}
             onPresetsChanged={refreshPresets}
             focus={focus}

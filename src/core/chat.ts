@@ -4,7 +4,8 @@
 // src/core/chat.ts
 // Thin wrappers over the Rust conversation-history commands.
 import { invoke } from './ipc'
-import type { ConversationMeta, StoredConversation } from '../types'
+import { cancelRunsForConversation } from './ai/agent/runManager'
+import type { AgentSource, ConversationMeta, StoredConversation } from '../types'
 
 export async function listConversations(
   mode?: string,
@@ -26,9 +27,14 @@ export async function saveConversation(conversation: StoredConversation): Promis
 }
 
 export async function deleteConversation(id: string): Promise<void> {
+  cancelRunsForConversation(id) // both delete paths route here; a finishing run must not outlive its chat
   await invoke('delete_conversation', { id })
 }
 
 export async function renameConversation(id: string, title: string, updatedAt: number): Promise<void> {
   await invoke('rename_conversation', { id, title, updatedAt })
+}
+
+export async function setConversationAgent(id: string, agentId: string, source: AgentSource, sourceRef?: string | null): Promise<void> {
+  await invoke('set_conversation_agent', { id, agentId, source, sourceRef: sourceRef ?? null })
 }

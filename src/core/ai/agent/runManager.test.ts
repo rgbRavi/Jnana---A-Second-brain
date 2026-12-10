@@ -15,10 +15,12 @@ const m = vi.hoisted(() => ({
   loadAiConfig: vi.fn(),
   getAllNotes: vi.fn(),
   listPresets: vi.fn(),
+  saveConversation: vi.fn(),
   settings: { noteContextTokens: 1000, agentRunsAtOnce: 1 },
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }))
 vi.mock('./run', () => ({ runAgent: m.runAgent }))
+vi.mock('../../chat', () => ({ saveConversation: m.saveConversation }))
 vi.mock('../../agentRuns', () => ({
   createReviewFolder: m.createReviewFolder,
   discardReviewFolder: m.discardReviewFolder,
@@ -56,6 +58,13 @@ beforeEach(() => {
 })
 
 describe('runManager', () => {
+  it('finishing a run never saves a conversation (a deleted chat must not come back)', async () => {
+    await launchRun(KB, 'p', 'v', C)
+    await flush()
+    expect(getRuns()[0].status).toBe('done')
+    expect(m.saveConversation).not.toHaveBeenCalled()
+  })
+
   it('runs one at a time; a second launch queues and starts after', async () => {
     let release!: () => void
     m.runAgent.mockImplementationOnce(() => new Promise((r) => { release = () => r({ answer: 'a', steps: [1], proposals: [], reasoning: '' }) }))

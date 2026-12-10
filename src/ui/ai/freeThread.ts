@@ -11,6 +11,7 @@ import type { AgentStep, ChatAttachment, ChatTurn, ProposedAction } from '../../
 import type { FocusState } from '../../core/ai/focusedScope'
 import { cleanTitle, type WebSourceRef, type Citation, type WebNotice, type WebMode, type NumberedPage } from '../../core/ai/webContext'
 import { checkCitations, parseCitations, stripCitationBlock } from '../../core/ai/citations'
+import type { AgentRun } from '../../core/ai/agent/agents'
 import { neutralizeEmbeds } from '../../core/markdown/neutralizeEmbeds'
 
 /** A grounded ("Focused") result rendered as an assistant card. Serializable
@@ -54,6 +55,15 @@ export interface FreeMessage {
   thoughtMs?: number
   /** Plain chat was asked to create or change notes: the reply offers to turn on Agent. */
   agentOffer?: boolean
+  /** A named-agent run: the run store is the source of truth for this reply (steps, answer, status). */
+  agentRunId?: string
+}
+
+/** For chat history: a run message's content is its run's answer (the run row is its only record). */
+export function withRunAnswers(msgs: FreeMessage[], runs: AgentRun[]): FreeMessage[] {
+  return msgs.map((m) =>
+    m.agentRunId ? { ...m, content: runs.find((r) => r.id === m.agentRunId)?.answer || '(The agent run produced no answer.)' } : m,
+  )
 }
 
 /** Every web source in the thread, deduped by URL keeping the first `n`. */

@@ -7,10 +7,11 @@ import { useState, type MouseEvent } from 'react'
 import { useAgentRuns } from '../../hooks/useAgentRuns'
 import { useFolders } from '../../hooks/useFolders'
 import { getActiveVaultId } from '../../hooks/useVaults'
-import { BUILTIN_AGENTS, agentById, estimateRunTokens, type AgentRun } from '../../core/ai/agent/agents'
+import { BUILTIN_AGENTS, agentById, type AgentRun } from '../../core/ai/agent/agents'
 import { cancelRun, discardRun, forgetRun, launchRun, resumeRun } from '../../core/ai/agent/runManager'
 import { isReviewFolder } from '../../core/agentRuns'
 import { showConfirmDialog } from '../../lib/dialog'
+import { confirmAgentLaunch } from '../agents/confirmLaunch'
 import { toast } from '../../lib/toast'
 import { SettingSelect } from '../settings/SettingControls'
 import { ReviewNotes } from '../agents/ReviewNotes'
@@ -106,12 +107,7 @@ export function AgentRunsPanel() {
     const def = agentById(agentId)
     const text = prompt.trim()
     if (!def || !text) return
-    const k = Math.round(estimateRunTokens(def) / 1000)
-    const ok = await showConfirmDialog({
-      title: `Run ${def.name} in the background?`,
-      message: `Up to ${def.limits.maxSteps} steps and ${def.limits.maxNotes} notes — roughly ${k}k tokens on your model. New notes go to a review folder; nothing changes in your vault until you approve it.`,
-      confirmLabel: 'Start',
-    })
+    const ok = await confirmAgentLaunch(def)
     if (!ok) return
     try {
       await launchRun(agentId, text, getActiveVaultId(), { conversationId: crypto.randomUUID() })
