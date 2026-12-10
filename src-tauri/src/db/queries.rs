@@ -290,7 +290,7 @@ pub fn upsert_conversation(conn: &Connection, c: &ConversationRow) -> Result<()>
 
 pub fn fetch_conversation(conn: &Connection, id: &str) -> Result<ConversationRow> {
     conn.query_row(
-        "SELECT id, mode, title, messages, scope, project_id, vault_id, rule_ids, system_prompt, created_at, updated_at
+        "SELECT id, mode, title, messages, scope, project_id, vault_id, rule_ids, system_prompt, created_at, updated_at, agent_source, agent_source_ref
          FROM conversations WHERE id = ?1",
         params![id],
         |row| {
@@ -306,6 +306,8 @@ pub fn fetch_conversation(conn: &Connection, id: &str) -> Result<ConversationRow
                 system_prompt: row.get(8)?,
                 created_at: row.get(9)?,
                 updated_at: row.get(10)?,
+                agent_source: row.get(11)?,
+                agent_source_ref: row.get(12)?,
             })
         },
     )
@@ -1952,6 +1954,8 @@ mod tests {
             vault_id: "vault-default".into(),
             rule_ids: None,
             system_prompt: Some("Be brief".into()),
+            agent_source: None,
+            agent_source_ref: None,
             created_at: 1,
             updated_at: 1,
         };
@@ -2283,7 +2287,7 @@ mod tests {
         let c = ConversationRow {
             id: "c1".into(), mode: "chat".into(), title: "t".into(), messages: "[]".into(),
             scope: None, project_id: None, vault_id: "vault-default".into(), rule_ids: None,
-            system_prompt: None, created_at: 1, updated_at: 1,
+            system_prompt: None, agent_source: None, agent_source_ref: None, created_at: 1, updated_at: 1,
         };
         upsert_conversation(&conn, &c).unwrap();
         set_conversation_agent(&conn, "c1", "builtin:knowledge-base", "note", Some("n1")).unwrap();
@@ -2292,6 +2296,9 @@ mod tests {
         assert_eq!(m[0].agent_id.as_deref(), Some("builtin:knowledge-base"));
         assert_eq!(m[0].agent_source.as_deref(), Some("note"));
         assert_eq!(m[0].agent_source_ref.as_deref(), Some("n1"));
+        let f = fetch_conversation(&conn, "c1").unwrap();
+        assert_eq!(f.agent_source.as_deref(), Some("note"));
+        assert_eq!(f.agent_source_ref.as_deref(), Some("n1"));
     }
 
     #[test]

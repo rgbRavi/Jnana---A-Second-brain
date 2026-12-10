@@ -97,6 +97,9 @@ export interface StoredConversation {
   ruleIds?: string[]
   /** Per-conversation system prompt (appended to the global/chat one). */
   systemPrompt?: string | null
+  /** Where a named-agent chat was started (read from the DB; never written by saves). */
+  agentSource?: AgentSource | null
+  agentSourceRef?: string | null
 }
 
 /** Lightweight conversation summary for the history list. */

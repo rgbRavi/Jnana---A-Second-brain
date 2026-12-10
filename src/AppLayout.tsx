@@ -256,6 +256,12 @@ function AppInner() {
         eventBus.on('agent:openChat', handler)
         return () => eventBus.off('agent:openChat', handler)
     }, [navigate])
+    // Navigate from somewhere with no router (see startAgentFrom).
+    useEffect(() => {
+        const handler = ({ path }: { path: string }) => navigate(path)
+        eventBus.on('app:navigate', handler)
+        return () => eventBus.off('app:navigate', handler)
+    }, [navigate])
     // Materialize a pseudo-note when a missing `[[wikilink]]` is clicked (read/
     // edit mode). The graph handles its own pseudo-node clicks locally.
     useEffect(() => {

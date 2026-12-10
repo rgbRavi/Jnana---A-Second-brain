@@ -10,6 +10,7 @@ import { useWheelHorizontal } from './useWheelHorizontal'
 import type { Note } from '../../../types'
 import type { ContinueItem, DashboardData } from './useDashboardData'
 import { noteDisplayTitle } from '../../../lib/noteTypes'
+import { startAgentFrom } from '../../../ui/agents/startAgentFrom'
 import { QuickActionButton } from './components/QuickActionButton'
 import { toast } from '../../../lib/toast'
 import { log } from '../../../lib/logger'
@@ -149,6 +150,7 @@ export function QuickActionsSection({ actions }: SectionProps) {
       <QuickActionButton icon={<FileUp size={22} />} label="Import file" onClick={actions.importFile} />
       <QuickActionButton icon={<Search size={22} />} label="Search" title={`Search (${PALETTE_SHORTCUT})`} onClick={openCommandPalette} />
       <QuickActionButton icon={<Bot size={22} />} label="AI chat" onClick={() => actions.goto('/ai')} />
+      <QuickActionButton icon={<Bot size={22} />} label="Run an agent" onClick={() => void startAgentFrom({ kind: 'dashboard' })} />
     </div>
   )
 }

@@ -1620,3 +1620,9 @@
   background: var(--surface-hover-strong);
   border-color: var(--border-hover);
 }
+
+.startedFrom {
+  font-size: var(--text-xs, 0.75rem);
+  color: var(--text-muted);
+  padding: 0.25rem 0;
+}

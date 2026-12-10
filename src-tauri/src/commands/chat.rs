@@ -26,6 +26,11 @@ pub struct ConversationRow {
     /// Per-conversation system prompt (v22), or null.
     #[serde(default)]
     pub system_prompt: Option<String>,
+    /// Where a named-agent chat was started (read-only here; `set_conversation_agent` writes it).
+    #[serde(default)]
+    pub agent_source: Option<String>,
+    #[serde(default)]
+    pub agent_source_ref: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }

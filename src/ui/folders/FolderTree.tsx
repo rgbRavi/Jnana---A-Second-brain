@@ -29,6 +29,7 @@ import { toast } from '../../lib/toast'
 import { showChoiceDialog } from '../../lib/dialog'
 import { log } from '../../lib/logger'
 import { ContextMenu, type MenuItem } from '../ContextMenu'
+import { startAgentFrom } from '../agents/startAgentFrom'
 import { noteMenuItems } from '../noteMenuItems'
 import { DEFAULT_VAULT_ID, type Folder, type Note } from '../../types'
 import { CANVAS_NOTE_KIND } from '../../plugins/canvas'
@@ -323,9 +324,19 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
       { label: 'New canvas here', onClick: () => void handleNewNote(folder.id, CANVAS_NOTE_KIND) },
       { label: 'New sub-folder', onClick: () => void handleNewFolder(folder.id) },
       { label: 'Rename', onClick: () => beginEdit('folder', folder.id, folder.name) },
+      {
+        label: 'Run an agent on this folder…',
+        onClick: () =>
+          void startAgentFrom({
+            kind: 'folder',
+            folderId: folder.id,
+            folderName: folder.name,
+            notes: notes.filter((n) => n.folderId === folder.id),
+          }),
+      },
       { label: 'Delete', danger: true, separator: true, onClick: () => void handleDelete(folder) },
     ],
-    [handleNewNote, handleNewFolder, handleDelete, beginEdit],
+    [handleNewNote, handleNewFolder, handleDelete, beginEdit, notes],
   )
 
   // Right-click on the empty/root area (not on a row) → root-level create menu.

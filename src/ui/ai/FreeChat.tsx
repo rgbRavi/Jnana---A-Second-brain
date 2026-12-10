@@ -95,7 +95,8 @@ import { recordRuleEvent, type RefreshTrigger } from '../../core/ai/ruleMetrics'
 import { getAdvancedAiSettings } from '../../hooks/useAdvancedAiSettings'
 import { useQuizSettings } from '../../hooks/useQuizSettings'
 import { useViewState, getViewState, setViewState } from '../../hooks/useViewState'
-import { useChatHistory } from '../../hooks/useChatHistory'
+import { StartedFromLine, type StartedFrom } from './StartedFromLine'
+import { useChatHistory, type NewChatOpts } from '../../hooks/useChatHistory'
 import { usePresets } from '../../hooks/usePresets'
 import { useAgents } from '../../hooks/useAgents'
 import { useAgentRuns } from '../../hooks/useAgentRuns'
@@ -232,6 +233,9 @@ export function FreeChat({
   const agents = useAgents()
   const runs = useAgentRuns()
   const [error, setError] = useViewState<string | null>('ai.free.error', null)
+  const [pendingSource] = useViewState<StartedFrom | null>('ai.free.pendingSource', null)
+  const [loadedSource] = useViewState<StartedFrom | null>('ai.free.loadedSource', null)
+  const startedFrom = pendingSource ?? loadedSource
 
   // Note mutations for applying agent proposals.
   const { create, update } = useNotesContext()
@@ -345,12 +349,14 @@ export function FreeChat({
 
   // History wiring: load/new come from the drawer via the eventBus.
   // Switching chats never aborts a request — it carries on in `inflight`.
-  const resetChat = useCallback((opts?: { projectId?: string }) => {
+  const resetChat = useCallback((opts?: NewChatOpts) => {
     setBusy(false)
     setMessages([])
     setError(null)
-    setInput('')
-    setAttachments([])
+    setInput(opts?.draft ?? '')
+    setAttachments(opts?.attachments ?? [])
+    setViewState('ai.free.pendingSource', opts?.source ?? null) // a plain new chat clears a stale one
+    setViewState('ai.free.loadedSource', null)
     setRuleIds([])
     setConvPrompt('')
     setProjectId(opts?.projectId ?? '') // project-less unless started from a project
@@ -374,6 +380,8 @@ export function FreeChat({
       setError(null)
       setInput('')
       setAttachments([])
+      setViewState('ai.free.pendingSource', null)
+      setViewState('ai.free.loadedSource', c.agentSource ? { kind: c.agentSource, ref: c.agentSourceRef ?? null } : null)
       setRuleIds(c.ruleIds ?? [])
       setConvPrompt(c.systemPrompt ?? '')
       setProjectId(c.projectId || '') // projectId always mirrors the active conversation
@@ -682,6 +690,7 @@ export function FreeChat({
     try {
       await inflight.get(convId)?.saved // the chat row must exist before it can carry the agent
       await setConversationAgent(convId, def.id, source?.kind ?? 'chat', source?.ref ?? null)
+      if (convId === getActiveId()) setViewState('ai.free.loadedSource', source)
     } catch (e) {
       log.error('Tagging the chat with its agent failed', e)
       toast.error("Couldn't tag the chat with its agent.")
@@ -1375,6 +1384,7 @@ export function FreeChat({
         style={{ height: '100%', overflowY: 'auto' }}
       >
         <div style={{ maxWidth: collapsed ? '920px' : '760px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '0.85rem', paddingBottom: '0.5rem', transition: 'max-width var(--dur-base) var(--motion-ease)' }}>
+          <StartedFromLine from={startedFrom} />
           {messages.length === 0 ? (
             <div className={styles.starters}>
               <p className={styles.startersLead}>Start from your notes, or just talk.</p>
