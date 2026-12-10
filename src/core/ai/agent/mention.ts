@@ -13,7 +13,7 @@ export function mentionQuery(text: string, caret: number): string | null {
 /** Case-insensitive prefix match on any word of the name; at most 6. */
 export function matchAgents(query: string, agents: AgentDefinition[]): AgentDefinition[] {
   const q = query.toLowerCase()
-  return agents.filter((a) => a.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(q))).slice(0, 6)
+  return agents.filter((a) => { const n = a.name.toLowerCase(); return n.startsWith(q) || n.split(/\s+/).some((w) => w.startsWith(q)) }).slice(0, 6)
 }
 
 /** `@<full name>` + whitespace/end at the start of the message; the longest name wins. */

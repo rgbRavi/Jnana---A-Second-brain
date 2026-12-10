@@ -22,6 +22,7 @@ describe('mentionQuery', () => {
 describe('matchAgents', () => {
   it('prefix-matches any word of the name, case-insensitively, max 6', () => {
     expect(matchAgents('BAS', [KB])).toEqual([KB])
+    expect(matchAgents('knowledge b', [KB])).toEqual([KB])
     expect(matchAgents('zzz', [KB])).toEqual([])
     expect(matchAgents('', Array.from({ length: 9 }, (_, i) => ag(`A${i}`)))).toHaveLength(6)
   })
