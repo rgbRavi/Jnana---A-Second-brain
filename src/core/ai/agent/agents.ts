@@ -53,7 +53,7 @@ export interface AgentDefinition {
   scope: 'none' | 'optional' | 'required'
   output: 'answer' | 'notes' | 'changes' | 'files'
   runs: ('chat' | 'background')[]
-  limits: { maxSteps: number; maxNotes?: number }
+  limits: { maxSteps: number; maxNotes?: number; maxSearches?: number; maxReads?: number }
   model?: string
   template?: string
 }
@@ -82,7 +82,7 @@ export const KNOWLEDGE_BASE_CREATOR: AgentDefinition = {
   scope: 'none',
   output: 'notes',
   runs: ['background'],
-  limits: { maxSteps: 40, maxNotes: 12 },
+  limits: { maxSteps: 40, maxNotes: 12, maxSearches: 15, maxReads: 25 },
 }
 
 export const BUILTIN_AGENTS: AgentDefinition[] = [KNOWLEDGE_BASE_CREATOR]

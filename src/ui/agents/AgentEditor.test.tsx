@@ -59,6 +59,14 @@ describe('AgentEditor', () => {
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('')
   })
 
+  it('shows the web search slider only while web_search is checked', async () => {
+    await setup()
+    expect(screen.queryByText('Max web searches')).toBeNull()
+    fireEvent.click(screen.getByRole('switch', { name: /web_search/ }))
+    expect(screen.getByText('Max web searches')).toBeTruthy()
+    expect(screen.queryByText('Max page reads')).toBeNull()
+  })
+
   it('focuses the Name field on open', async () => {
     await setup()
     expect(document.activeElement).toBe(screen.getByLabelText('Name'))

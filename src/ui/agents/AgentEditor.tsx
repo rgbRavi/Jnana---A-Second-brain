@@ -25,9 +25,13 @@ interface Form {
   output: 'answer' | 'notes'
   maxSteps: number
   maxNotes: number
+  maxSearches: number
+  maxReads: number
 }
 
 const DEFAULT_MAX_NOTES = 12
+const DEFAULT_MAX_SEARCHES = 5
+const DEFAULT_MAX_READS = 10
 
 const toForm = (d?: AgentDefinition): Form => ({
   name: d?.name ?? '',
@@ -38,6 +42,8 @@ const toForm = (d?: AgentDefinition): Form => ({
   output: d?.output === 'notes' ? 'notes' : 'answer',
   maxSteps: d?.limits.maxSteps ?? 20,
   maxNotes: d?.limits.maxNotes ?? DEFAULT_MAX_NOTES,
+  maxSearches: d?.limits.maxSearches ?? DEFAULT_MAX_SEARCHES,
+  maxReads: d?.limits.maxReads ?? DEFAULT_MAX_READS,
 })
 
 /** Renders the agent editor modal. Mount once near the root (next to DialogHost). */
@@ -104,7 +110,12 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
       instructions: form.instructions,
       tools: form.tools,
       output: form.output,
-      limits: form.output === 'notes' ? { maxSteps: form.maxSteps, maxNotes: form.maxNotes } : { maxSteps: form.maxSteps },
+      limits: {
+        maxSteps: form.maxSteps,
+        ...(form.output === 'notes' && { maxNotes: form.maxNotes }),
+        ...(form.tools.includes('web_search') && { maxSearches: form.maxSearches }),
+        ...(form.tools.includes('read_page') && { maxReads: form.maxReads }),
+      },
     })
     if (!r.ok) return setErrors(r.errors)
     setErrors([])
@@ -192,6 +203,24 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
               <div className={styles.sliderRow}>
                 <SettingSlider labelledBy={`${id}-notes`} min={1} max={50} value={form.maxNotes} onChange={(v) => set('maxNotes', v)} />
                 <span className={styles.sliderValue}>{form.maxNotes}</span>
+              </div>
+            </div>
+          )}
+          {form.tools.includes('web_search') && (
+            <div className={styles.field}>
+              <span className={styles.label} id={`${id}-searches`}>Max web searches</span>
+              <div className={styles.sliderRow}>
+                <SettingSlider labelledBy={`${id}-searches`} min={1} max={50} value={form.maxSearches} onChange={(v) => set('maxSearches', v)} />
+                <span className={styles.sliderValue}>{form.maxSearches}</span>
+              </div>
+            </div>
+          )}
+          {form.tools.includes('read_page') && (
+            <div className={styles.field}>
+              <span className={styles.label} id={`${id}-reads`}>Max page reads</span>
+              <div className={styles.sliderRow}>
+                <SettingSlider labelledBy={`${id}-reads`} min={1} max={100} value={form.maxReads} onChange={(v) => set('maxReads', v)} />
+                <span className={styles.sliderValue}>{form.maxReads}</span>
               </div>
             </div>
           )}

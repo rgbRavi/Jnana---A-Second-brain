@@ -58,7 +58,7 @@ export function backgroundTools(
 ): { tools: AgentTool[]; systemExtra: string } {
   const tools = NATIVE_TOOLS.filter((t) => t.def.name !== 'create_note' && def.tools.includes(t.def.name) && !/^(append_to_note|set_note_tags|link_notes)$/.test(t.def.name))
   const web = def.tools.includes('web_search') && hasWebSearch(config)
-  if (web) tools.push(...makeWebTools(createWebToolState([], 1), webBudgetTokens))
+  if (web) tools.push(...makeWebTools(createWebToolState([], 1), webBudgetTokens, def.limits))
   if (def.tools.includes('create_note')) tools.push(makeStagedNoteTool(target))
   return {
     tools,

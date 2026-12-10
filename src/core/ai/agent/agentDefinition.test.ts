@@ -57,6 +57,9 @@ describe('agentFingerprint', () => {
   it('changes with maxSteps', () => {
     expect(agentFingerprint({ ...d, limits: { ...d.limits, maxSteps: 3 } })).not.toBe(agentFingerprint(d))
   })
+  it('changes with maxReads', () => {
+    expect(agentFingerprint({ ...d, limits: { ...d.limits, maxReads: 99 } })).not.toBe(agentFingerprint(d))
+  })
 })
 
 describe('catalogue', () => {
@@ -66,5 +69,19 @@ describe('catalogue', () => {
     expect(by.append_to_note).toMatchObject({ writes: true, available: false })
     expect(by.web_search).toMatchObject({ writes: false, available: true })
     expect(by.read_page).toBeDefined()
+  })
+})
+
+describe('web limits', () => {
+  it('rejects maxSearches 0', () => {
+    const r = validateAgentDefinition({ ...base, limits: { maxSteps: 10, maxSearches: 0 }, output: 'answer' })
+    expect(r).toEqual({ ok: false, errors: ['Max web searches must be a whole number from 1 to 50.'] })
+  })
+  it('round-trips 15/25', () => {
+    const r = validateAgentDefinition({ ...base, limits: { maxSteps: 10, maxSearches: 15, maxReads: 25 }, output: 'answer' })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    const back = parseAgentFile(exportAgentFile(r.def))
+    expect(back.ok && back.def.limits).toEqual({ maxSteps: 10, maxSearches: 15, maxReads: 25 })
   })
 })

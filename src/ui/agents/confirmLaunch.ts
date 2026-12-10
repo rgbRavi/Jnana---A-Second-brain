@@ -1,16 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { DEFAULT_WEB_LIMITS } from '../../core/ai/agent/webTools'
 import { estimateRunTokens, type AgentDefinition } from '../../core/ai/agent/agents'
 import { showConfirmDialog } from '../../lib/dialog'
 
 /** The cost-and-safety confirmation before any named-agent run starts. */
 export function confirmAgentLaunch(def: AgentDefinition): Promise<boolean> {
   const { maxSteps, maxNotes } = def.limits
+  const parts = [`${maxSteps} steps`]
+  if (maxNotes) parts.push(`${maxNotes} notes`)
+  if (def.tools.includes('web_search')) {
+    parts.push(`${def.limits.maxSearches ?? DEFAULT_WEB_LIMITS.maxSearches} web searches`)
+    parts.push(`${def.limits.maxReads ?? DEFAULT_WEB_LIMITS.maxReads} page reads`)
+  }
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]
   const k = Math.round(estimateRunTokens(def) / 1000)
   return showConfirmDialog({
     title: `Run ${def.name}?`,
-    message: `Up to ${maxSteps} steps${maxNotes ? ` and ${maxNotes} notes` : ''} — roughly ${k}k tokens on your model. New notes go to a review folder; nothing changes in your vault until you approve it.`,
+    message: `Up to ${list} — roughly ${k}k tokens on your model. New notes go to a review folder; nothing changes in your vault until you approve it.`,
     confirmLabel: 'Start',
   })
 }

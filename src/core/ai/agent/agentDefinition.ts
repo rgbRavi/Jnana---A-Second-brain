@@ -37,6 +37,8 @@ export function validateAgentDefinition(raw: unknown): DefinitionResult {
   const lim = r.limits && typeof r.limits === 'object' ? r.limits : {}
   if (!isInt(lim.maxSteps, 1, 100)) errors.push('Max steps must be a whole number from 1 to 100.')
   if (lim.maxNotes !== undefined && !isInt(lim.maxNotes, 1, 50)) errors.push('Max notes must be a whole number from 1 to 50.')
+  if (lim.maxSearches !== undefined && !isInt(lim.maxSearches, 1, 50)) errors.push('Max web searches must be a whole number from 1 to 50.')
+  if (lim.maxReads !== undefined && !isInt(lim.maxReads, 1, 100)) errors.push('Max page reads must be a whole number from 1 to 100.')
   if (r.output === 'changes' || r.output === 'files') errors.push("Changes and files outputs aren't available yet.")
   else if (r.output !== 'answer' && r.output !== 'notes') errors.push('Output must be "answer" or "notes".')
   if (errors.length) return { ok: false, errors }
@@ -52,8 +54,9 @@ export function validateAgentDefinition(raw: unknown): DefinitionResult {
     scope: 'optional',
     output: r.output,
     runs: ['chat', 'background'],
-    limits: lim.maxNotes === undefined ? { maxSteps: lim.maxSteps } : { maxSteps: lim.maxSteps, maxNotes: lim.maxNotes },
+    limits: { maxSteps: lim.maxSteps },
   }
+  for (const k of ['maxNotes', 'maxSearches', 'maxReads'] as const) if (lim[k] !== undefined) def.limits[k] = lim[k]
   if (typeof r.model === 'string' && r.model) def.model = r.model
   if (typeof r.template === 'string' && r.template) def.template = r.template
   return { ok: true, def }
@@ -76,4 +79,4 @@ export function parseAgentFile(text: string): DefinitionResult {
 
 /** What a standing approval covers: tools and limits. Editing either voids the grant. */
 export const agentFingerprint = (def: AgentDefinition): string =>
-  JSON.stringify([[...def.tools].sort(), def.limits.maxSteps, def.limits.maxNotes ?? null])
+  JSON.stringify([[...def.tools].sort(), def.limits.maxSteps, def.limits.maxNotes ?? null, def.limits.maxSearches ?? null, def.limits.maxReads ?? null])

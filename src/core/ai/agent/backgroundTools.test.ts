@@ -56,6 +56,17 @@ describe('backgroundTools', () => {
   })
 })
 
+describe('backgroundTools web budget', () => {
+  it('gives the KB agent 15 searches', async () => {
+    const r = backgroundTools(KNOWLEDGE_BASE_CREATOR, { enabled: true, webSearchProvider: 'searxng', webSearchBaseUrl: 'http://x' } as AiConfig, target(), 1000)
+    const search = r.tools.find((t) => t.def.name === 'web_search')!
+    const out: string[] = []
+    for (let i = 0; i < 16; i++) out.push(await search.run({ query: '' }, ctx))
+    expect(out[14]).toBe('Give a search query.')
+    expect(out[15]).toMatch(/Search budget reached/)
+  })
+})
+
 describe('agents helpers', () => {
   it('looks up built-ins and estimates tokens', () => {
     expect(agentById('builtin:knowledge-base')).toBe(KNOWLEDGE_BASE_CREATOR)
