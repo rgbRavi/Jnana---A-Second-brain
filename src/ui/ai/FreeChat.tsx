@@ -111,7 +111,7 @@ import {
 } from '../../lib/visionOverride'
 import { ContextMenu, type MenuItem } from '../ContextMenu'
 import { MarkdownLite } from '../editor/MarkdownLite'
-import { openRailPanel } from '../rail/RightRail'
+import { openRailPanel, setRailHidden } from '../rail/RightRail'
 import { FOCUSED_PANEL_ID } from './FocusedMenu'
 import { toast } from '../../lib/toast'
 import { log } from '../../lib/logger'
@@ -1194,6 +1194,8 @@ export function FreeChat({
       toast.info(`${ACTION_VERB[f.action]} turned off — Agent can't run alongside a note action.`)
     }
     setAgent(on)
+    // Agent runs live in the rail; a hidden rail would leave no way to them here.
+    if (on) setRailHidden(false)
     setWebMode(webModeAfterAgent(getViewState<WebMode>('ai.free.web') ?? webMode, on))
   }
   const effectiveWeb = effectiveWebMode(webMode, hasWebSearch(config))

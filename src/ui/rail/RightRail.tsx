@@ -232,6 +232,11 @@ export function RightRail() {
   if (hidden || available.length === 0) return <>{probes}</>
 
   const open = available.find((p) => p.id === openPanelId) ?? null
+  // Point at the way back that exists here: Tags & tools lives only on an open
+  // note; everywhere else (the AI view included) turning on Agent mode shows it.
+  const backVia = avail['note-tools']
+    ? { label: 'Tags & tools', message: 'bring it back from the Tags & tools button.', title: 'the Tags & tools button', panel: 'note-tools' }
+    : { label: 'Agent mode', message: 'turning on Agent mode in AI chat brings it back.', title: 'turning on Agent mode', panel: 'agent-runs' }
   const Body: ComponentType | null = open ? open.Component : null
 
   return (
@@ -255,17 +260,17 @@ export function RightRail() {
         <div className={styles.strip}>
           <button
             className={styles.iconBtn}
-            title="Hide the right rail (the Tags & tools button brings it back)"
+            title={`Hide the right rail (${backVia.title} brings it back)`}
             aria-label="Hide the right rail"
             onClick={() => {
               setRailHidden(true)
               // Hiding removes the only control that was on screen, so say where
               // it went — and make the button's name a link that does the same.
-              const id = toast('Right rail hidden — bring it back from the Tags & tools button.', {
+              const id = toast(`Right rail hidden — ${backVia.message}`, {
                 action: {
-                  label: 'Tags & tools',
+                  label: backVia.label,
                   onClick: () => {
-                    openRailPanel('note-tools')
+                    openRailPanel(backVia.panel)
                     dismissToast(id)
                   },
                 },
