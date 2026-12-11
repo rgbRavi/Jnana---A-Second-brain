@@ -233,10 +233,10 @@ export function RightRail() {
 
   const open = available.find((p) => p.id === openPanelId) ?? null
   // Point at the way back that exists here: Tags & tools lives only on an open
-  // note; everywhere else (the AI view included) turning on Agent mode shows it.
+  // note; everywhere else the Agents button in the AI message box (or the palette) reopens it.
   const backVia = avail['note-tools']
     ? { label: 'Tags & tools', message: 'bring it back from the Tags & tools button.', title: 'the Tags & tools button', panel: 'note-tools' }
-    : { label: 'Agent mode', message: 'turning on Agent mode in AI chat brings it back.', title: 'turning on Agent mode', panel: 'agent-runs' }
+    : { label: 'Agents', message: 'the Agents button in the AI message box brings it back.', title: 'the Agents button in the AI message box', panel: 'agent-runs' }
   const Body: ComponentType | null = open ? open.Component : null
 
   return (

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { describe, it, expect, vi } from 'vitest'
-import { attachedNotesBlock, settleAgentOffer, stripAgentOffer, settleVersions, showVersion, threadScrollKey, isNearBottom, versionsToKeep, nextPageNumber, priorWebSources, cycleWebMode, webModeAfterAgent, agentAfterWebMode, effectiveWebMode, markWebProposals, isToolUnsupportedError, TOOLS_UNSUPPORTED_NOTICE, toChatHistory, withWebResult, earlierPagesList, compactWebStep, webContextSteps, splitThinkTags, settleReasoning, setInflightPrompt, agentLeadingSystem, commitConvPromptEdit, withRunAnswers, type FreeMessage } from './freeThread'
+import { attachedNotesBlock, settleAgentOffer, stripAgentOffer, settleVersions, showVersion, threadScrollKey, isNearBottom, versionsToKeep, nextPageNumber, priorWebSources, cycleWebMode, webModeAfterAgent, agentAfterWebMode, effectiveWebMode, markWebProposals, isToolUnsupportedError, TOOLS_UNSUPPORTED_NOTICE, toChatHistory, withWebResult, earlierPagesList, compactWebStep, webContextSteps, splitThinkTags, settleReasoning, setInflightPrompt, agentLeadingSystem, commitConvPromptEdit, withRunAnswers, appAwarenessSystem, type FreeMessage } from './freeThread'
 import type { ChatAttachment, ProposedAction } from '../../core/ai'
 import type { Note } from '../../types'
 import { emptyAttempt } from '../../core/ai/quizGrade'
@@ -402,3 +402,19 @@ describe('agentLeadingSystem', () => {
   })
   it('is undefined when empty', () => expect(agentLeadingSystem('', [])).toBeUndefined())
 })
+
+describe('appAwarenessSystem', () => {
+  const kb = { name: 'Knowledge base creator', description: 'Researches a topic into notes.', output: 'notes' } as never
+  it('names Edit notes, never Agent mode, and lists the agents with how to run them', () => {
+    const t = appAwarenessSystem([kb])
+    expect(t).toContain('Edit notes')
+    expect(t).not.toMatch(/Agent mode/)
+    expect(t).toContain('- Knowledge base creator: Researches a topic into notes. (writes notes for review)')
+    expect(t).toMatch(/starting a message with @/)
+    expect(t).toContain('{{offer_agent_mode}}')
+  })
+  it('without agents, says none are set up', () => {
+    expect(appAwarenessSystem([])).toMatch(/no agents set up/i)
+  })
+})
+

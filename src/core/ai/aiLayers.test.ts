@@ -32,7 +32,7 @@ describe('describeAiLayers', () => {
     expect(by(l, 'system').active).toBe(true)
     for (const k of ['app', 'project', 'style', 'skills']) {
       expect(by(l, k).active).toBe(false)
-      expect(by(l, k).description).toMatch(/Not used in Agent mode/)
+      expect(by(l, k).description).toMatch(/Not used in Edit notes/)
     }
   })
 

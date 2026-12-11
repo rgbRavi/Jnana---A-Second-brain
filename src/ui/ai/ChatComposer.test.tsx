@@ -104,12 +104,12 @@ describe('composer toolbar customisation', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Turn off/ }))
     expect(f.onFocus).toHaveBeenCalled()
   })
-  it('hidden More keeps the Agent mode line and its off button', () => {
+  it('hidden More keeps the Edit notes mode line and its off button', () => {
     const { result } = renderHook(() => useComposerToolbar())
     act(() => result.current[1].toggle('more'))
     const p = setup({ agent: true })
-    expect(screen.getByText('Agent')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Turn off Agent' }))
+    expect(screen.getByText('Edit notes')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off Edit notes' }))
     expect(p.onAgentChange).toHaveBeenCalledWith(false)
   })
   it('renders controls in stored order', () => {
@@ -286,3 +286,29 @@ describe('ChatComposer agent chip', () => {
     expect(q.onChange).toHaveBeenCalledWith(full)
   })
 })
+
+describe('Agents toolbar button', () => {
+  const agents = [KNOWLEDGE_BASE_CREATOR]
+  it('lists agents; picking one mentions it, Manage agents opens the rail panel', () => {
+    const h = vi.fn()
+    eventBus.on('agent:insertMention', h)
+    const open = vi.fn()
+    eventBus.on('rail:open', open)
+    setup({ agents })
+    fireEvent.click(screen.getByRole('button', { name: /^Agents/ }))
+    fireEvent.click(screen.getByText('Knowledge base creator'))
+    expect(h).toHaveBeenCalledWith({ name: 'Knowledge base creator' })
+    fireEvent.click(screen.getByRole('button', { name: /^Agents/ }))
+    fireEvent.click(screen.getByText('Manage agents'))
+    expect(open).toHaveBeenCalledWith({ id: 'agent-runs' })
+    eventBus.off('agent:insertMention', h)
+    eventBus.off('rail:open', open)
+  })
+
+  it('a mentioned agent takes over the mode line', () => {
+    setup({ agents, value: '@Knowledge base creator make notes', agent: true })
+    expect(screen.getByText(/runs on its own/i)).toBeTruthy()
+    expect(screen.queryByText('Edit notes')).toBeNull()
+  })
+})
+

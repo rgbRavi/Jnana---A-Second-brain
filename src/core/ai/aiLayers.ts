@@ -8,6 +8,8 @@ export type AiLayer = {
   description: string
   active: boolean
   detail?: string
+  /** The exact text sent, for layers whose text is built in (not the user's own). */
+  text?: string
 }
 
 export type AiLayerMode = 'chat' | 'agent' | 'focused'
@@ -23,10 +25,12 @@ export type AiLayerInput = {
   projectHasInstructions?: boolean
   skillNames?: string[]
   styleName?: string
+  /** Jnana's own note, as sent, so the user can read it. */
+  appText?: string
 }
 
 const NA_FOCUSED = 'Not used by Analyze / Ask / Quiz actions.'
-const NA_AGENT = 'Not used in Agent mode.'
+const NA_AGENT = 'Not used in Edit notes.'
 
 function names(list: string[], max = 3): string {
   const shown = list.slice(0, max).join(', ')
@@ -58,8 +62,9 @@ export function describeAiLayers(input: AiLayerInput): AiLayer[] {
     {
       key: 'app',
       label: "Jnana's note",
-      description: focused ? NA_FOCUSED : agent ? NA_AGENT : 'Tells the AI it is inside Jnana and that notes are created or changed in Agent mode, so it can point you there.',
+      description: focused ? NA_FOCUSED : agent ? NA_AGENT : 'Tells the AI it is inside Jnana, that notes are created or changed in Edit notes, and which agents you can run with @.',
       active: mode === 'chat',
+      text: mode === 'chat' ? input.appText : undefined,
     },
     {
       key: 'system',

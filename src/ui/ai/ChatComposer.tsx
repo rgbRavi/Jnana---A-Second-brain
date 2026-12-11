@@ -5,7 +5,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { readText } from '@tauri-apps/plugin-clipboard-manager'
 import {
-  Bot, Brain, ChevronRight, FileText, Globe, Image as ImageIcon, Lightbulb, MessageSquare, Microscope, MoreHorizontal, Music,
+  Bot, Brain, ChevronRight, PanelRight, PenLine, Plus, FileText, Globe, Image as ImageIcon, Lightbulb, MessageSquare, Microscope, MoreHorizontal, Music,
   NotebookPen, Paperclip, Puzzle, Palette, SlidersHorizontal, Layers,
   Sparkles, Square, Wrench, X,
 } from 'lucide-react'
@@ -31,6 +31,9 @@ import type { AgentDefinition } from '../../core/ai/agent/agents'
 import { mentionQuery, matchAgents, leadingAgentMention } from '../../core/ai/agent/mention'
 import { AgentMentionMenu, MENTION_LISTBOX_ID, mentionOptionId } from './AgentMentionMenu'
 import { AgentChip } from './AgentChip'
+import { agentIcon } from '../agents/agentIcon'
+import { openAgentEditor } from '../agents/agentEditorStore'
+import { DEFAULT_WEB_LIMITS } from '../../core/ai/agent/webTools'
 import styles from './Ai.module.css'
 import { eventBus } from '../../lib/eventBus'
 
@@ -323,15 +326,17 @@ function MoreContent(props: {
   thinkingDetected: boolean; onReasoningChange: (on: boolean) => void; model: string
   deepResearch: boolean; onDeepResearchChange: (v: boolean) => void
   agent: boolean; onAgentChange: (v: boolean) => void
+  /** Agent at the start of the message; Edit notes doesn't affect it. */
+  mentionedName?: string
   webMode: WebMode; onWebModeChange: (m: WebMode) => void; canWebSearch: boolean
   /** The armed Focused action, if any — it takes over Send. */
   focusAction: FocusState['action']
 }) {
   // Deep research shapes a plain chat reply; Agent and Focused runs don't use it.
-  const drBlockedBy = props.focusAction ? ACTION_VERB[props.focusAction] : props.agent ? 'Agent' : null
+  const drBlockedBy = props.focusAction ? ACTION_VERB[props.focusAction] : props.agent ? 'Edit notes' : null
   const onOff = (v: boolean) => <span style={{ color: v ? 'var(--accent)' : 'var(--text-3)' }}>{v ? 'On' : 'Off'}</span>
   const webHint =
-    props.webMode === 'hybrid' && props.canWebSearch ? 'Agent with web tools — the model decides'
+    props.webMode === 'hybrid' && props.canWebSearch ? 'Edit notes with web tools — the model decides'
       : props.webMode === 'always'
         ? props.canWebSearch ? 'Searches the web before every reply' : 'Reads pasted links only — set up web search in Settings → AI setup'
         : props.canWebSearch ? 'Search the web for answers' : 'Pasted links are read; set up web search in Settings → AI setup to search'
@@ -365,8 +370,8 @@ function MoreContent(props: {
         onClick={() => props.onDeepResearchChange(!props.deepResearch)}
       />
       <MenuRow
-        icon={<Bot size={15} />} label="Agent"
-        hint={props.focusAction ? `Turns off ${ACTION_VERB[props.focusAction]}` : 'Search, read & propose note edits'}
+        icon={<PenLine size={15} />} label="Edit notes"
+        hint={props.mentionedName ? `Not needed — ${props.mentionedName} runs on its own` : props.focusAction ? `Turns off ${ACTION_VERB[props.focusAction]}` : 'Search your notes and propose changes to approve'}
         active={props.agent}
         trailing={onOff(props.agent)}
         onClick={() => props.onAgentChange(!props.agent)}
@@ -607,10 +612,33 @@ export function ChatComposer({
             think={think} onThinkChange={onThinkChange} canThink={canThink}
             thinkingDetected={thinkingDetected} onReasoningChange={onReasoningChange} model={model}
             deepResearch={deepResearch} onDeepResearchChange={onDeepResearchChange}
-            agent={agent} onAgentChange={onAgentChange}
+            agent={agent} onAgentChange={onAgentChange} mentionedName={lead?.agent.name}
             webMode={webMode} onWebModeChange={onWebModeChange} canWebSearch={canWebSearch}
             focusAction={focus.action}
           />
+        )}
+      </ComposerMenu>
+    ),
+    agents: !agents ? null : (
+      <ComposerMenu icon={<Bot size={14} />} label="Agents" iconOnly active={!!lead}>
+        {(close) => (
+          <>
+            {agents.map((a) => {
+              const Icon = agentIcon(a.icon)
+              return (
+                <MenuRow
+                  key={a.id}
+                  icon={<Icon size={15} />}
+                  label={a.name}
+                  hint={a.description || undefined}
+                  active={lead?.agent.id === a.id}
+                  onClick={() => { eventBus.emit('agent:insertMention', { name: a.name }); close() }}
+                />
+              )
+            })}
+            <MenuRow icon={<Plus size={15} />} label="New agent…" onClick={() => { openAgentEditor(); close() }} />
+            <MenuRow icon={<PanelRight size={15} />} label="Manage agents" hint="Opens the Agents panel" onClick={() => { eventBus.emit('rail:open', { id: 'agent-runs' }); close() }} />
+          </>
         )}
       </ComposerMenu>
     ),
@@ -680,6 +708,7 @@ export function ChatComposer({
         aiLayers={aiLayers}
         onAiLayersOpen={onAiLayersOpen}
         agent={agent}
+        mentioned={lead?.agent}
         webMode={webMode}
         canWebSearch={canWebSearch}
         deepResearch={deepResearch}
@@ -824,6 +853,8 @@ const joinList = (items: string[]) =>
 function ModeLine(props: {
   focus: FocusState
   agent: boolean
+  /** The agent the message starts with: it runs on its own, whatever the mode. */
+  mentioned?: AgentDefinition
   webMode: WebMode
   canWebSearch: boolean
   deepResearch: boolean
@@ -849,7 +880,16 @@ function ModeLine(props: {
   let off: { label: string; run: () => void } | null = null
   const ignored: string[] = []
 
-  if (focus.action) {
+  if (props.mentioned) {
+    const a = props.mentioned
+    const Icon = agentIcon(a.icon)
+    icon = <Icon size={14} />
+    label = a.name
+    grounded = true
+    const web = a.tools?.includes('web_search') ? `up to ${a.limits?.maxSearches ?? DEFAULT_WEB_LIMITS.maxSearches} web searches` : null
+    detail = ['Runs on its own', a.output === 'notes' ? 'writes notes for review' : 'answers here', web].filter(Boolean).join(' · ')
+    detailTitle = `${a.name} runs the same whatever mode this chat is in — Edit notes isn't needed.`
+  } else if (focus.action) {
     icon = <Sparkles size={14} />
     label = `${ACTION_VERB[focus.action]} · ${scopeLabel(focus)}`
     grounded = true
@@ -862,18 +902,18 @@ function ModeLine(props: {
       : ignored.length ? `Uses only your notes — ${joinList(ignored)} don't apply` : 'Uses only the notes in scope'
     off = { label: `Turn off ${ACTION_VERB[focus.action]}`, run: props.onFocusOff }
   } else if (props.agent) {
-    icon = <Bot size={14} />
-    label = 'Agent'
+    icon = <PenLine size={14} />
+    label = 'Edit notes'
     grounded = true
     searchesNotes = true
     if (projectName) ignored.push('project instructions')
     if (presetsOn) ignored.push('styles & skills')
-    detail = props.webMode === 'hybrid' ? 'Agent with web tools'
-      : props.webMode === 'always' ? 'Agent · searches the web first'
+    detail = props.webMode === 'hybrid' ? 'Searches your notes and the web, proposes changes'
+      : props.webMode === 'always' ? 'Searches the web first, then proposes changes'
       : ignored.length
       ? `Proposes note edits for you to approve — ${joinList(ignored)} don't apply`
       : 'Searches your notes and proposes edits for you to approve'
-    off = { label: 'Turn off Agent', run: props.onAgentOff }
+    off = { label: 'Turn off Edit notes', run: props.onAgentOff }
   } else if (props.webMode === 'always') {
     icon = <Globe size={14} />
     label = 'Web'

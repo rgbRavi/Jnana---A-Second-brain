@@ -109,7 +109,7 @@ describe('right rail', () => {
     expect(getToasts().some((x) => x.id === t.id)).toBe(false) // dismissed
   })
 
-  it('with no note open, points at Agent mode instead, and its link opens Agent runs', async () => {
+  it('with no note open, points at the Agents button instead, and its link opens the Agents panel', async () => {
     const { RightRail, register, isRailHidden } = await freshRail()
     const { getToasts } = await import('../../lib/toast')
     register(panel('agent-runs', 'Agent runs'))
@@ -117,8 +117,8 @@ describe('right rail', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Hide the right rail/i }))
     const all = getToasts(); const t = all[all.length - 1]
-    expect(t.message).toBe('Right rail hidden — turning on Agent mode in AI chat brings it back.')
-    expect(t.action?.label).toBe('Agent mode')
+    expect(t.message).toBe('Right rail hidden — the Agents button in the AI message box brings it back.')
+    expect(t.action?.label).toBe('Agents')
 
     act(() => t.action!.onClick())
     expect(isRailHidden()).toBe(false)

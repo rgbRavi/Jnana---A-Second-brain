@@ -6,6 +6,7 @@
 // The free-chat thread's message shape, plus the pure logic for keeping every
 // answer a Retry produced (the ‹ n / N › switcher on a reply).
 
+import type { AgentDefinition } from '../../core/ai/agent/agents'
 import type { AnalysisResult, Note, QuizAttempt, QuizEmptyReason, SourceNote } from '../../types'
 import type { AgentStep, ChatAttachment, ChatTurn, ProposedAction } from '../../core/ai'
 import type { FocusState } from '../../core/ai/focusedScope'
@@ -123,16 +124,25 @@ export function attachedNotesBlock(attachments: ChatAttachment[], notes: Note[])
   return `Notes the user attached in this chat. Use these ids with read_note, append_to_note, set_note_tags or link_notes; there is no need to search for them:\n${lines.join('\n')}`
 }
 
-/** The marker plain chat ends a reply with when Agent mode is what the user needs. */
+/** The marker plain chat ends a reply with when Edit notes is what the user needs. */
 const AGENT_OFFER = /\{\{\s*offer_agent_mode\s*\}\}/gi
 
-/** Plain chat's system note: what Jnana is, that notes are changed only in Agent mode,
- *  how to turn it on, and the marker that puts a "Turn on Agent" button under the reply. */
-export const APP_AWARENESS_SYSTEM = `You are the AI assistant inside Jnana, a note-taking app (a "second brain") where the user keeps their notes.
+/** Plain chat's system note: what Jnana is, that notes are changed only in Edit notes,
+ *  how to turn it on, the marker that puts a "Turn on Edit notes" button under the reply,
+ *  and which agents exist and how to run them. */
+export function appAwarenessSystem(agents: Pick<AgentDefinition, 'name' | 'description' | 'output'>[]): string {
+  const list = agents.length
+    ? `Agents available now:\n${agents.map((a) => `- ${a.name}${a.description ? `: ${a.description.slice(0, 160)}` : ''}${a.output === 'notes' ? ' (writes notes for review)' : ''}`).join('\n')}`
+    : 'The user has no agents set up yet; they can make one from the Agents button in the message box.'
+  return `You are the AI assistant inside Jnana, a note-taking app (a "second brain") where the user keeps their notes.
 In this chat mode you cannot create, edit, save, tag or link notes, and you only see notes the user attaches.
-Jnana's Agent mode can: it searches the user's notes and proposes new notes, additions, tags and links, which the user approves with one click.
-If the user asks you to save something as a note, create or edit a note, or otherwise change their notes, do not suggest other apps or copy-pasting elsewhere. Tell them briefly that Jnana can do it in Agent mode: turn it on with the button under this reply, or the More (⋯) button in the message box, then Agent, and ask again. Then end your reply with {{offer_agent_mode}} on its own line.
-Never write {{offer_agent_mode}} otherwise.`
+Jnana's Edit notes mode can: it searches the user's notes and proposes new notes, additions, tags and links, which the user approves with one click.
+If the user asks you to save something as a note, create or edit a note, or otherwise change their notes, do not suggest other apps or copy-pasting elsewhere. Tell them briefly that Jnana can do it with Edit notes: turn it on with the button under this reply, or the More (⋯) button in the message box, then Edit notes, and ask again. Then end your reply with {{offer_agent_mode}} on its own line.
+Never write {{offer_agent_mode}} otherwise.
+Jnana also has agents: named helpers with their own instructions that run on their own in any mode; Edit notes is not needed for them. The user runs one by starting a message with @ and its name, or by picking it from the Agents button in the message box. An agent that writes notes puts them in a review folder for the user to approve.
+${list}
+When a request fits an agent better than Edit notes (for example researching a topic into a set of notes), you may suggest it by name.`
+}
 
 /** A request to create or change notes, for a model that ignores the marker. */
 const NOTE_REQUEST = /\b(save|create|make|add|write|put|turn|store|append|tag|link)\b[^.?!\n]{0,60}\bnotes?\b/i
@@ -379,7 +389,7 @@ export function setInflightPrompt(map: Map<string, { systemPrompt: string | null
   if (e) e.systemPrompt = value || null
 }
 
-/** Agent mode's leading system text: the selected skills first, then the user's own prompt. */
+/** Edit notes' leading system text: the selected skills first, then the user's own prompt. */
 export function agentLeadingSystem(userSystem: string | undefined, skills: AiPreset[]): string | undefined {
   const joined = [buildPresetSystem(undefined, skills), userSystem].filter(Boolean).join('\n\n')
   return joined || undefined

@@ -46,7 +46,7 @@ import {
   splitThinkTags,
   threadScrollKey,
   isNearBottom,
-  APP_AWARENESS_SYSTEM,
+  appAwarenessSystem,
   attachedNotesBlock,
   settleAgentOffer,
   stripAgentOffer,
@@ -122,7 +122,7 @@ import {
 } from '../../lib/visionOverride'
 import { ContextMenu, type MenuItem } from '../ContextMenu'
 import { MarkdownLite } from '../editor/MarkdownLite'
-import { openRailPanel, setRailHidden } from '../rail/RightRail'
+import { openRailPanel } from '../rail/RightRail'
 import { FOCUSED_PANEL_ID } from './FocusedMenu'
 import { toast } from '../../lib/toast'
 import { log } from '../../lib/logger'
@@ -314,6 +314,7 @@ export function FreeChat({
     projectHasInstructions: !!layerProject?.instructions?.trim(),
     skillNames: skillPresets.filter((s) => skillIds.includes(s.id)).map((s) => s.name),
     styleName: stylePresets.find((s) => s.id === styleId)?.name,
+    appText: appAwarenessSystem(agents),
   })
   const [chatTitle, setChatTitle] = useState('New chat')
   const [isRenamingChat, setIsRenamingChat] = useState(false)
@@ -1000,7 +1001,7 @@ export function FreeChat({
     }
     // Plain chat can't touch notes: say so, so a "save this as a note" gets pointed at Agent mode.
     const system: ChatTurn[] = [
-      { role: 'system', content: APP_AWARENESS_SYSTEM },
+      { role: 'system', content: appAwarenessSystem(agents) },
       ...(userSystem ? [{ role: 'system' as const, content: userSystem }] : []),
       ...(systemParts.length ? [{ role: 'system' as const, content: systemParts.join('\n\n') }] : []),
     ]
@@ -1297,7 +1298,7 @@ export function FreeChat({
     if (next.action && getViewState<boolean>('ai.free.agent')) {
       setAgent(false)
       setWebMode(webModeAfterAgent(getViewState<WebMode>('ai.free.web') ?? 'off', false))
-      toast.info(`Agent turned off — ${ACTION_VERB[next.action]} works from your notes directly.`)
+      toast.info(`Edit notes turned off — ${ACTION_VERB[next.action]} works from your notes directly.`)
     }
   }
   const changeAgent = (on: boolean) => {
@@ -1305,11 +1306,9 @@ export function FreeChat({
     if (on && f.action) {
       setFocus({ ...f, action: null })
       closeFocusPanel()
-      toast.info(`${ACTION_VERB[f.action]} turned off — Agent can't run alongside a note action.`)
+      toast.info(`${ACTION_VERB[f.action]} turned off — Edit notes can't run alongside a note action.`)
     }
     setAgent(on)
-    // Agent runs live in the rail; a hidden rail would leave no way to them here.
-    if (on) setRailHidden(false)
     setWebMode(webModeAfterAgent(getViewState<WebMode>('ai.free.web') ?? webMode, on))
   }
   const effectiveWeb = effectiveWebMode(webMode, hasWebSearch(config))
@@ -1590,12 +1589,12 @@ export function FreeChat({
                       style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-xs)' }}
                       onClick={() => {
                         changeAgent(true)
-                        toast.info('Agent mode is on. Ask again and it can make the note for you.')
+                        toast.info('Edit notes is on. Ask again and it can make the note for you.')
                       }}
                       title="Agent can search your notes and propose new notes and edits for you to approve. Also in More (⋯) → Agent."
                     >
                       <Bot size={15} aria-hidden />
-                      Turn on Agent mode
+                      Turn on Edit notes
                     </button>
                   )}
                   {!m.pending && !m.agentRunId && (
