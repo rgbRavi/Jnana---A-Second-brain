@@ -98,7 +98,7 @@ import { decideRefresh } from '../../core/ai/ruleDecide'
 import { recordRuleEvent, type RefreshTrigger } from '../../core/ai/ruleMetrics'
 import { getAdvancedAiSettings } from '../../hooks/useAdvancedAiSettings'
 import { useQuizSettings } from '../../hooks/useQuizSettings'
-import { useViewState, getViewState, setViewState } from '../../hooks/useViewState'
+import { useViewState, usePersistentViewState, getViewState, setViewState } from '../../hooks/useViewState'
 import { StartedFromLine, type StartedFrom } from './StartedFromLine'
 import { useChatHistory, type NewChatOpts } from '../../hooks/useChatHistory'
 import { usePresets } from '../../hooks/usePresets'
@@ -229,10 +229,11 @@ export function FreeChat({
   const [messages, setMessages] = useViewState<FreeMessage[]>('ai.free.messages', [])
   const [input, setInput] = useViewState('ai.free.input', '')
   const [attachments, setAttachments] = useViewState<ChatAttachment[]>('ai.free.attachments', [])
-  const [think, setThink] = useViewState('ai.free.think', true)
+  // Mode toggles are preferences: they survive a restart (deep research stays per-session — it's slow and costly).
+  const [think, setThink] = usePersistentViewState('ai.free.think', true)
   const [deepResearch, setDeepResearch] = useViewState('ai.free.deepResearch', false)
-  const [agent, setAgent] = useViewState('ai.free.agent', false)
-  const [webMode, setWebMode] = useViewState<WebMode>('ai.free.web', 'off')
+  const [agent, setAgent] = usePersistentViewState('ai.free.agent', false)
+  const [webMode, setWebMode] = usePersistentViewState<WebMode>('ai.free.web', 'off')
   const [requestBusy, setBusy] = useViewState('ai.free.busy', false)
   const agents = useAgents()
   const runs = useAgentRuns()

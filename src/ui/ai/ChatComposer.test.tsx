@@ -5,6 +5,7 @@ import { eventBus } from '../../lib/eventBus'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useState } from 'react'
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import { pillStyle } from './ComposerMenu'
 import { ChatComposer } from './ChatComposer'
 import { useComposerToolbar } from '../../hooks/useComposerToolbar'
 import { KNOWLEDGE_BASE_CREATOR } from '../../core/ai/agent/agents'
@@ -165,9 +166,15 @@ describe('Conversation instructions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     expect(commit).toHaveBeenCalledTimes(1) // already clean
   })
-  it('counts a set conversation prompt in the Capabilities badge', () => {
+  it('a set conversation prompt lights Capabilities up, with no count', () => {
     setup({ convPrompt: 'Be brief' })
-    expect(screen.getByRole('button', { name: /Capabilities/ }).textContent).toContain('1')
+    const btn = screen.getByRole('button', { name: /Capabilities/ })
+    expect(btn.textContent).not.toMatch(/\d/)
+    expect(btn.style.background).toBe(pillStyle(true).background)
+  })
+  it('More shows no count when modes are on', () => {
+    setup({ agent: true })
+    expect(screen.getByRole('button', { name: /^More/ }).textContent).not.toMatch(/\d/)
   })
 })
 

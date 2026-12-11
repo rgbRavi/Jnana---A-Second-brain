@@ -587,7 +587,7 @@ export function ChatComposer({
       </ComposerMenu>
     ),
     capabilities: (
-      <ComposerMenu icon={<SlidersHorizontal size={14} />} label="Capabilities" iconOnly badge={capBadge || undefined} active={capBadge > 0}>
+      <ComposerMenu icon={<SlidersHorizontal size={14} />} label="Capabilities" iconOnly active={capBadge > 0}>
         {() => (
           <CapabilitiesContent
             stylePresets={stylePresets}
@@ -606,7 +606,7 @@ export function ChatComposer({
       </ComposerMenu>
     ),
     more: (
-      <ComposerMenu icon={<MoreHorizontal size={14} />} label="More" iconOnly badge={moreCount || undefined} active={moreCount > 0}>
+      <ComposerMenu icon={<MoreHorizontal size={14} />} label="More" iconOnly active={moreCount > 0}>
         {() => (
           <MoreContent
             think={think} onThinkChange={onThinkChange} canThink={canThink}
