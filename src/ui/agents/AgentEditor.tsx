@@ -2,9 +2,9 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
-import { AGENT_TOOL_CATALOGUE, validateAgentDefinition } from '../../core/ai/agent/agentDefinition'
+import { AGENT_TOOL_CATALOGUE, agentFingerprint, validateAgentDefinition } from '../../core/ai/agent/agentDefinition'
 import { draftAgent } from '../../core/ai/agent/draftAgent'
-import { isGranted, saveUserAgent } from '../../core/ai/agent/agentStore'
+import { isGranted, saveUserAgent, setGranted } from '../../core/ai/agent/agentStore'
 import type { AgentDefinition } from '../../core/ai/agent/agents'
 import { loadAiConfig } from '../../core/ai/config'
 import type { AiConfig } from '../../types'
@@ -13,6 +13,7 @@ import { showConfirmDialog } from '../../lib/dialog'
 import { toast } from '../../lib/toast'
 import { SettingSelect, SettingSlider, SettingToggle } from '../settings/SettingControls'
 import { AGENT_ICON_NAMES } from './agentIcon'
+import { deleteAgent, exportAgent } from './agentActions'
 import { closeAgentEditor, getAgentEditor, subscribeAgentEditor } from './agentEditorStore'
 import styles from './AgentEditor.module.css'
 
@@ -46,6 +47,15 @@ const toForm = (d?: AgentDefinition): Form => ({
   maxReads: d?.limits.maxReads ?? DEFAULT_MAX_READS,
 })
 
+const limitsOf = (f: Form): AgentDefinition['limits'] => ({
+  maxSteps: f.maxSteps,
+  ...(f.output === 'notes' && { maxNotes: f.maxNotes }),
+  ...(f.tools.includes('web_search') && { maxSearches: f.maxSearches }),
+  ...(f.tools.includes('read_page') && { maxReads: f.maxReads }),
+})
+/** What a standing approval covers (tools + limits), computed from the form. */
+const formFingerprint = (f: Form) => agentFingerprint({ tools: f.tools, limits: limitsOf(f) } as AgentDefinition)
+
 /** Renders the agent editor modal. Mount once near the root (next to DialogHost). */
 export function AgentEditorHost() {
   const s = useSyncExternalStore(subscribeAgentEditor, getAgentEditor, getAgentEditor)
@@ -62,6 +72,11 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
   const [saving, setSaving] = useState(false)
   const [config, setConfig] = useState<AiConfig | null>(null)
   const id = useId()
+  // The approval belongs to one set of tools + limits: change them and the toggle reads off
+  // until the user turns it on again for the new set (or changes them back).
+  const [grantFor, setGrantFor] = useState<string | null>(() => (def?.id && isGranted(def) ? formFingerprint(toForm(def)) : null))
+  const fingerprint = formFingerprint(form)
+  const granted = grantFor === fingerprint
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }))
 
   const nameRef = useRef<HTMLInputElement>(null)
@@ -110,18 +125,14 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
       instructions: form.instructions,
       tools: form.tools,
       output: form.output,
-      limits: {
-        maxSteps: form.maxSteps,
-        ...(form.output === 'notes' && { maxNotes: form.maxNotes }),
-        ...(form.tools.includes('web_search') && { maxSearches: form.maxSearches }),
-        ...(form.tools.includes('read_page') && { maxReads: form.maxReads }),
-      },
+      limits: limitsOf(form),
     })
     if (!r.ok) return setErrors(r.errors)
     setErrors([])
     setSaving(true)
     try {
-      await saveUserAgent(r.def)
+      const saved = await saveUserAgent(r.def)
+      if (granted || isGranted(saved)) await setGranted(saved, granted)
       closeAgentEditor()
     } catch (e) {
       toast.error(`Couldn't save the agent: ${e instanceof Error ? e.message : String(e)}`)
@@ -255,11 +266,23 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
             </div>
           </div>
 
+          <div className={styles.field}>
+            <SettingToggle
+              checked={granted}
+              onChange={(on) => setGrantFor(on ? fingerprint : null)}
+              label="Allow to run without asking"
+            />
+            <span className={styles.toolDesc}>Skips the confirm step before a run. Changing its tools or limits turns this off.</span>
+          </div>
+
           {errors.length > 0 && <ul className={styles.errors}>{errors.map((m) => <li key={m}>{m}</li>)}</ul>}
         </div>
         <div className={styles.footer}>
-          {def?.id && isGranted(def) && (
-            <span className={styles.grantNote}>Saving changes to tools or limits turns off 'Allow to run without asking'.</span>
+          {def?.id && (
+            <div className={styles.footerLeft}>
+              <button type="button" className={styles.cancel} onClick={() => void exportAgent(def)} title="Save this agent as a file (as last saved)">Export</button>
+              <button type="button" className={`${styles.cancel} ${styles.danger}`} onClick={() => void deleteAgent(def).then((gone) => gone && closeAgentEditor())}>Delete</button>
+            </div>
           )}
           <button type="button" className={styles.cancel} onClick={() => void requestClose()}>Cancel</button>
           <button type="button" className={styles.primary} disabled={saving} onClick={save}>Save</button>

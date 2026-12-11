@@ -151,11 +151,19 @@
   border-top: 1px solid var(--border);
 }
 
-.grantNote {
-  flex: 1;
-  font-size: 0.74rem;
-  line-height: 1.4;
-  color: var(--text-3);
+.footerLeft {
+  display: flex;
+  gap: var(--space-sm);
+  margin-right: auto;
+}
+
+.cancel.danger {
+  color: var(--danger);
+}
+
+.cancel.danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 .cancel,

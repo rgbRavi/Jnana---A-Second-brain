@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { eventBus } from '../../lib/eventBus'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useState } from 'react'
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
@@ -275,5 +276,13 @@ describe('ChatComposer agent chip', () => {
   it('no chip without the trailing space', () => {
     setup({ value: '@Knowledge base creator', agents })
     expect(screen.queryByLabelText('Agent: Knowledge base creator')).toBeNull()
+  })
+  it('an agent dropped from the rail replaces any leading mention', () => {
+    const p = setup({ value: '@Other thing do it', agents })
+    act(() => eventBus.emit('agent:insertMention', { name: 'Knowledge base creator' }))
+    expect(p.onChange).toHaveBeenCalledWith('@Knowledge base creator @Other thing do it')
+    const q = setup({ value: full, agents })
+    act(() => eventBus.emit('agent:insertMention', { name: 'Knowledge base creator' }))
+    expect(q.onChange).toHaveBeenCalledWith(full)
   })
 })

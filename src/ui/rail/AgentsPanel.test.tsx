@@ -38,6 +38,41 @@ describe('AgentsPanel', () => {
   const user = (n: number, name: string) => ({ id: `user:${n}`, name, icon: 'bot', source: 'user', tools: [], limits: { maxSteps: 10 } })
   const names = () => [...document.querySelectorAll('[data-agent-row]')].map((li) => li.querySelector('span')!.textContent)
 
+  it("keeps a user agent's menu short; export, grant and delete live in the editor", () => {
+    m.agents = [user(1, 'Mine')]
+    render(<AgentsPanel />)
+    fireEvent.contextMenu(screen.getByText('Mine').closest('li')!)
+    expect(screen.getByText('Edit')).toBeTruthy()
+    expect(screen.getByText('Duplicate')).toBeTruthy()
+    expect(screen.queryByText('Export')).toBeNull()
+    expect(screen.queryByText('Allow to run without asking')).toBeNull()
+    expect(screen.queryByText('Delete')).toBeNull()
+  })
+
+  it('drags an agent onto the composer to mention it; the next click still opens the menu', async () => {
+    const drop = document.createElement('div')
+    drop.setAttribute('data-agent-drop', '')
+    document.body.appendChild(drop)
+    const orig = document.elementFromPoint
+    document.elementFromPoint = () => drop
+    const h = vi.fn()
+    eventBus.on('agent:insertMention', h)
+    render(<AgentsPanel />)
+    const row = screen.getByText('Knowledge base creator').closest('li')!
+    fireEvent.pointerDown(row, { clientX: 10, clientY: 10, button: 0, pointerId: 1 })
+    fireEvent.pointerMove(window, { clientX: 60, clientY: 40, pointerId: 1 })
+    fireEvent.pointerUp(window, { clientX: 60, clientY: 40, pointerId: 1 })
+    expect(h).toHaveBeenCalledWith({ name: 'Knowledge base creator' })
+    fireEvent.click(row)
+    expect(screen.queryByText('Duplicate to edit')).toBeNull()
+    await new Promise((r) => setTimeout(r, 0))
+    fireEvent.click(row)
+    expect(screen.getByText('Duplicate to edit')).toBeTruthy()
+    eventBus.off('agent:insertMention', h)
+    document.elementFromPoint = orig
+    drop.remove()
+  })
+
   it('shows five agents, the rest behind Show more', () => {
     m.agents = Array.from({ length: 7 }, (_, i) => user(i, `Agent ${i}`))
     render(<AgentsPanel />)

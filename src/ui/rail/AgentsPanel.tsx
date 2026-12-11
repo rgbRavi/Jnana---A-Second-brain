@@ -3,28 +3,26 @@
 
 // Right-rail "Agents" panel: manage agents (right-click menu) and reopen the chats that ran one.
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { ArrowUpDown, ChevronDown, ChevronRight, Pin } from 'lucide-react'
 import { useAgents } from '../../hooks/useAgents'
 import { useAgentRuns } from '../../hooks/useAgentRuns'
 import { useActiveVaultId } from '../../hooks/useVaults'
-import { agentTimes, deleteUserAgent, duplicateAgent, isGranted, saveUserAgent, setGranted } from '../../core/ai/agent/agentStore'
-import { exportAgentFile, parseAgentFile } from '../../core/ai/agent/agentDefinition'
+import { agentTimes, duplicateAgent, isGranted, saveUserAgent, setGranted } from '../../core/ai/agent/agentStore'
+import { parseAgentFile } from '../../core/ai/agent/agentDefinition'
 import type { AgentDefinition, AgentRun } from '../../core/ai/agent/agents'
 import { listConversations } from '../../core/chat'
 import { listStagedNotes } from '../../core/agentRuns'
-import { saveTextFile } from '../../core/saveCsv'
 import type { ConversationMeta } from '../../types'
 import { eventBus } from '../../lib/eventBus'
-import { showConfirmDialog } from '../../lib/dialog'
 import { toast } from '../../lib/toast'
 import { ContextMenu, type MenuItem } from '../ContextMenu'
 import { agentIcon } from '../agents/agentIcon'
 import { openAgentEditor } from '../agents/agentEditorStore'
+import { exportAgent } from '../agents/agentActions'
 import styles from './AgentsPanel.module.css'
 
 const keepFocus = (e: MouseEvent) => e.preventDefault()
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'agent'
 
 const STATUS: Partial<Record<AgentRun['status'], string>> = {
   running: 'Running',
@@ -42,42 +40,67 @@ const attempt = async (fn: () => Promise<unknown>, what: string) => {
   }
 }
 
+// Built-ins have no editor, so their menu keeps Export and the grant; a user agent's live in its editor.
 function menuFor(def: AgentDefinition, pin: MenuItem): MenuItem[] {
-  const builtin = def.source === 'builtin'
-  const exportIt = async () => {
-    try {
-      await saveTextFile(`${slug(def.name)}.agent.json`, exportAgentFile(def), {
-        title: 'Export agent', filterName: 'Agent', extensions: ['json'],
-      })
-    } catch {
-      toast.error("Couldn't export the agent.")
-    }
-  }
-  const remove = async () => {
-    const ok = await showConfirmDialog({
-      title: 'Delete agent',
-      message: `Delete ${def.name}? Chats that ran it keep their history.`,
-      confirmLabel: 'Delete',
-      danger: true,
-    })
-    if (ok) await attempt(() => deleteUserAgent(def.id), 'delete the agent')
-  }
   const dup = () => void attempt(() => duplicateAgent(def.id), 'duplicate the agent')
-  const grant: MenuItem = {
-    label: 'Allow to run without asking',
-    checked: isGranted(def),
-    onClick: () => void attempt(() => setGranted(def, !isGranted(def)), 'change the setting'),
+  if (def.source !== 'builtin') return [pin, { label: 'Edit', onClick: () => openAgentEditor(def) }, { label: 'Duplicate', onClick: dup }]
+  return [
+    pin,
+    { label: 'Duplicate to edit', onClick: dup },
+    { label: 'Export', onClick: () => void exportAgent(def) },
+    {
+      label: 'Allow to run without asking',
+      checked: isGranted(def),
+      onClick: () => void attempt(() => setGranted(def, !isGranted(def)), 'change the setting'),
+    },
+  ]
+}
+
+/**
+ * Drag an agent row onto the composer (any `[data-agent-drop]`) to mention it there.
+ * Pointer events, not HTML5 drag: Tauri's native file drop swallows HTML5 drop events on Windows.
+ */
+function useAgentDrag() {
+  const [ghost, setGhost] = useState<{ x: number; y: number; def: AgentDefinition } | null>(null)
+  const dragged = useRef(false)
+  const start = (e: PointerEvent<HTMLElement>, def: AgentDefinition) => {
+    if (e.button !== 0) return
+    const x0 = e.clientX
+    const y0 = e.clientY
+    let over: Element | null = null
+    dragged.current = false
+    const target = (x: number, y: number) => document.elementFromPoint(x, y)?.closest('[data-agent-drop]') ?? null
+    const move = (ev: globalThis.PointerEvent) => {
+      if (!dragged.current && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return
+      dragged.current = true
+      setGhost({ x: ev.clientX, y: ev.clientY, def })
+      const t = target(ev.clientX, ev.clientY)
+      if (t !== over) {
+        over?.removeAttribute('data-agent-over')
+        t?.setAttribute('data-agent-over', '')
+        over = t
+      }
+    }
+    const end = (ev: globalThis.PointerEvent) => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+      over?.removeAttribute('data-agent-over')
+      setGhost(null)
+      if (dragged.current && ev.type === 'pointerup' && target(ev.clientX, ev.clientY)) {
+        eventBus.emit('agent:insertMention', { name: def.name })
+      }
+      // The click that ends a drag fires right after pointerup; clear the flag once it's had its chance,
+      // or a drop elsewhere (no click on the row) would swallow the row's next real click.
+      setTimeout(() => { dragged.current = false }, 0)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
   }
-  return builtin
-    ? [pin, { label: 'Duplicate to edit', onClick: dup }, { label: 'Export', onClick: () => void exportIt() }, grant]
-    : [
-        pin,
-        { label: 'Edit', onClick: () => openAgentEditor(def) },
-        { label: 'Duplicate', onClick: dup },
-        { label: 'Export', onClick: () => void exportIt() },
-        grant,
-        { label: 'Delete', danger: true, separator: true, onClick: () => void remove() },
-      ]
+  /** True for the click that ends a drag, so it doesn't also open the menu. */
+  const wasDrag = () => dragged.current
+  return { ghost, start, wasDrag }
 }
 
 const SHOWN = 5
@@ -142,6 +165,7 @@ export function AgentsPanel() {
   const [pins, setPins] = useStored<string[]>('jnana.agentsPanel.pinned', [])
   const [moreAgents, setMoreAgents] = useState(false)
   const [moreChats, setMoreChats] = useState(false)
+  const drag = useAgentDrag()
 
   const time = (a: AgentDefinition) => {
     const t = agentTimes(a.id)
@@ -271,8 +295,9 @@ export function AgentsPanel() {
                 tabIndex={0}
                 role="button"
                 aria-haspopup="menu"
-                title="Agent actions"
-                onClick={(e) => open(e, a)}
+                title="Agent actions — drag onto the message box to use it"
+                onPointerDown={(e) => drag.start(e, a)}
+                onClick={(e) => { if (!drag.wasDrag()) open(e, a) }}
                 onContextMenu={(e) => {
                   e.preventDefault()
                   setMenu({ x: e.clientX, y: e.clientY, items: items(a) })
@@ -319,6 +344,11 @@ export function AgentsPanel() {
           </>
         )}
       </Section>
+      {drag.ghost && (
+        <div className={styles.ghost} style={{ left: drag.ghost.x + 12, top: drag.ghost.y + 8 }} aria-hidden>
+          @{drag.ghost.def.name}
+        </div>
+      )}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
   )

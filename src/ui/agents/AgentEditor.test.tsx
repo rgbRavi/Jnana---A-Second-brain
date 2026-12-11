@@ -5,7 +5,16 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 
 const saveUserAgent = vi.fn()
-vi.mock('../../core/ai/agent/agentStore', () => ({ saveUserAgent: (d: unknown) => saveUserAgent(d), isGranted: () => false }))
+const setGranted = vi.fn()
+const deleteUserAgent = vi.fn()
+vi.mock('../../core/ai/agent/agentStore', () => ({
+  saveUserAgent: (d: unknown) => saveUserAgent(d),
+  isGranted: () => false,
+  setGranted: (...a: unknown[]) => setGranted(...a),
+  deleteUserAgent: (id: string) => deleteUserAgent(id),
+}))
+const saveTextFile = vi.fn()
+vi.mock('../../core/saveCsv', () => ({ saveTextFile: (...a: unknown[]) => saveTextFile(...a) }))
 const draftAgent = vi.fn()
 vi.mock('../../core/ai/agent/draftAgent', () => ({ draftAgent: (...a: unknown[]) => draftAgent(...a) }))
 vi.mock('../../core/ai/config', () => ({ loadAiConfig: () => Promise.resolve({ enabled: true }) }))
@@ -26,7 +35,41 @@ describe('AgentEditor', () => {
     saveUserAgent.mockReset()
     draftAgent.mockReset()
     showConfirmDialog.mockReset()
+    setGranted.mockReset()
+    deleteUserAgent.mockReset()
+    saveTextFile.mockReset()
     act(() => closeAgentEditor())
+  })
+
+  const mine = { id: 'user:1', version: 1, source: 'user', name: 'Mine', icon: 'Bot', description: '', instructions: 'Do it.', tools: ['search_notes'], scope: 'optional', output: 'answer', runs: ['chat'], limits: { maxSteps: 10 } } as const
+  const openMine = async () => {
+    render(<AgentEditorHost />)
+    act(() => openAgentEditor(mine as never))
+    await screen.findByRole('dialog')
+  }
+
+  it('saves the run-without-asking choice with the agent', async () => {
+    saveUserAgent.mockImplementation(async (d: unknown) => d)
+    await openMine()
+    fireEvent.click(screen.getByRole('switch', { name: 'Allow to run without asking' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(setGranted).toHaveBeenCalledWith(expect.objectContaining({ id: 'user:1' }), true))
+  })
+
+  it('exports and deletes an existing agent', async () => {
+    showConfirmDialog.mockResolvedValue(true)
+    await openMine()
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+    await waitFor(() => expect(saveTextFile).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(deleteUserAgent).toHaveBeenCalledWith('user:1'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('a new agent has no Export or Delete', async () => {
+    await setup()
+    expect(screen.queryByRole('button', { name: 'Export' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
   })
 
   it('Save with an empty name shows the error and does not save', async () => {

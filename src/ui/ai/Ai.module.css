@@ -1366,7 +1366,8 @@
 }
 
 /* A file dragged over the composer. */
-.composerBoxDrop {
+.composerBoxDrop,
+.composerBox[data-agent-over] {
   border-color: var(--accent);
   border-style: dashed;
   background: color-mix(in srgb, var(--accent) 8%, var(--surface));

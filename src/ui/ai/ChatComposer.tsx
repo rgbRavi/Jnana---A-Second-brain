@@ -32,6 +32,7 @@ import { mentionQuery, matchAgents, leadingAgentMention } from '../../core/ai/ag
 import { AgentMentionMenu, MENTION_LISTBOX_ID, mentionOptionId } from './AgentMentionMenu'
 import { AgentChip } from './AgentChip'
 import styles from './Ai.module.css'
+import { eventBus } from '../../lib/eventBus'
 
 interface Props {
   value: string
@@ -498,6 +499,25 @@ export function ChatComposer({
   useEffect(() => {
     if (dismissedChip && !value.toLowerCase().startsWith(`@${dismissedChip.toLowerCase()}`)) setDismissedChip(null)
   }, [value, dismissedChip])
+  // An agent dragged from the Agents rail lands as the leading mention, replacing any there.
+  const latest = useRef({ value, lead, onChange })
+  latest.current = { value, lead, onChange }
+  useEffect(() => {
+    const insert = ({ name }: { name: string }) => {
+      const { value: v, lead: l, onChange: change } = latest.current
+      const next = `@${name} ${l ? l.rest : v}`
+      setDismissedChip(null)
+      change(next)
+      // After React renders the chip (the textarea then holds only the rest), put the caret at the end.
+      requestAnimationFrame(() => {
+        const ta = boxRef.current?.querySelector('textarea')
+        ta?.focus()
+        ta?.setSelectionRange(ta.value.length, ta.value.length)
+      })
+    }
+    eventBus.on('agent:insertMention', insert)
+    return () => eventBus.off('agent:insertMention', insert)
+  }, [])
   const mq = agents && !chip ? mentionQuery(value, caret) : null
   const mentionMatches = mq !== null && !mentionDismissed ? matchAgents(mq, agents!) : []
   const menuOpen = mentionMatches.length > 0
@@ -672,7 +692,7 @@ export function ChatComposer({
       {menuOpen && (
         <AgentMentionMenu agents={mentionMatches} active={mentionIdx} onPick={(a) => pickAgent(a, boxRef.current!.querySelector('textarea')!)} onClose={() => setMentionDismissed(true)} />
       )}
-      <div ref={boxRef} className={`${styles.composerBox} ${dropActive ? styles.composerBoxDrop : ''}`}>
+      <div ref={boxRef} data-agent-drop className={`${styles.composerBox} ${dropActive ? styles.composerBoxDrop : ''}`}>
         <div style={{ position: 'relative' }}>
         {chip && <span style={{ position: 'absolute', top: 0, left: 0, display: 'flex', height: '1.38rem', alignItems: 'center' }}><AgentChip ref={chipRef} agent={chip.agent} /></span>}
         <textarea

@@ -41,3 +41,10 @@
   font: inherit; font-size: 0.75rem; color: var(--text-3); padding: 0.2rem 0.4rem; border-radius: 6px;
 }
 .more:hover { color: var(--text-1); background: var(--surface-hover); }
+.row { touch-action: none; user-select: none; }
+.ghost {
+  position: fixed; z-index: 1000; pointer-events: none;
+  padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.75rem; white-space: nowrap;
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-2)); color: var(--text-1);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+}
