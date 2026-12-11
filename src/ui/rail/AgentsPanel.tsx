@@ -103,7 +103,7 @@ function useAgentDrag() {
   return { ghost, start, wasDrag }
 }
 
-/** Right-click: the same as dropping the agent on the message box. */
+/** Click: the same as dropping the agent on the message box. */
 function mentionInComposer(def: AgentDefinition) {
   if (!document.querySelector('[data-agent-drop]')) return void toast.info('Open a chat to use an agent there.')
   eventBus.emit('agent:insertMention', { name: def.name })
@@ -301,17 +301,20 @@ export function AgentsPanel() {
                 tabIndex={0}
                 role="button"
                 aria-haspopup="menu"
-                title="Click for actions · right-click or drag onto the message box to use it"
+                title="Click or drag onto the message box to use it · right-click for actions"
                 onPointerDown={(e) => drag.start(e, a)}
-                onClick={(e) => { if (!drag.wasDrag()) open(e, a) }}
+                onClick={() => { if (!drag.wasDrag()) mentionInComposer(a) }}
                 onContextMenu={(e) => {
                   e.preventDefault()
-                  mentionInComposer(a)
+                  setMenu({ x: e.clientX, y: e.clientY, items: items(a) })
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10') || e.key === 'Enter' || e.key === ' ') {
+                  if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
                     e.preventDefault()
                     open(e, a)
+                  } else if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    mentionInComposer(a)
                   }
                 }}
               >
