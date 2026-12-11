@@ -66,6 +66,15 @@ describe('AgentEditor', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
+  it('puts Draft with AI under Instructions, then Tools, Limits and Permissions sections', async () => {
+    await setup()
+    const order = ['Instructions', 'Draft with AI', 'Tools', 'Limits', 'Permissions'].map((t) => screen.getAllByText(t)[0])
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+    expect(screen.getByText('Asks before each run')).toBeTruthy()
+  })
+
   it('a new agent has no Export or Delete', async () => {
     await setup()
     expect(screen.queryByRole('button', { name: 'Export' })).toBeNull()
@@ -85,7 +94,7 @@ describe('AgentEditor', () => {
       def: { id: '', version: 1, source: 'user', name: 'Glossary builder', icon: 'Bot', description: '', instructions: 'Do it.', tools: ['search_notes'], scope: 'optional', output: 'answer', runs: ['chat'], limits: { maxSteps: 10 } },
     })
     await setup()
-    fireEvent.change(screen.getByLabelText('Describe what you want'), { target: { value: 'glossary' } })
+    fireEvent.change(screen.getByLabelText('Draft with AI'), { target: { value: 'glossary' } })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Draft' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: 'Draft' }))
     await waitFor(() => expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Glossary builder'))
@@ -95,7 +104,7 @@ describe('AgentEditor', () => {
   it('shows draft errors inline and leaves the form alone', async () => {
     draftAgent.mockResolvedValue({ ok: false, errors: ['Bad reply.'] })
     await setup()
-    fireEvent.change(screen.getByLabelText('Describe what you want'), { target: { value: 'x' } })
+    fireEvent.change(screen.getByLabelText('Draft with AI'), { target: { value: 'x' } })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Draft' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: 'Draft' }))
     expect(await screen.findByText('Bad reply.')).toBeTruthy()

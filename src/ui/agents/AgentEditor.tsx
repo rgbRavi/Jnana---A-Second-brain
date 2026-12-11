@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { ChevronRight, Sparkles } from 'lucide-react'
 import { AGENT_TOOL_CATALOGUE, agentFingerprint, validateAgentDefinition } from '../../core/ai/agent/agentDefinition'
 import { draftAgent } from '../../core/ai/agent/draftAgent'
 import { isGranted, saveUserAgent, setGranted } from '../../core/ai/agent/agentStore'
@@ -145,6 +146,12 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
   const toggleTool = (name: string, on: boolean) =>
     set('tools', on ? [...form.tools, name] : form.tools.filter((t) => t !== name))
   const aiOff = !config?.enabled
+  const limitSummary = [
+    `${form.maxSteps} steps`,
+    form.output === 'notes' && `${form.maxNotes} notes`,
+    form.tools.includes('web_search') && `${form.maxSearches} searches`,
+    form.tools.includes('read_page') && `${form.maxReads} reads`,
+  ].filter(Boolean).join(' · ')
 
   return (
     <div className={styles.overlay} role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) void requestClose() }}>
@@ -153,8 +160,28 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
           <h2 id={`${id}-title`} className={styles.title}>{def?.id ? 'Edit agent' : 'New agent'}</h2>
         </div>
         <div className={styles.body}>
+          <div className={styles.field}>
+            <label htmlFor={`${id}-name`} className={styles.label}>Name</label>
+            <input ref={nameRef} id={`${id}-name`} className={styles.input} value={form.name} onChange={(e) => set('name', e.target.value)} />
+          </div>
+          <div className={styles.field}>
+            <span className={styles.label}>Icon</span>
+            <SettingSelect ariaLabel="Icon" value={form.icon} onChange={(v) => set('icon', v)} options={AGENT_ICON_NAMES.map((n) => ({ value: n, label: n }))} />
+          </div>
+          <div className={styles.field}>
+            <label htmlFor={`${id}-desc`} className={styles.label}>Description</label>
+            <input id={`${id}-desc`} className={styles.input} value={form.description} onChange={(e) => set('description', e.target.value)} />
+          </div>
+          <div className={styles.field}>
+            <label htmlFor={`${id}-instr`} className={styles.label}>Instructions</label>
+            <textarea id={`${id}-instr`} className={styles.textarea} rows={6} value={form.instructions} onChange={(e) => set('instructions', e.target.value)} />
+          </div>
           <div className={styles.describe}>
-            <label htmlFor={`${id}-describe`} className={styles.label}>Describe what you want</label>
+            <label htmlFor={`${id}-describe`} className={styles.aiLabel}>
+              <Sparkles size={13} aria-hidden />
+              Draft with AI
+            </label>
+            <span className={styles.hint}>Describe the agent you want and AI fills in this form. Nothing is saved until you press Save.</span>
             <textarea
               id={`${id}-describe`}
               className={styles.textarea}
@@ -177,22 +204,6 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
           </div>
 
           <div className={styles.field}>
-            <label htmlFor={`${id}-name`} className={styles.label}>Name</label>
-            <input ref={nameRef} id={`${id}-name`} className={styles.input} value={form.name} onChange={(e) => set('name', e.target.value)} />
-          </div>
-          <div className={styles.field}>
-            <span className={styles.label}>Icon</span>
-            <SettingSelect ariaLabel="Icon" value={form.icon} onChange={(v) => set('icon', v)} options={AGENT_ICON_NAMES.map((n) => ({ value: n, label: n }))} />
-          </div>
-          <div className={styles.field}>
-            <label htmlFor={`${id}-desc`} className={styles.label}>Description</label>
-            <input id={`${id}-desc`} className={styles.input} value={form.description} onChange={(e) => set('description', e.target.value)} />
-          </div>
-          <div className={styles.field}>
-            <label htmlFor={`${id}-instr`} className={styles.label}>Instructions</label>
-            <textarea id={`${id}-instr`} className={styles.textarea} rows={6} value={form.instructions} onChange={(e) => set('instructions', e.target.value)} />
-          </div>
-          <div className={styles.field}>
             <span className={styles.label}>Output</span>
             <SettingSelect
               ariaLabel="Output"
@@ -201,79 +212,96 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
               options={[{ value: 'answer', label: 'Answer only' }, { value: 'notes', label: 'Writes notes for review' }]}
             />
           </div>
-          <div className={styles.field}>
-            <span className={styles.label} id={`${id}-steps`}>Max steps</span>
-            <div className={styles.sliderRow}>
-              <SettingSlider labelledBy={`${id}-steps`} min={1} max={100} value={form.maxSteps} onChange={(v) => set('maxSteps', v)} />
-              <span className={styles.sliderValue}>{form.maxSteps}</span>
-            </div>
-          </div>
-          {form.output === 'notes' && (
-            <div className={styles.field}>
-              <span className={styles.label} id={`${id}-notes`}>Max notes</span>
-              <div className={styles.sliderRow}>
-                <SettingSlider labelledBy={`${id}-notes`} min={1} max={50} value={form.maxNotes} onChange={(v) => set('maxNotes', v)} />
-                <span className={styles.sliderValue}>{form.maxNotes}</span>
-              </div>
-            </div>
-          )}
-          {form.tools.includes('web_search') && (
-            <div className={styles.field}>
-              <span className={styles.label} id={`${id}-searches`}>Max web searches</span>
-              <div className={styles.sliderRow}>
-                <SettingSlider labelledBy={`${id}-searches`} min={1} max={50} value={form.maxSearches} onChange={(v) => set('maxSearches', v)} />
-                <span className={styles.sliderValue}>{form.maxSearches}</span>
-              </div>
-            </div>
-          )}
-          {form.tools.includes('read_page') && (
-            <div className={styles.field}>
-              <span className={styles.label} id={`${id}-reads`}>Max page reads</span>
-              <div className={styles.sliderRow}>
-                <SettingSlider labelledBy={`${id}-reads`} min={1} max={100} value={form.maxReads} onChange={(v) => set('maxReads', v)} />
-                <span className={styles.sliderValue}>{form.maxReads}</span>
-              </div>
-            </div>
-          )}
-
-          <div className={styles.field}>
-            <span className={styles.label}>Tools</span>
-            <div className={styles.tools}>
-              {AGENT_TOOL_CATALOGUE.map((t) => {
-                const checked = form.tools.includes(t.name)
-                const blocked = !t.available && !checked
-                return (
-                  <div key={t.name} className={styles.tool} title={t.available ? undefined : 'Changes to existing notes come in a later update.'}>
+          <details className={styles.section} open={!def?.id}>
+            <summary className={styles.summary}>
+              <ChevronRight size={13} className={styles.chev} aria-hidden />
+              Tools<span className={styles.summaryNote}>{form.tools.length} on</span>
+            </summary>
+              <div className={styles.tools}>
+                {AGENT_TOOL_CATALOGUE.map((t) => {
+                  const checked = form.tools.includes(t.name)
+                  const blocked = !t.available && !checked
+                  return (
+                    <div key={t.name} className={styles.tool} title={t.available ? undefined : 'Changes to existing notes come in a later update.'}>
+                      <SettingToggle
+                        checked={checked}
+                        disabled={blocked}
+                        onChange={(v) => toggleTool(t.name, v)}
+                        label={<>{t.name}{t.writes && <span className={styles.badge}>writes</span>}</>}
+                      />
+                      <span className={styles.toolDesc}>{t.description}</span>
+                    </div>
+                  )
+                })}
+                {unknown.map((name) => (
+                  <div key={name} className={styles.tool}>
                     <SettingToggle
-                      checked={checked}
-                      disabled={blocked}
-                      onChange={(v) => toggleTool(t.name, v)}
-                      label={<>{t.name}{t.writes && <span className={styles.badge}>writes</span>}</>}
+                      checked
+                      onChange={() => toggleTool(name, false)}
+                      label={<>{name}<span className={styles.badge}>Not available</span></>}
                     />
-                    <span className={styles.toolDesc}>{t.description}</span>
                   </div>
-                )
-              })}
-              {unknown.map((name) => (
-                <div key={name} className={styles.tool}>
-                  <SettingToggle
-                    checked
-                    onChange={() => toggleTool(name, false)}
-                    label={<>{name}<span className={styles.badge}>Not available</span></>}
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
+                ))}
+              </div>
+          </details>
 
-          <div className={styles.field}>
-            <SettingToggle
-              checked={granted}
-              onChange={(on) => setGrantFor(on ? fingerprint : null)}
-              label="Allow to run without asking"
-            />
-            <span className={styles.toolDesc}>Skips the confirm step before a run. Changing its tools or limits turns this off.</span>
-          </div>
+          <details className={styles.section}>
+            <summary className={styles.summary}>
+              <ChevronRight size={13} className={styles.chev} aria-hidden />
+              Limits<span className={styles.summaryNote}>{limitSummary}</span>
+            </summary>
+            <div className={styles.sectionBody}>
+              <div className={styles.field}>
+                <span className={styles.label} id={`${id}-steps`}>Max steps</span>
+                <div className={styles.sliderRow}>
+                  <SettingSlider labelledBy={`${id}-steps`} min={1} max={100} value={form.maxSteps} onChange={(v) => set('maxSteps', v)} />
+                  <span className={styles.sliderValue}>{form.maxSteps}</span>
+                </div>
+              </div>
+              {form.output === 'notes' && (
+                <div className={styles.field}>
+                  <span className={styles.label} id={`${id}-notes`}>Max notes</span>
+                  <div className={styles.sliderRow}>
+                    <SettingSlider labelledBy={`${id}-notes`} min={1} max={50} value={form.maxNotes} onChange={(v) => set('maxNotes', v)} />
+                    <span className={styles.sliderValue}>{form.maxNotes}</span>
+                  </div>
+                </div>
+              )}
+              {form.tools.includes('web_search') && (
+                <div className={styles.field}>
+                  <span className={styles.label} id={`${id}-searches`}>Max web searches</span>
+                  <div className={styles.sliderRow}>
+                    <SettingSlider labelledBy={`${id}-searches`} min={1} max={50} value={form.maxSearches} onChange={(v) => set('maxSearches', v)} />
+                    <span className={styles.sliderValue}>{form.maxSearches}</span>
+                  </div>
+                </div>
+              )}
+              {form.tools.includes('read_page') && (
+                <div className={styles.field}>
+                  <span className={styles.label} id={`${id}-reads`}>Max page reads</span>
+                  <div className={styles.sliderRow}>
+                    <SettingSlider labelledBy={`${id}-reads`} min={1} max={100} value={form.maxReads} onChange={(v) => set('maxReads', v)} />
+                    <span className={styles.sliderValue}>{form.maxReads}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+          </details>
+
+          <details className={styles.section}>
+            <summary className={styles.summary}>
+              <ChevronRight size={13} className={styles.chev} aria-hidden />
+              Permissions<span className={styles.summaryNote}>{granted ? 'Runs without asking' : 'Asks before each run'}</span>
+            </summary>
+            <div className={styles.sectionBody}>
+              <SettingToggle
+                checked={granted}
+                onChange={(on) => setGrantFor(on ? fingerprint : null)}
+                label="Allow to run without asking"
+              />
+              <span className={styles.hint}>Skips the confirm step before a run. Changing its tools or limits turns this off.</span>
+            </div>
+          </details>
 
           {errors.length > 0 && <ul className={styles.errors}>{errors.map((m) => <li key={m}>{m}</li>)}</ul>}
         </div>

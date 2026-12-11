@@ -198,3 +198,68 @@
   opacity: 0.5;
   cursor: default;
 }
+
+.aiLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.section {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-sm);
+}
+
+.summary {
+  list-style: none;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-2);
+  padding: 0.2rem 0;
+}
+
+.summary:hover {
+  color: var(--text-1);
+}
+
+.summaryNote {
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.section[open] > .summary {
+  margin-bottom: var(--space-sm);
+}
+
+.sectionBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.summary::-webkit-details-marker {
+  display: none;
+}
+
+.chev {
+  align-self: center;
+  transition: transform calc(150ms * var(--motion-scale, 1)) ease;
+}
+
+.section[open] > .summary .chev {
+  transform: rotate(90deg);
+}
+
+.hint {
+  margin-top: -0.25rem;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: var(--text-3);
+}
