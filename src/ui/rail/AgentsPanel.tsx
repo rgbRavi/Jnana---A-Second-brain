@@ -103,6 +103,12 @@ function useAgentDrag() {
   return { ghost, start, wasDrag }
 }
 
+/** Right-click: the same as dropping the agent on the message box. */
+function mentionInComposer(def: AgentDefinition) {
+  if (!document.querySelector('[data-agent-drop]')) return void toast.info('Open a chat to use an agent there.')
+  eventBus.emit('agent:insertMention', { name: def.name })
+}
+
 const SHOWN = 5
 type Sort = 'updated' | 'created' | 'name'
 const SORTS: [Sort, string][] = [['updated', 'Recently updated'], ['created', 'Recently created'], ['name', 'Name (A–Z)']]
@@ -295,12 +301,12 @@ export function AgentsPanel() {
                 tabIndex={0}
                 role="button"
                 aria-haspopup="menu"
-                title="Agent actions — drag onto the message box to use it"
+                title="Click for actions · right-click or drag onto the message box to use it"
                 onPointerDown={(e) => drag.start(e, a)}
                 onClick={(e) => { if (!drag.wasDrag()) open(e, a) }}
                 onContextMenu={(e) => {
                   e.preventDefault()
-                  setMenu({ x: e.clientX, y: e.clientY, items: items(a) })
+                  mentionInComposer(a)
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10') || e.key === 'Enter' || e.key === ' ') {

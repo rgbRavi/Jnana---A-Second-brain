@@ -500,19 +500,22 @@ export function ChatComposer({
     if (dismissedChip && !value.toLowerCase().startsWith(`@${dismissedChip.toLowerCase()}`)) setDismissedChip(null)
   }, [value, dismissedChip])
   // An agent dragged from the Agents rail lands as the leading mention, replacing any there.
-  const latest = useRef({ value, lead, onChange })
-  latest.current = { value, lead, onChange }
+  const latest = useRef({ value, lead, onChange, caret })
+  latest.current = { value, lead, onChange, caret }
   useEffect(() => {
     const insert = ({ name }: { name: string }) => {
-      const { value: v, lead: l, onChange: change } = latest.current
-      const next = `@${name} ${l ? l.rest : v}`
+      const { value: v, lead: l, onChange: change, caret: at } = latest.current
+      const rest = l ? l.rest : v
+      const next = `@${name} ${rest}`
+      // Where the caret last was in the text after the mention; the chip then holds the mention.
+      const restCaret = Math.min(Math.max(at - (l ? v.length - l.rest.length : 0), 0), rest.length)
       setDismissedChip(null)
       change(next)
-      // After React renders the chip (the textarea then holds only the rest), put the caret at the end.
+      // After React renders the chip (the textarea then holds only the rest), put the caret back.
       requestAnimationFrame(() => {
         const ta = boxRef.current?.querySelector('textarea')
         ta?.focus()
-        ta?.setSelectionRange(ta.value.length, ta.value.length)
+        ta?.setSelectionRange(restCaret, restCaret)
       })
     }
     eventBus.on('agent:insertMention', insert)

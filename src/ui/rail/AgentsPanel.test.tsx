@@ -41,12 +41,32 @@ describe('AgentsPanel', () => {
   it("keeps a user agent's menu short; export, grant and delete live in the editor", () => {
     m.agents = [user(1, 'Mine')]
     render(<AgentsPanel />)
-    fireEvent.contextMenu(screen.getByText('Mine').closest('li')!)
+    fireEvent.click(screen.getByText('Mine').closest('li')!)
     expect(screen.getByText('Edit')).toBeTruthy()
     expect(screen.getByText('Duplicate')).toBeTruthy()
     expect(screen.queryByText('Export')).toBeNull()
     expect(screen.queryByText('Allow to run without asking')).toBeNull()
     expect(screen.queryByText('Delete')).toBeNull()
+  })
+
+  it('right-click mentions the agent in the composer instead of opening the menu', () => {
+    const drop = document.createElement('div')
+    drop.setAttribute('data-agent-drop', '')
+    document.body.appendChild(drop)
+    const h = vi.fn()
+    eventBus.on('agent:insertMention', h)
+    render(<AgentsPanel />)
+    fireEvent.contextMenu(screen.getByText('Knowledge base creator').closest('li')!)
+    expect(h).toHaveBeenCalledWith({ name: 'Knowledge base creator' })
+    expect(screen.queryByText('Duplicate to edit')).toBeNull()
+    eventBus.off('agent:insertMention', h)
+    drop.remove()
+  })
+
+  it('right-click with no chat open says where to go', () => {
+    render(<AgentsPanel />)
+    fireEvent.contextMenu(screen.getByText('Knowledge base creator').closest('li')!)
+    expect(toast.info).toHaveBeenCalled()
   })
 
   it('drags an agent onto the composer to mention it; the next click still opens the menu', async () => {
@@ -89,7 +109,7 @@ describe('AgentsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sort agents' }))
     fireEvent.click(screen.getByText('Name (A–Z)'))
     expect(names()).toEqual(['Alpha', 'Mid', 'Zeta'])
-    fireEvent.contextMenu(screen.getByText('Zeta').closest('li')!)
+    fireEvent.click(screen.getByText('Zeta').closest('li')!)
     fireEvent.click(screen.getByText('Pin to top'))
     expect(names()).toEqual(['Zeta', 'Alpha', 'Mid'])
   })
@@ -111,7 +131,7 @@ describe('AgentsPanel', () => {
     render(<AgentsPanel />)
     const row = screen.getByText('Knowledge base creator').closest('li')!
     expect(row.textContent).toContain('Built-in')
-    fireEvent.contextMenu(row)
+    fireEvent.click(row)
     expect(screen.getByText('Duplicate to edit')).toBeTruthy()
     expect(screen.queryByText('Delete')).toBeNull()
   })
