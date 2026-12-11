@@ -102,13 +102,21 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
   }
   useEscapeKey(requestClose)
 
+  // Once there are instructions (editing, or after a first draft), the AI revises them rather than starting over.
+  const revising = form.instructions.trim() !== ''
   const draft = async () => {
     if (!config || !describe.trim()) return
     setDrafting(true)
     setDraftErrors([])
     try {
-      const r = await draftAgent(describe.trim(), config)
-      if (r.ok) setForm(toForm(r.def))
+      const current = revising
+        ? { name: form.name, icon: form.icon, description: form.description, instructions: form.instructions, tools: form.tools, output: form.output, limits: limitsOf(form) }
+        : undefined
+      const r = await draftAgent(describe.trim(), config, current)
+      if (r.ok) {
+        setForm(toForm(r.def))
+        setDescribe('')
+      }
       else setDraftErrors(r.errors)
     } catch (e) {
       setDraftErrors([e instanceof Error ? e.message : String(e)])
@@ -179,14 +187,16 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
           <div className={styles.describe}>
             <label htmlFor={`${id}-describe`} className={styles.aiLabel}>
               <Sparkles size={13} aria-hidden />
-              Draft with AI
+              {revising ? 'Revise with AI' : 'Draft with AI'}
             </label>
-            <span className={styles.hint}>Describe the agent you want and AI fills in this form. Nothing is saved until you press Save.</span>
+            <span className={styles.hint}>{revising
+                ? 'Say what to change and AI edits this agent, keeping the rest. Nothing is saved until you press Save.'
+                : 'Describe the agent you want and AI fills in this form. Nothing is saved until you press Save.'}</span>
             <textarea
               id={`${id}-describe`}
               className={styles.textarea}
               value={describe}
-              placeholder="e.g. An agent that builds a glossary from my biology notes"
+              placeholder={revising ? 'e.g. Also end each note with a list of its sources' : 'e.g. An agent that builds a glossary from my biology notes'}
               onChange={(e) => setDescribe(e.target.value)}
             />
             {draftErrors.length > 0 && <ul className={styles.errors}>{draftErrors.map((m) => <li key={m}>{m}</li>)}</ul>}
@@ -195,10 +205,10 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
                 type="button"
                 className={styles.primary}
                 disabled={aiOff || drafting || !describe.trim()}
-                title={aiOff ? 'Turn on AI in Settings → AI to draft an agent.' : 'Fill the form from your description. Nothing is saved.'}
+                title={aiOff ? 'Turn on AI in Settings → AI to draft an agent.' : revising ? 'Edit the form as described. Nothing is saved.' : 'Fill the form from your description. Nothing is saved.'}
                 onClick={draft}
               >
-                {drafting ? 'Drafting…' : 'Draft'}
+                {drafting ? (revising ? 'Revising…' : 'Drafting…') : revising ? 'Revise' : 'Draft'}
               </button>
             </div>
           </div>

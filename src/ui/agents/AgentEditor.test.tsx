@@ -101,6 +101,16 @@ describe('AgentEditor', () => {
     expect(saveUserAgent).not.toHaveBeenCalled()
   })
 
+  it('on an existing agent, Revise sends the current form so the AI edits it', async () => {
+    draftAgent.mockResolvedValue({ ok: true, def: { ...mine, instructions: 'Do it. Cite sources.' } })
+    await openMine()
+    fireEvent.change(screen.getByLabelText('Revise with AI'), { target: { value: 'cite sources' } })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Revise' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Revise' }))
+    await waitFor(() => expect((screen.getByLabelText('Instructions') as HTMLTextAreaElement).value).toBe('Do it. Cite sources.'))
+    expect(draftAgent).toHaveBeenCalledWith('cite sources', expect.anything(), expect.objectContaining({ name: 'Mine', instructions: 'Do it.' }))
+  })
+
   it('shows draft errors inline and leaves the form alone', async () => {
     draftAgent.mockResolvedValue({ ok: false, errors: ['Bad reply.'] })
     await setup()

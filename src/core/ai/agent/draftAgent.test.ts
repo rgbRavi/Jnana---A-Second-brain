@@ -36,4 +36,15 @@ describe('draftAgent', () => {
     complete.mockResolvedValue('{not json}')
     expect((await draftAgent('x', cfg)).ok).toBe(false)
   })
+
+  it('revises the current agent: sends it along and asks to keep what was not asked to change', async () => {
+    complete.mockResolvedValue('{"name":"KBC","instructions":"Build it. Cite sources.","tools":["search_notes"],"output":"answer","limits":{"maxSteps":20}}')
+    const current = { name: 'KBC', instructions: 'Build it.', tools: ['search_notes'], output: 'answer', limits: { maxSteps: 20 } }
+    const r = await draftAgent('also cite sources', cfg, current as never)
+    expect(r.ok).toBe(true)
+    const [prompt, opts] = complete.mock.calls[0]
+    expect(prompt).toContain('"instructions":"Build it."')
+    expect(prompt).toContain('also cite sources')
+    expect(opts.system).toMatch(/keep everything/i)
+  })
 })
