@@ -200,13 +200,17 @@ async function askUser(id: string, def: AgentDefinition, req: PermitRequest, sig
   return choice
 }
 
-function makePermit(id: string, def: AgentDefinition, signal: AbortSignal): NonNullable<ToolEnv['permit']> {
+const askedKey = (permissionId: string, targetKey?: string) => `${permissionId}\u0000${targetKey ?? '*'}`
+
+/** `asked` (per run) records what the user just OK'd on a card, so one tool call never asks the same thing twice. */
+function makePermit(id: string, def: AgentDefinition, signal: AbortSignal, asked: Set<string>): NonNullable<ToolEnv['permit']> {
   return async (req) => {
     const verdict = decide(def, req.permissionId, req.target?.key, findPermission(req.permissionId)?.matches)
     if (verdict === 'allow') return 'allow'
     if (verdict === 'refuse') return 'refuse'
     const choice = await askUser(id, def, req, signal)
     if (choice === 'deny') return 'deny'
+    asked.add(askedKey(req.permissionId, req.target?.key))
     if (choice === 'always') {
       const fp = permissionFingerprint(def, req.permissionId)
       const key = req.target?.key ?? '*'
@@ -220,18 +224,25 @@ function makePermit(id: string, def: AgentDefinition, signal: AbortSignal): NonN
 const MAX_DEPTH = 3
 
 /** `start_agent` for one run; the start counter lives in this closure, so it is per run. */
-function makeStartAgent(id: string, def: AgentDefinition, signal: AbortSignal): NonNullable<ToolEnv['startAgent']> {
+function makeStartAgent(id: string, def: AgentDefinition, signal: AbortSignal, asked: Set<string>): Pick<ToolEnv, 'startAgent' | 'startAgentBlocked'> {
   let starts = 0
-  return async (agentId, prompt, wait) => {
+  const blocked = (name: string): string | undefined => {
+    if (runDepth(id) >= MAX_DEPTH) return `Can't start ${name}: agents can only hand off ${MAX_DEPTH} levels deep.`
+    const max = def.limits.maxAgentStarts ?? 3
+    if (starts >= max) return `Agent start limit reached (${max}).`
+    return undefined
+  }
+  const startAgent: ToolEnv['startAgent'] = async (agentId, prompt, wait) => {
     const target = agentById(agentId)
     const parent = find(id)
     if (!target || !parent) return 'Unknown agent.'
     const name = target.name
-    if (runDepth(id) >= MAX_DEPTH) return `Can't start ${name}: agents can only hand off ${MAX_DEPTH} levels deep.`
-    const max = def.limits.maxAgentStarts ?? 3
-    if (starts >= max) return `Agent start limit reached (${max}).`
+    // The user OK'd "start {name}" on a card in this very call: don't ask the same question again.
+    const justAsked = asked.delete(askedKey('jnana.startAgent', target.id))
+    const stop = blocked(name) // backstop: the permission target already refused these before any card
+    if (stop) return stop
     // The target's own grant, checked on the target, never the parent: no "Always" here — that's set in the target's editor.
-    if (!isGranted(target)) {
+    if (!justAsked && !isGranted(target)) {
       const choice = await askUser(id, def, { permissionId: RUN_WITHOUT_ASKING, target: { key: target.id, label: name }, action: `start ${name}`, canAlways: false }, signal)
       if (choice === 'deny') return `The user declined: start ${name}.`
     }
@@ -243,6 +254,7 @@ function makeStartAgent(id: string, def: AgentDefinition, signal: AbortSignal): 
     if (end.status === 'failed') return `${name} failed: ${end.error ?? 'unknown error'}`
     return end.status === 'interrupted' ? `${name} was interrupted.` : `${name} was stopped.`
   }
+  return { startAgent, startAgentBlocked: blocked }
 }
 
 export function cancelRunsForConversation(conversationId: string): void {
@@ -286,6 +298,7 @@ async function execute(id: string): Promise<void> {
       folderId = (await createReviewFolder(run.vaultId, run.prompt.trim().slice(0, 48), id)).id
       patch(id, { reviewFolderId: folderId })
     }
+    const asked = new Set<string>()
     const { tools, systemExtra } = backgroundTools(
       def,
       config,
@@ -296,8 +309,8 @@ async function execute(id: string): Promise<void> {
         onCreated: () => { patch(id, { noteCount: (find(id)?.noteCount ?? 0) + 1 }) },
       },
       getAdvancedAiSettings().noteContextTokens,
-      makePermit(id, def, ctrl.signal),
-      makeStartAgent(id, def, ctrl.signal),
+      makePermit(id, def, ctrl.signal, asked),
+      makeStartAgent(id, def, ctrl.signal, asked),
     )
     const skills = (await listPresets('skill')).filter((s) => run.skillIds.includes(s.id))
     const system = [buildPresetSystem(undefined, skills), def.instructions].filter(Boolean).join('\n\n')

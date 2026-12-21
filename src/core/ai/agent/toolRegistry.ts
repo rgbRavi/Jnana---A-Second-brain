@@ -34,6 +34,8 @@ export interface ToolEnv {
   permit?: (req: { permissionId: string; target?: Target; action: string; canAlways?: boolean }) => Promise<'allow' | 'deny' | 'refuse'>
   /** agent mode: hands a task to another agent (owned by runManager: depth, limit, ask, launch, wait) */
   startAgent?: (agentId: string, prompt: string, wait: boolean) => Promise<string>
+  /** why starting `name` is refused right now (depth, start limit); checked before any permission card */
+  startAgentBlocked?: (name: string) => string | undefined
 }
 
 export interface ToolPart {

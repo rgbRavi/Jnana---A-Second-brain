@@ -21,8 +21,8 @@ const m = vi.hoisted(() => ({
 }))
 vi.mock('./run', () => ({ runAgent: m.runAgent }))
 vi.mock('./backgroundTools', () => ({
-  backgroundTools: (d: { id: string; tools: string[] }, _c: unknown, _t: unknown, _w: unknown, permit: ToolEnv['permit'], startAgent: ToolEnv['startAgent']) => (permitRef.v = permit, {
-    tools: buildTools(d.tools.includes('start_agent') ? ['start_agent'] : ['test.open'], { mode: 'agent', agentId: d.id, config: {} as never, permit, startAgent }),
+  backgroundTools: (d: { id: string; tools: string[] }, _c: unknown, _t: unknown, _w: unknown, permit: ToolEnv['permit'], agents: Pick<ToolEnv, 'startAgent' | 'startAgentBlocked'>) => (permitRef.v = permit, {
+    tools: buildTools(d.tools.includes('start_agent') ? ['start_agent'] : ['test.open'], { mode: 'agent', agentId: d.id, config: {} as never, permit, ...agents }),
     systemExtra: '',
   }),
 }))
@@ -399,6 +399,7 @@ describe('runManager', () => {
       expect(runDepth(b.id)).toBe(3)
       await vi.waitFor(() => expect(results[0]).toBe("Can't start Summarizer: agents can only hand off 3 levels deep."))
       expect(child(b.id)).toBeUndefined()
+      expect(m.toast).not.toHaveBeenCalled()
     })
 
     it('stops at the start limit', async () => {
@@ -406,6 +407,29 @@ describe('runManager', () => {
       calls = [{ agent: 'Summarizer', prompt: 'a', wait: false }, { agent: 'Summarizer', prompt: 'b', wait: false }]
       await launchRun(R.id, 'go', 'v', C)
       await vi.waitFor(() => expect(results[1]).toBe('Agent start limit reached (1).'))
+    })
+
+    it('blocked starts refuse before any card, even when starting would be asked', async () => {
+      await saveUserAgent({ ...R, limits: { maxSteps: 10, maxAgentStarts: 1 } })
+      await perms.setPermissionRows(R.id, 'jnana.startAgent', [])
+      calls = [{ agent: 'Summarizer', prompt: 'a', wait: false }, { agent: 'Summarizer', prompt: 'b', wait: false }]
+      const p = await launchRun(R.id, 'go', 'v', C)
+      await vi.waitFor(() => expect(run(p.id).status).toBe('waiting'))
+      await answerAsk(p.id, 'once')
+      await vi.waitFor(() => expect(results[1]).toBe('Agent start limit reached (1).'))
+      expect(m.toast).toHaveBeenCalledTimes(1)
+    })
+
+    it('asks once when the host just asked about starting this target', async () => {
+      await perms.setPermissionRows(R.id, 'jnana.startAgent', [])
+      calls = [{ agent: 'Drafter', prompt: 'draft' }]
+      const p = await launchRun(R.id, 'go', 'v', C)
+      await vi.waitFor(() => expect(run(p.id).status).toBe('waiting'))
+      expect(run(p.id).ask).toMatchObject({ permissionId: 'jnana.startAgent', action: 'start Drafter', canAlways: true })
+      await answerAsk(p.id, 'once')
+      await vi.waitFor(() => expect(run(p.id).status).toBe('done'))
+      expect(results[0]).toMatch(/^Drafter answered:/)
+      expect(m.toast).toHaveBeenCalledTimes(1)
     })
 
     it('cancelling the parent stops the waited child, not the side-by-side one', async () => {
@@ -432,6 +456,7 @@ describe('runManager', () => {
       await vi.waitFor(() => expect(run(p.id).status).toBe('done'))
       expect(results[0]).toMatch(/^Drafter answered:/)
       expect(perms.permissionRows(D.id, 'jnana.runWithoutAsking')).toEqual([])
+      expect(m.toast).toHaveBeenCalledTimes(1)
     })
 
     it('denying the target ask returns the declined message', async () => {

@@ -64,6 +64,9 @@ async function agentTarget(a: Record<string, unknown>, env: ToolEnv) {
   const name = str(a, 'agent').toLowerCase()
   const def = others.find((d) => d.name.trim().toLowerCase() === name)
   if (!def) throw new ToolInputError(`Unknown agent. You may start: ${others.map((d) => d.name).join(', ')}.`)
+  // Depth and start limit refuse before the permission check, so a blocked start never shows a card.
+  const blocked = env.startAgentBlocked?.(def.name)
+  if (blocked) throw new ToolInputError(blocked)
   remember(a).agentId = def.id
   return { key: def.id, label: def.name }
 }
