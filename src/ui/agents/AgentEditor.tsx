@@ -41,13 +41,15 @@ const toForm = (d?: AgentDefinition): Form => ({
   icon: d?.icon ?? 'Bot',
   description: d?.description ?? '',
   instructions: d?.instructions ?? '',
-  tools: d?.tools ?? agentToolCatalogue().filter((t) => t.core && t.available).map((t) => t.key),
+  tools: d?.tools ?? agentToolCatalogue().filter((t) => t.core && t.available && t.key !== 'create_note').map((t) => t.key),
   output: d?.output === 'notes' ? 'notes' : 'answer',
   maxSteps: d?.limits.maxSteps ?? 20,
   maxNotes: d?.limits.maxNotes ?? DEFAULT_MAX_NOTES,
   maxSearches: d?.limits.maxSearches ?? DEFAULT_MAX_SEARCHES,
   maxReads: d?.limits.maxReads ?? DEFAULT_MAX_READS,
 })
+
+const coreKeys = () => new Set(agentToolCatalogue().filter((t) => t.core).map((t) => t.key))
 
 const limitsOf = (f: Form): AgentDefinition['limits'] => ({
   maxSteps: f.maxSteps,
@@ -68,10 +70,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
   const initial = useRef(JSON.stringify(toForm(def))).current
   const [form, setForm] = useState<Form>(() => toForm(def))
   // Open from the start when the agent already uses a tool that lives under More tools.
-  const [moreOpen, setMoreOpen] = useState(() => {
-    const core = new Set(agentToolCatalogue().filter((t) => t.core).map((t) => t.key))
-    return form.tools.some((k) => !core.has(k))
-  })
+  const [moreOpen, setMoreOpen] = useState(() => form.tools.some((k) => !coreKeys().has(k)))
   const [errors, setErrors] = useState<string[]>([])
   const [describe, setDescribe] = useState('')
   const [draftErrors, setDraftErrors] = useState<string[]>([])
@@ -121,6 +120,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
       const r = await draftAgent(describe.trim(), config, current)
       if (r.ok) {
         setForm(toForm(r.def))
+        if (r.def.tools.some((k) => !coreKeys().has(k))) setMoreOpen(true)
         setDescribe('')
       }
       else setDraftErrors(r.errors)
@@ -241,7 +241,12 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
             <SettingSelect
               ariaLabel="Output"
               value={form.output}
-              onChange={(v) => set('output', v as Form['output'])}
+              onChange={(v) => setForm((f) => ({
+                ...f,
+                output: v as Form['output'],
+                // Writing notes needs create_note; answering only must not carry it.
+                tools: v === 'notes' ? (f.tools.includes('create_note') ? f.tools : [...f.tools, 'create_note']) : f.tools.filter((t) => t !== 'create_note'),
+              }))}
               options={[{ value: 'answer', label: 'Answer only' }, { value: 'notes', label: 'Writes notes for review' }]}
             />
           </div>
@@ -252,7 +257,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
             </summary>
               <div className={styles.tools}>
                 <div className={styles.toolActions}>
-                  <button type="button" className={styles.textButton} onClick={() => set('tools', [...catalogue.filter((t) => t.available).map((t) => t.key), ...unknown])}>Select all</button>
+                  <button type="button" className={styles.textButton} onClick={() => set('tools', [...new Set([...catalogue.filter((t) => t.available || form.tools.includes(t.key)).map((t) => t.key), ...unknown])])}>Select all</button>
                   <button type="button" className={styles.textButton} onClick={() => set('tools', [])}>Deselect all</button>
                 </div>
                 {coreTools.map(renderTool)}

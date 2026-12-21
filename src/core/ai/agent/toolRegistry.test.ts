@@ -14,6 +14,9 @@ const config = { enabled: true } as AiConfig
 const target = () => ({ folderId: 'f', maxNotes: 5, written: () => 0, onCreated: vi.fn() })
 
 describe('toolRegistry', () => {
+  it('rejects an explicit tool name the model API would refuse', () => {
+    expect(() => registerTool({ id: 'p.bad', name: 'has space', label: 'B', summary: 's', source: 'P', make: () => null })).toThrow('Invalid tool name: has space')
+  })
   it('lists Jnana tools under their existing names, in order', () => {
     expect(listTools().map((t) => t.name)).toEqual(['search_notes','read_note','recent_notes','graph_neighbors','create_note','append_to_note','set_note_tags','link_notes','web_search','read_page'])
   })

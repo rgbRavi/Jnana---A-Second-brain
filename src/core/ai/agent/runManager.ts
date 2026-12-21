@@ -169,7 +169,7 @@ async function execute(id: string): Promise<void> {
       config,
       {
         folderId,
-        maxNotes: def.limits.maxNotes ?? Infinity,
+        maxNotes: def.limits.maxNotes ?? 12,
         written: () => find(id)?.noteCount ?? 0,
         onCreated: () => { patch(id, { noteCount: (find(id)?.noteCount ?? 0) + 1 }) },
       },

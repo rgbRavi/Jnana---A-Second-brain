@@ -149,10 +149,40 @@ describe('AgentEditor', () => {
     await screen.findByRole('dialog')
   }
 
-  it('a new agent starts with the core tools on', async () => {
+  const pickOutput = (label: string) => {
+    fireEvent.click(screen.getByRole('combobox', { name: /^Output/ }))
+    fireEvent.pointerDown(screen.getByRole('option', { name: label }))
+  }
+
+  it('a new agent starts with the read-only core tools on and Create note off', async () => {
     await setup()
-    for (const n of [/^Search notes/, /^Read note/, /^Create note/, /^Web search/, /^Read web page/]) expect(screen.getByRole('switch', { name: n })).toBeChecked()
+    for (const n of [/^Search notes/, /^Read note/, /^Web search/, /^Read web page/]) expect(screen.getByRole('switch', { name: n })).toBeChecked()
+    expect(screen.getByRole('switch', { name: /^Create note/ })).not.toBeChecked()
+    expect(screen.getByText('4 on')).toBeInTheDocument()
     expect(screen.getByText('More tools (5)')).toBeInTheDocument()
+  })
+
+  it('choosing Writes notes turns Create note on; Answer only turns it off', async () => {
+    await setup()
+    pickOutput('Writes notes for review')
+    expect(screen.getByRole('switch', { name: /^Create note/ })).toBeChecked()
+    pickOutput('Answer only')
+    expect(screen.getByRole('switch', { name: /^Create note/ })).not.toBeChecked()
+  })
+
+  it('More tools opens after a draft that uses a non-core tool', async () => {
+    draftAgent.mockResolvedValue({ ok: true, def: { ...mine, tools: ['search_notes', 'recent_notes'] } })
+    await setup()
+    fireEvent.change(screen.getByLabelText('Draft with AI'), { target: { value: 'x' } })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Draft' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Draft' }))
+    await waitFor(() => expect(screen.getByText('More tools (5)').closest('details')).toHaveAttribute('open'))
+  })
+
+  it('Select all keeps an already-checked unavailable tool', async () => {
+    await openWith(['append_to_note'])
+    fireEvent.click(screen.getByRole('button', { name: 'Select all' }))
+    expect(screen.getByRole('switch', { name: /^Add to a note/ })).toBeChecked()
   })
 
   it('More tools opens when an existing agent uses one', async () => {

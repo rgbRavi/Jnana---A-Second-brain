@@ -51,6 +51,7 @@ export function modelSafeName(id: string, taken: Set<string>): string {
 
 export function registerTool(part: ToolPart): () => void {
   if (registry.some((t) => t.id === part.id)) throw new Error(`Tool already registered: ${part.id}`)
+  if (part.name && !/^[a-zA-Z0-9_-]{1,64}$/.test(part.name)) throw new Error(`Invalid tool name: ${part.name}`)
   if (part.name && registry.some((t) => t.name === part.name)) throw new Error(`Tool name already registered: ${part.name}`)
   const tool: RegisteredTool = { ...part, name: part.name ?? modelSafeName(part.id, new Set(registry.map((t) => t.name))) }
   registry.push(tool)
