@@ -6,7 +6,7 @@ import { ChevronRight, Sparkles, X } from 'lucide-react'
 import { agentToolCatalogue, findTool, type CatalogueEntry } from '../../core/ai/agent/toolRegistry'
 import { validateAgentDefinition } from '../../core/ai/agent/agentDefinition'
 import { DEFAULT_MAX_FILE_MB } from '../../core/ai/agent/builtinTools'
-import { findOutput, listOutputs } from '../../core/ai/agent/outputRegistry'
+import { listOutputs, outputForTool } from '../../core/ai/agent/outputRegistry'
 import { draftAgent } from '../../core/ai/agent/draftAgent'
 import { getAgents, saveUserAgent } from '../../core/ai/agent/agentStore'
 import { permissionFingerprint, permissionRows, RUN_WITHOUT_ASKING, setPermissionRows, type PermissionRow } from '../../core/ai/agent/agentPermissions'
@@ -49,7 +49,7 @@ const toForm = (d?: AgentDefinition): Form => ({
   icon: d?.icon ?? 'Bot',
   description: d?.description ?? '',
   instructions: d?.instructions ?? '',
-  tools: d?.tools ?? agentToolCatalogue().filter((t) => t.core && t.available && t.key !== 'create_note').map((t) => t.key),
+  tools: d?.tools ?? agentToolCatalogue().filter((t) => t.core && t.available && !outputForTool(t.key)).map((t) => t.key),
   outputs: d?.outputs ?? [],
   maxSteps: d?.limits.maxSteps ?? 20,
   maxNotes: d?.limits.maxNotes ?? DEFAULT_MAX_NOTES,
@@ -88,12 +88,8 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 const coreKeys = () => new Set(agentToolCatalogue().filter((t) => t.core).map((t) => t.key))
 
-const writesNotes = (f: Form) => f.outputs.includes('jnana.note')
-// Notes are the select's choice; other registered outputs follow their tool (until the Outputs section lands); unknown ids (plugins) pass through.
-const outputsOf = (f: Form): string[] => [
-  ...listOutputs().filter((o) => (o.id === 'jnana.note' ? writesNotes(f) : f.tools.includes(o.tool))).map((o) => o.id),
-  ...f.outputs.filter((id) => !findOutput(id)),
-]
+const hasOutput = (f: Form, id: string) => f.outputs.includes(id)
+const writesNotes = (f: Form) => hasOutput(f, 'jnana.note')
 
 const limitsOf = (f: Form): AgentDefinition['limits'] => ({
   maxSteps: f.maxSteps,
@@ -101,7 +97,7 @@ const limitsOf = (f: Form): AgentDefinition['limits'] => ({
   ...(f.tools.includes('web_search') && { maxSearches: f.maxSearches }),
   ...(f.tools.includes('read_page') && { maxReads: f.maxReads }),
   ...(f.tools.includes('start_agent') && { maxAgentStarts: f.maxAgentStarts }),
-  ...(f.tools.includes('save_file') && { maxFileMB: f.maxFileMB }),
+  ...(hasOutput(f, 'jnana.file') && { maxFileMB: f.maxFileMB }),
 })
 
 /** Renders the agent editor modal. Mount once near the root (next to DialogHost). */
@@ -115,6 +111,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
   const [form, setForm] = useState<Form>(() => toForm(def))
   // Open from the start when the agent already uses a tool that lives under More tools.
   const [moreOpen, setMoreOpen] = useState(() => form.tools.some((k) => !coreKeys().has(k)))
+  const [outputsOpen, setOutputsOpen] = useState(() => !def?.id)
   const [errors, setErrors] = useState<string[]>([])
   const [describe, setDescribe] = useState('')
   const [draftErrors, setDraftErrors] = useState<string[]>([])
@@ -181,7 +178,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
     setDraftErrors([])
     try {
       const current = revising
-        ? { name: form.name, icon: form.icon, description: form.description, instructions: form.instructions, tools: form.tools, outputs: outputsOf(form), limits: limitsOf(form) }
+        ? { name: form.name, icon: form.icon, description: form.description, instructions: form.instructions, tools: form.tools, outputs: form.outputs, limits: limitsOf(form) }
         : undefined
       const r = await draftAgent(describe.trim(), config, current)
       if (r.ok) {
@@ -210,7 +207,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
       description: form.description,
       instructions: form.instructions,
       tools: form.tools,
-      outputs: outputsOf(form),
+      outputs: form.outputs,
       limits: limitsOf(form),
     })
     if (!r.ok) return setErrors(r.errors)
@@ -226,7 +223,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
     }
   }
 
-  const catalogue = agentToolCatalogue()
+  const catalogue = agentToolCatalogue().filter((t) => !outputForTool(t.key))
   const known = new Set(catalogue.map((t) => t.key))
   const unknown = form.tools.filter((t) => !known.has(t))
   const coreTools = catalogue.filter((t) => t.core)
@@ -245,6 +242,12 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
       </div>
     )
   }
+  const toggleOutput = (o: { id: string; tool: string }, on: boolean) => setForm((f) => ({
+    ...f,
+    outputs: on ? [...new Set([...f.outputs, o.id])] : f.outputs.filter((x) => x !== o.id),
+    tools: on ? [...new Set([...f.tools, o.tool])] : f.tools.filter((t) => t !== o.tool),
+  }))
+  const outputLabels = listOutputs().filter((o) => hasOutput(form, o.id)).map((o) => o.label)
   const toggleTool = (name: string, on: boolean) =>
     set('tools', on ? [...form.tools, name] : form.tools.filter((t) => t !== name))
   const aiOff = !config?.enabled
@@ -254,7 +257,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
     form.tools.includes('web_search') && `${form.maxSearches} searches`,
     form.tools.includes('read_page') && `${form.maxReads} reads`,
     form.tools.includes('start_agent') && `${form.maxAgentStarts} agents`,
-    form.tools.includes('save_file') && `${form.maxFileMB} MB files`,
+    hasOutput(form, 'jnana.file') && `${form.maxFileMB} MB files`,
   ].filter(Boolean).join(' · ')
 
   return (
@@ -309,29 +312,35 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
             </div>
           </div>
 
-          <div className={styles.field}>
-            <span className={styles.label}>Output</span>
-            <SettingSelect
-              ariaLabel="Output"
-              value={writesNotes(form) ? 'notes' : 'answer'}
-              onChange={(v) => setForm((f) => ({
-                ...f,
-                outputs: v === 'notes' ? [...f.outputs.filter((o) => o !== 'jnana.note'), 'jnana.note'] : f.outputs.filter((o) => o !== 'jnana.note'),
-                // Writing notes needs create_note; answering only must not carry it.
-                tools: v === 'notes' ? (f.tools.includes('create_note') ? f.tools : [...f.tools, 'create_note']) : f.tools.filter((t) => t !== 'create_note'),
-              }))}
-              options={[{ value: 'answer', label: 'Answer only' }, { value: 'notes', label: 'Writes notes for review' }]}
-            />
-          </div>
+          <details className={styles.section} open={outputsOpen} onToggle={(e) => setOutputsOpen(e.currentTarget.open)}>
+            <summary className={styles.summary}>
+              <ChevronRight size={13} className={styles.chev} aria-hidden />
+              What it can make<span className={styles.summaryNote}>{outputLabels.join(', ') || 'Answer only'}</span>
+            </summary>
+            <div className={styles.tools}>
+              {listOutputs().map((o) => {
+                const on = hasOutput(form, o.id)
+                const missing = !findTool(o.tool)
+                return (
+                  <div key={o.id} className={styles.tool}>
+                    <SettingToggle checked={on} disabled={missing && !on} onChange={(v) => toggleOutput(o, v)} label={o.label} />
+                    <span className={styles.toolDesc}>{o.summary}</span>
+                    {missing && <span className={styles.toolDesc}>{o.id === 'jnana.quiz' ? 'Turn on the Quiz plugin to use this.' : 'Not available right now.'}</span>}
+                  </div>
+                )
+              })}
+              <span className={styles.hint}>It can always answer in the chat.</span>
+            </div>
+          </details>
           <details className={styles.section} open={!def?.id}>
             <summary className={styles.summary}>
               <ChevronRight size={13} className={styles.chev} aria-hidden />
-              Tools<span className={styles.summaryNote}>{form.tools.length} on</span>
+              Tools<span className={styles.summaryNote}>{form.tools.filter((k) => !outputForTool(k)).length} on</span>
             </summary>
               <div className={styles.tools}>
                 <div className={styles.toolActions}>
-                  <button type="button" className={styles.textButton} onClick={() => set('tools', [...new Set([...catalogue.filter((t) => t.available || form.tools.includes(t.key)).map((t) => t.key), ...unknown])])}>Select all</button>
-                  <button type="button" className={styles.textButton} onClick={() => set('tools', [])}>Deselect all</button>
+                  <button type="button" className={styles.textButton} onClick={() => set('tools', [...new Set([...form.tools.filter((k) => outputForTool(k)), ...catalogue.filter((t) => t.available || form.tools.includes(t.key)).map((t) => t.key), ...unknown])])}>Select all</button>
+                  <button type="button" className={styles.textButton} onClick={() => set('tools', form.tools.filter((k) => outputForTool(k)))}>Deselect all</button>
                 </div>
                 {coreTools.map(renderTool)}
                 <details className={styles.section} open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
@@ -352,7 +361,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
                     ))}
                   </div>
                 </details>
-                {config?.chatProvider === 'ollama' && form.tools.length > 6 && (
+                {config?.chatProvider === 'ollama' && form.tools.filter((k) => !outputForTool(k)).length > 6 && (
                   <span className={styles.hint}>Local models work best with a few tools.</span>
                 )}
               </div>
@@ -407,7 +416,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
                   </div>
                 </div>
               )}
-              {form.tools.includes('save_file') && (
+              {hasOutput(form, 'jnana.file') && (
                 <div className={styles.field}>
                   <span className={styles.label} id={`${id}-filemb`}>Max file size</span>
                   <div className={styles.sliderRow}>

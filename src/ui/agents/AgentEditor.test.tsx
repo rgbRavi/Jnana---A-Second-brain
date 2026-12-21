@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react'
 
 const saveUserAgent = vi.fn()
 const setPermissionRows = vi.fn()
@@ -31,6 +31,8 @@ vi.mock('../../lib/toast', () => ({ toast: { error: (...a: unknown[]) => toastEr
 const showConfirmDialog = vi.fn()
 vi.mock('../../lib/dialog', () => ({ showConfirmDialog: (...a: unknown[]) => showConfirmDialog(...a), getDialog: () => null }))
 
+import { registerOutput } from '../../core/ai/agent/outputRegistry'
+import { registerTool } from '../../core/ai/agent/toolRegistry'
 import { AgentEditorHost } from './AgentEditor'
 import { openAgentEditor, closeAgentEditor } from './agentEditorStore'
 
@@ -165,7 +167,7 @@ describe('AgentEditor', () => {
   it('Save a file brings a Save files block: any folder, ask each time, with Add folder…', async () => {
     await setup()
     expect(screen.queryByRole('combobox', { name: /^Save files/ })).toBeNull()
-    fireEvent.click(screen.getByRole('switch', { name: /^Save a file/ }))
+    fireEvent.click(screen.getByRole('switch', { name: /^Files on your computer/ }))
     expect(screen.getByRole('combobox', { name: /^Save files/ })).toHaveTextContent('Any folder — ask each time')
     expect(screen.getByRole('button', { name: 'Add folder…' })).toBeInTheDocument()
   })
@@ -284,7 +286,7 @@ describe('AgentEditor', () => {
     await openMine()
     expect(screen.queryByText('Max file size')).toBeNull()
     expect(screen.queryByText(/MB files/)).toBeNull()
-    fireEvent.click(screen.getByRole('switch', { name: /^Save a file/ }))
+    fireEvent.click(screen.getByRole('switch', { name: /^Files on your computer/ }))
     expect(screen.getByText('Max file size')).toBeTruthy()
     expect(screen.getByText('5 MB')).toBeTruthy()
     expect(screen.getByText(/5 MB files/)).toBeTruthy()
@@ -308,25 +310,63 @@ describe('AgentEditor', () => {
     await screen.findByRole('dialog')
   }
 
-  const pickOutput = (label: string) => {
-    fireEvent.click(screen.getByRole('combobox', { name: /^Output/ }))
-    fireEvent.pointerDown(screen.getByRole('option', { name: label }))
-  }
-
-  it('a new agent starts with the read-only core tools on and Create note off', async () => {
+  it('a new agent starts with the read-only core tools on and no output', async () => {
     await setup()
     for (const n of [/^Search notes/, /^Read note/, /^Web search/, /^Read web page/]) expect(screen.getByRole('switch', { name: n })).toBeChecked()
-    expect(screen.getByRole('switch', { name: /^Create note/ })).not.toBeChecked()
+    expect(screen.getByRole('switch', { name: /^Notes/ })).not.toBeChecked()
+    expect(screen.getByText('Answer only')).toBeInTheDocument()
     expect(screen.getByText('4 on')).toBeInTheDocument()
-    expect(screen.getByText('More tools (11)')).toBeInTheDocument()
+    expect(screen.getByText('It can always answer in the chat.')).toBeInTheDocument()
   })
 
-  it('choosing Writes notes turns Create note on; Answer only turns it off', async () => {
+  it('output tools are not listed under Tools', async () => {
     await setup()
-    pickOutput('Writes notes for review')
-    expect(screen.getByRole('switch', { name: /^Create note/ })).toBeChecked()
-    pickOutput('Answer only')
-    expect(screen.getByRole('switch', { name: /^Create note/ })).not.toBeChecked()
+    expect(screen.queryByRole('switch', { name: /^Create note/ })).toBeNull()
+    expect(screen.queryByRole('switch', { name: /^Save a file/ })).toBeNull()
+  })
+
+  it('turning Notes on adds create_note and names it in the summary; off removes it', async () => {
+    saveUserAgent.mockImplementation(async (d: unknown) => d)
+    await openMine()
+    fireEvent.click(screen.getByRole('switch', { name: /^Notes/ }))
+    expect(screen.getByText('Max notes')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saveUserAgent).toHaveBeenCalledWith(expect.objectContaining({ tools: ['search_notes', 'create_note'], outputs: ['jnana.note'] })))
+  })
+
+  it('an agent with outputs: [jnana.note] opens with Notes on and Max notes', async () => {
+    render(<AgentEditorHost />)
+    act(() => openAgentEditor({ ...mine, tools: ['create_note'], outputs: ['jnana.note'] } as never))
+    await screen.findByRole('dialog')
+    expect(screen.getByRole('switch', { name: /^Notes/ })).toBeChecked()
+    expect(screen.getByText('Max notes')).toBeTruthy()
+  })
+
+  it('turning Quizzes on adds create_quiz and jnana.quiz; unregistered tool disables it with a hint', async () => {
+    saveUserAgent.mockImplementation(async (d: unknown) => d)
+    const off = registerOutput({ id: 'jnana.quiz', label: 'Quizzes', summary: 'Make quizzes for you to review', icon: 'GraduationCap', tool: 'create_quiz', storage: { note: 'quiz' } })
+    try {
+      await openMine()
+      expect(screen.getByRole('switch', { name: /^Quizzes/ })).toBeDisabled()
+      expect(screen.getByText('Turn on the Quiz plugin to use this.')).toBeInTheDocument()
+      const rm = registerTool({ id: 'jnana.create_quiz', name: 'create_quiz', label: 'Create quiz', summary: 's', source: 'Quiz', writes: true, make: () => null })
+      cleanup()
+      await openMine()
+      fireEvent.click(screen.getByRole('switch', { name: /^Quizzes/ }))
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(saveUserAgent).toHaveBeenCalledWith(expect.objectContaining({ tools: ['search_notes', 'create_quiz'], outputs: ['jnana.quiz'] })))
+      rm()
+    } finally { off() }
+  })
+
+  it('Select all and Deselect all leave output tools alone', async () => {
+    render(<AgentEditorHost />)
+    act(() => openAgentEditor({ ...mine, tools: ['create_note'], outputs: ['jnana.note'] } as never))
+    await screen.findByRole('dialog')
+    fireEvent.click(screen.getByRole('button', { name: 'Select all' }))
+    expect(screen.getByRole('switch', { name: /^Files on your computer/ })).not.toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Deselect all' }))
+    expect(screen.getByRole('switch', { name: /^Notes/ })).toBeChecked()
   })
 
   it('More tools opens after a draft that uses a non-core tool', async () => {
@@ -335,7 +375,7 @@ describe('AgentEditor', () => {
     fireEvent.change(screen.getByLabelText('Draft with AI'), { target: { value: 'x' } })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Draft' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: 'Draft' }))
-    await waitFor(() => expect(screen.getByText('More tools (11)').closest('details')).toHaveAttribute('open'))
+    await waitFor(() => expect(screen.getByText('More tools (8)').closest('details')).toHaveAttribute('open'))
   })
 
   it('Select all keeps an already-checked unavailable tool', async () => {
@@ -346,13 +386,13 @@ describe('AgentEditor', () => {
 
   it('More tools opens when an existing agent uses one', async () => {
     await openWith(['recent_notes'])
-    expect(screen.getByText('More tools (11)').closest('details')).toHaveAttribute('open')
+    expect(screen.getByText('More tools (8)').closest('details')).toHaveAttribute('open')
   })
 
   it('Select all skips tools agents cannot use; Deselect all clears', async () => {
     await setup()
     fireEvent.click(screen.getByRole('button', { name: 'Select all' }))
-    expect(screen.getByText('13 on')).toBeInTheDocument()
+    expect(screen.getByText('9 on')).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: /^Add to a note/ })).not.toBeChecked()
     fireEvent.click(screen.getByRole('button', { name: 'Deselect all' }))
     expect(screen.getByText('0 on')).toBeInTheDocument()
