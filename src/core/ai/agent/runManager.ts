@@ -31,6 +31,8 @@ let active = new Set<string>()
 let provider: AiProviderKind = 'openai'
 let inited = false
 let controllers = new Map<string, AbortController>()
+// things agents drafted this session (agents, skills), per run; only for the finish toast
+const made = new Map<string, number>()
 let saves = new Map<string, Promise<void>>()
 let asks = new Map<string, { id: string; canAlways: boolean; settle: (c: 'once' | 'always' | 'deny') => void }>()
 const listeners = new Set<() => void>()
@@ -348,7 +350,7 @@ async function execute(id: string): Promise<void> {
       makePermit(id, current, ctrl.signal, asked),
       makeStartAgent(id, def, current, ctrl.signal, asked),
       ctrl.signal,
-      { runId: id, onFileSaved: (f) => { savedFile = f } },
+      { runId: id, vaultId: run.vaultId, onFileSaved: (f) => { savedFile = f }, onOutput: () => { made.set(id, (made.get(id) ?? 0) + 1) } },
     )
     const skills = (await listPresets('skill')).filter((s) => run.skillIds.includes(s.id))
     const system = [buildPresetSystem(undefined, skills), def.instructions].filter(Boolean).join('\n\n')
@@ -387,7 +389,8 @@ async function execute(id: string): Promise<void> {
     if (error != null) patch(id, { status: 'failed', error })
     else if (ctrl.signal.aborted) patch(id, { status: 'cancelled' })
     else {
-      const bare = cur.stepCount === 0 && cur.noteCount === 0
+      const things = cur.noteCount + (made.get(id) ?? 0)
+      const bare = cur.stepCount === 0 && things === 0
       patch(id, {
         status: 'done',
         answer: bare ? `The model answered without using tools — it may not support tool calling.\n\n${cur.answer}` : cur.answer,
@@ -398,14 +401,16 @@ async function execute(id: string): Promise<void> {
     else if (!ctrl.signal.aborted) {
       const chatId = cur.conversationId
       const openChat = chatId ? { label: 'Open chat', onClick: () => eventBus.emit('agent:openChat', { conversationId: chatId }) } : undefined
-      if (cur.noteCount === 0) toast.success(`${name} finished \u2014 no notes were written.`, undefined, openChat)
+      const n = cur.noteCount + (made.get(id) ?? 0)
+      if (n === 0) toast.success(`${name} finished \u2014 no notes were written.`, undefined, openChat)
       else {
-        toast.success(`${name} finished \u2014 ${cur.noteCount === 1 ? '1 note' : `${cur.noteCount} notes`} to review`, undefined,
+        toast.success(`${name} finished \u2014 ${n === 1 ? '1 thing' : `${n} things`} to review`, undefined,
           openChat ?? { label: 'Review', onClick: () => eventBus.emit('rail:open', { id: 'agent-runs' }) })
       }
     }
   }
   controllers.delete(id)
+  made.delete(id)
   active.delete(id)
   pump()
 }

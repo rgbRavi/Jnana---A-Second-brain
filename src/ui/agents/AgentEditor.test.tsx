@@ -318,7 +318,7 @@ describe('AgentEditor', () => {
     for (const n of [/^Search notes/, /^Read note/, /^Web search/, /^Read web page/]) expect(screen.getByRole('switch', { name: n })).toBeChecked()
     expect(screen.getByRole('switch', { name: /^Create note/ })).not.toBeChecked()
     expect(screen.getByText('4 on')).toBeInTheDocument()
-    expect(screen.getByText('More tools (9)')).toBeInTheDocument()
+    expect(screen.getByText('More tools (11)')).toBeInTheDocument()
   })
 
   it('choosing Writes notes turns Create note on; Answer only turns it off', async () => {
@@ -335,7 +335,7 @@ describe('AgentEditor', () => {
     fireEvent.change(screen.getByLabelText('Draft with AI'), { target: { value: 'x' } })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Draft' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: 'Draft' }))
-    await waitFor(() => expect(screen.getByText('More tools (9)').closest('details')).toHaveAttribute('open'))
+    await waitFor(() => expect(screen.getByText('More tools (11)').closest('details')).toHaveAttribute('open'))
   })
 
   it('Select all keeps an already-checked unavailable tool', async () => {
@@ -346,13 +346,13 @@ describe('AgentEditor', () => {
 
   it('More tools opens when an existing agent uses one', async () => {
     await openWith(['recent_notes'])
-    expect(screen.getByText('More tools (9)').closest('details')).toHaveAttribute('open')
+    expect(screen.getByText('More tools (11)').closest('details')).toHaveAttribute('open')
   })
 
   it('Select all skips tools agents cannot use; Deselect all clears', async () => {
     await setup()
     fireEvent.click(screen.getByRole('button', { name: 'Select all' }))
-    expect(screen.getByText('11 on')).toBeInTheDocument()
+    expect(screen.getByText('13 on')).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: /^Add to a note/ })).not.toBeChecked()
     fireEvent.click(screen.getByRole('button', { name: 'Deselect all' }))
     expect(screen.getByText('0 on')).toBeInTheDocument()

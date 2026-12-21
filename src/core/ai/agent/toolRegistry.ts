@@ -11,6 +11,7 @@ import { findPermission, ToolInputError } from './permissions'
 import type { WebToolState } from './webTools'
 import type { StagedNoteTarget } from './stagedNoteTool'
 import { BUILTIN_TOOLS } from './builtinTools'
+import { setToolLabeler } from './itemOutputs'
 
 /** `confirm`: always ask the user (once only), even where this agent's rows say allow — e.g. replacing a file.
  *  `preview`: what the call would write, shown on the ask card; in memory only, never persisted. */
@@ -45,6 +46,10 @@ export interface ToolEnv {
   runId?: string
   /** agent mode: a save_file call wrote a file (recorded on that call's step) */
   onFileSaved?: (f: SavedFile) => void
+  /** agent mode: the vault the run belongs to */
+  vaultId?: string
+  /** agent mode: an output item (agent, skill) was drafted; counted for the finish toast */
+  onOutput?: () => void
 }
 
 export const STOPPED = 'The run was stopped.'
@@ -158,3 +163,4 @@ export const agentToolCatalogue = (): CatalogueEntry[] =>
   }))
 
 for (const part of BUILTIN_TOOLS) registerTool(part)
+setToolLabeler((k) => findTool(k)?.label)

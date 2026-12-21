@@ -10,6 +10,7 @@ import { makeStagedNoteTool } from './stagedNoteTool'
 import { ToolInputError } from './permissions'
 import { closestApps, openApp, openPath, resolveApp, resolveOpenPath, resolveSavePath, saveFile, type AppEntry } from '../../apps'
 import type { ToolEnv, ToolPart } from './toolRegistry'
+import { ITEM_TOOLS } from './itemOutputs'
 
 const native = (name: string): AgentTool => NATIVE_TOOLS.find((t) => t.def.name === name)!
 const HINT = 'Changes to existing notes come in a later update.'
@@ -219,4 +220,5 @@ export const BUILTIN_TOOLS: ToolPart[] = [
     make: (env) => (env.mode === 'agent' && env.startAgent ? startAgentTool(env.startAgent) : null),
     permissions: [{ id: 'jnana.startAgent', target: agentTarget }],
   }),
+  ...ITEM_TOOLS,
 ]

@@ -22,7 +22,7 @@ export function backgroundTools(
   permit?: ToolEnv['permit'],
   agents?: Pick<ToolEnv, 'startAgent' | 'startAgentBlocked'>,
   signal?: AbortSignal,
-  files?: Pick<ToolEnv, 'runId' | 'onFileSaved'>,
+  files?: Pick<ToolEnv, 'runId' | 'onFileSaved' | 'vaultId' | 'onOutput'>,
 ): { tools: AgentTool[]; systemExtra: string } {
   const web = def.tools.includes('web_search') && hasWebSearch(config)
   // ponytail: web_search implies read_page (today's behaviour); drop once agents always pick both.
