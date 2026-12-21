@@ -26,7 +26,7 @@ export const quizPlugin: Plugin = {
   init(ctx) {
     quizLog.bind(ctx.log)
     offAgentParts?.()
-    offAgentParts = registerQuizAgentParts()
+    offAgentParts = registerQuizAgentParts(QUIZ_NOTE_KIND)
     ctx.registerNoteType({
       id: QUIZ_NOTE_KIND,
       label: 'Quiz',

@@ -14,6 +14,7 @@ import { findOutput } from '../../core/ai/agent/outputRegistry'
 import { findTool, type ToolEnv } from '../../core/ai/agent/toolRegistry'
 import { generateQuiz } from '../../core/ai/quiz'
 import { generateOpenQuiz } from '../../core/ai/quizOpen'
+import { FatalToolError } from '../../core/ai/agent/tools'
 import { registerQuizAgentParts } from './agentTool'
 
 const q = (i: number) => ({ format: 'mcq', prompt: `Q${i}`, options: ['a', 'b'], answer: 0 }) as never
@@ -22,7 +23,7 @@ const env = (over: Partial<ToolEnv> = {}) =>
 const ctx = { notes: [], config: {} } as never
 
 let off: () => void
-beforeEach(() => { vi.clearAllMocks(); off = registerQuizAgentParts() })
+beforeEach(() => { vi.clearAllMocks(); off = registerQuizAgentParts('quiz') })
 afterEach(() => off())
 
 describe('create_quiz', () => {
@@ -53,12 +54,28 @@ describe('create_quiz', () => {
     const r = await findTool('create_quiz')!.make(env({ vaultId: undefined }))!.run({ topic: 'X' }, ctx)
     expect(r).toMatch(/vault/)
   })
+  it('retries a taken title with a number', async () => {
+    vi.mocked(generateQuiz).mockResolvedValue({ questions: [q(1)] } as never)
+    vi.mocked(createStagedNote).mockRejectedValueOnce(new Error('A note titled "Quiz — X" already exists'))
+    const r = await findTool('create_quiz')!.make(env())!.run({ topic: 'X' }, ctx)
+    expect(r).toContain('Quiz — X (2)')
+    expect(vi.mocked(createStagedNote).mock.calls[1][1]).toBe('Quiz — X (2)')
+  })
+  it('throws fatal when the folder is gone', async () => {
+    vi.mocked(generateQuiz).mockResolvedValue({ questions: [q(1)] } as never)
+    vi.mocked(createStagedNote).mockRejectedValueOnce(new Error('Review folder no longer exists'))
+    await expect(findTool('create_quiz')!.make(env())!.run({ topic: 'X' }, ctx)).rejects.toBeInstanceOf(FatalToolError)
+  })
+  it('reports provider errors', async () => {
+    vi.mocked(generateQuiz).mockRejectedValue(new Error('boom'))
+    expect(await findTool('create_quiz')!.make(env())!.run({ topic: 'X' }, ctx)).toBe('No quiz made: boom')
+  })
   it('unregisters cleanly', () => {
     expect(findOutput('jnana.quiz')).toBeDefined()
     off()
     expect(findTool('create_quiz')).toBeUndefined()
     expect(findOutput('jnana.quiz')).toBeUndefined()
     expect(validateAgentDefinition({ name: 'A', description: '', instructions: 'x', tools: [], outputs: ['jnana.quiz'], limits: { maxSteps: 5 } }).ok).toBe(true)
-    off = registerQuizAgentParts()
+    off = registerQuizAgentParts('quiz')
   })
 })
