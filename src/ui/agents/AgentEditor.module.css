@@ -104,6 +104,26 @@
   gap: 2px;
 }
 
+.toolActions {
+  display: flex;
+  gap: var(--space-md);
+}
+
+.textButton {
+  padding: 0;
+  background: none;
+  border: none;
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.textButton:hover {
+  color: var(--text-1);
+  text-decoration: underline;
+}
+
 .toolDesc {
   margin-left: 2.6rem;
   font-size: 0.76rem;

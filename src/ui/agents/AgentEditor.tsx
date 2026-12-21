@@ -3,7 +3,7 @@
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronRight, Sparkles } from 'lucide-react'
-import { agentToolCatalogue } from '../../core/ai/agent/toolRegistry'
+import { agentToolCatalogue, findTool, type CatalogueEntry } from '../../core/ai/agent/toolRegistry'
 import { agentFingerprint, validateAgentDefinition } from '../../core/ai/agent/agentDefinition'
 import { draftAgent } from '../../core/ai/agent/draftAgent'
 import { isGranted, saveUserAgent, setGranted } from '../../core/ai/agent/agentStore'
@@ -41,7 +41,7 @@ const toForm = (d?: AgentDefinition): Form => ({
   icon: d?.icon ?? 'Bot',
   description: d?.description ?? '',
   instructions: d?.instructions ?? '',
-  tools: d?.tools ?? [],
+  tools: d?.tools ?? agentToolCatalogue().filter((t) => t.core && t.available).map((t) => t.key),
   output: d?.output === 'notes' ? 'notes' : 'answer',
   maxSteps: d?.limits.maxSteps ?? 20,
   maxNotes: d?.limits.maxNotes ?? DEFAULT_MAX_NOTES,
@@ -67,6 +67,11 @@ export function AgentEditorHost() {
 function AgentEditor({ def }: { def?: AgentDefinition }) {
   const initial = useRef(JSON.stringify(toForm(def))).current
   const [form, setForm] = useState<Form>(() => toForm(def))
+  // Open from the start when the agent already uses a tool that lives under More tools.
+  const [moreOpen, setMoreOpen] = useState(() => {
+    const core = new Set(agentToolCatalogue().filter((t) => t.core).map((t) => t.key))
+    return form.tools.some((k) => !core.has(k))
+  })
   const [errors, setErrors] = useState<string[]>([])
   const [describe, setDescribe] = useState('')
   const [draftErrors, setDraftErrors] = useState<string[]>([])
@@ -150,8 +155,25 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
     }
   }
 
-  const known = new Set(agentToolCatalogue().map((t) => t.key))
+  const catalogue = agentToolCatalogue()
+  const known = new Set(catalogue.map((t) => t.key))
   const unknown = form.tools.filter((t) => !known.has(t))
+  const coreTools = catalogue.filter((t) => t.core)
+  const moreTools = catalogue.filter((t) => !t.core)
+  const renderTool = (t: CatalogueEntry) => {
+    const checked = form.tools.includes(t.key)
+    return (
+      <div key={t.key} className={styles.tool} title={t.available ? undefined : findTool(t.key)?.unavailableHint}>
+        <SettingToggle
+          checked={checked}
+          disabled={!t.available && !checked}
+          onChange={(v) => toggleTool(t.key, v)}
+          label={<>{t.label}{t.writes && <span className={styles.badge}>writes</span>}</>}
+        />
+        <span className={styles.toolDesc}>{t.summary}</span>
+      </div>
+    )
+  }
   const toggleTool = (name: string, on: boolean) =>
     set('tools', on ? [...form.tools, name] : form.tools.filter((t) => t !== name))
   const aiOff = !config?.enabled
@@ -229,30 +251,32 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
               Tools<span className={styles.summaryNote}>{form.tools.length} on</span>
             </summary>
               <div className={styles.tools}>
-                {agentToolCatalogue().map((t) => {
-                  const checked = form.tools.includes(t.key)
-                  const blocked = !t.available && !checked
-                  return (
-                    <div key={t.key} className={styles.tool} title={t.available ? undefined : 'Changes to existing notes come in a later update.'}>
-                      <SettingToggle
-                        checked={checked}
-                        disabled={blocked}
-                        onChange={(v) => toggleTool(t.key, v)}
-                        label={<>{t.key}{t.writes && <span className={styles.badge}>writes</span>}</>}
-                      />
-                      <span className={styles.toolDesc}>{t.summary}</span>
-                    </div>
-                  )
-                })}
-                {unknown.map((name) => (
-                  <div key={name} className={styles.tool}>
-                    <SettingToggle
-                      checked
-                      onChange={() => toggleTool(name, false)}
-                      label={<>{name}<span className={styles.badge}>Not available</span></>}
-                    />
+                <div className={styles.toolActions}>
+                  <button type="button" className={styles.textButton} onClick={() => set('tools', [...catalogue.filter((t) => t.available).map((t) => t.key), ...unknown])}>Select all</button>
+                  <button type="button" className={styles.textButton} onClick={() => set('tools', [])}>Deselect all</button>
+                </div>
+                {coreTools.map(renderTool)}
+                <details className={styles.section} open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
+                  <summary className={styles.summary}>
+                    <ChevronRight size={13} className={styles.chev} aria-hidden />
+                    More tools ({moreTools.length})
+                  </summary>
+                  <div className={styles.tools}>
+                    {moreTools.map(renderTool)}
+                    {unknown.map((name) => (
+                      <div key={name} className={styles.tool}>
+                        <SettingToggle
+                          checked
+                          onChange={() => toggleTool(name, false)}
+                          label={<>{name}<span className={styles.badge}>Not available</span></>}
+                        />
+                      </div>
+                    ))}
                   </div>
-                ))}
+                </details>
+                {config?.chatProvider === 'ollama' && form.tools.length > 6 && (
+                  <span className={styles.hint}>Local models work best with a few tools.</span>
+                )}
               </div>
           </details>
 

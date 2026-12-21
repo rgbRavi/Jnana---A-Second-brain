@@ -17,7 +17,8 @@ const saveTextFile = vi.fn()
 vi.mock('../../core/saveCsv', () => ({ saveTextFile: (...a: unknown[]) => saveTextFile(...a) }))
 const draftAgent = vi.fn()
 vi.mock('../../core/ai/agent/draftAgent', () => ({ draftAgent: (...a: unknown[]) => draftAgent(...a) }))
-vi.mock('../../core/ai/config', () => ({ loadAiConfig: () => Promise.resolve({ enabled: true }) }))
+let aiConfig: Record<string, unknown> = { enabled: true }
+vi.mock('../../core/ai/config', () => ({ loadAiConfig: () => Promise.resolve(aiConfig) }))
 const showConfirmDialog = vi.fn()
 vi.mock('../../lib/dialog', () => ({ showConfirmDialog: (...a: unknown[]) => showConfirmDialog(...a), getDialog: () => null }))
 
@@ -38,6 +39,7 @@ describe('AgentEditor', () => {
     setGranted.mockReset()
     deleteUserAgent.mockReset()
     saveTextFile.mockReset()
+    aiConfig = { enabled: true }
     act(() => closeAgentEditor())
   })
 
@@ -123,10 +125,12 @@ describe('AgentEditor', () => {
 
   it('shows the web search slider only while web_search is checked', async () => {
     await setup()
-    expect(screen.queryByText('Max web searches')).toBeNull()
-    fireEvent.click(screen.getByRole('switch', { name: /web_search/ }))
     expect(screen.getByText('Max web searches')).toBeTruthy()
-    expect(screen.queryByText('Max page reads')).toBeNull()
+    fireEvent.click(screen.getByRole('switch', { name: /^Web search/ }))
+    expect(screen.queryByText('Max web searches')).toBeNull()
+    fireEvent.click(screen.getByRole('switch', { name: /^Web search/ }))
+    expect(screen.getByText('Max web searches')).toBeTruthy()
+    expect(screen.getByText('Max page reads')).toBeTruthy()
   })
 
   it('focuses the Name field on open', async () => {
@@ -136,7 +140,46 @@ describe('AgentEditor', () => {
 
   it('append_to_note is disabled', async () => {
     await setup()
-    expect(screen.getByRole('switch', { name: /append_to_note/ })).toBeDisabled()
+    expect(screen.getByRole('switch', { name: /^Add to a note/ })).toBeDisabled()
+  })
+
+  const openWith = async (tools: string[]) => {
+    render(<AgentEditorHost />)
+    act(() => openAgentEditor({ ...mine, tools } as never))
+    await screen.findByRole('dialog')
+  }
+
+  it('a new agent starts with the core tools on', async () => {
+    await setup()
+    for (const n of [/^Search notes/, /^Read note/, /^Create note/, /^Web search/, /^Read web page/]) expect(screen.getByRole('switch', { name: n })).toBeChecked()
+    expect(screen.getByText('More tools (5)')).toBeInTheDocument()
+  })
+
+  it('More tools opens when an existing agent uses one', async () => {
+    await openWith(['recent_notes'])
+    expect(screen.getByText('More tools (5)').closest('details')).toHaveAttribute('open')
+  })
+
+  it('Select all skips tools agents cannot use; Deselect all clears', async () => {
+    await setup()
+    fireEvent.click(screen.getByRole('button', { name: 'Select all' }))
+    expect(screen.getByText('7 on')).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: /^Add to a note/ })).not.toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Deselect all' }))
+    expect(screen.getByText('0 on')).toBeInTheDocument()
+  })
+
+  it('warns local-model users past six tools', async () => {
+    aiConfig = { enabled: true, chatProvider: 'ollama' }
+    await setup()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Draft' })).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: 'Select all' }))
+    expect(await screen.findByText('Local models work best with a few tools.')).toBeInTheDocument()
+  })
+
+  it('keeps unknown stored tools visible as Not available', async () => {
+    await openWith(['search_notes', 'p.gone'])
+    expect(screen.getByText('p.gone')).toBeInTheDocument()
   })
 
   it('Esc with edits asks for confirmation', async () => {
