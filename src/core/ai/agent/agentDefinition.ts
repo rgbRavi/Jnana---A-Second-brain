@@ -24,6 +24,7 @@ export function validateAgentDefinition(raw: unknown): DefinitionResult {
   if (lim.maxSearches !== undefined && !isInt(lim.maxSearches, 1, 50)) errors.push('Max web searches must be a whole number from 1 to 50.')
   if (lim.maxReads !== undefined && !isInt(lim.maxReads, 1, 100)) errors.push('Max page reads must be a whole number from 1 to 100.')
   if (lim.maxAgentStarts !== undefined && !isInt(lim.maxAgentStarts, 1, 10)) errors.push('Max agents started must be a whole number from 1 to 10.')
+  if (lim.maxFileMB !== undefined && !isInt(lim.maxFileMB, 1, 50)) errors.push('Max file size must be a whole number from 1 to 50 MB.')
   if (r.output === 'changes' || r.output === 'files') errors.push("Changes and files outputs aren't available yet.")
   else if (r.output !== 'answer' && r.output !== 'notes') errors.push('Output must be "answer" or "notes".')
   if (errors.length) return { ok: false, errors }
@@ -41,7 +42,7 @@ export function validateAgentDefinition(raw: unknown): DefinitionResult {
     runs: ['chat', 'background'],
     limits: { maxSteps: lim.maxSteps },
   }
-  for (const k of ['maxNotes', 'maxSearches', 'maxReads', 'maxAgentStarts'] as const) if (lim[k] !== undefined) def.limits[k] = lim[k]
+  for (const k of ['maxNotes', 'maxSearches', 'maxReads', 'maxAgentStarts', 'maxFileMB'] as const) if (lim[k] !== undefined) def.limits[k] = lim[k]
   if (typeof r.model === 'string' && r.model) def.model = r.model
   if (typeof r.template === 'string' && r.template) def.template = r.template
   return { ok: true, def }
@@ -65,7 +66,8 @@ export function parseAgentFile(text: string): DefinitionResult {
 }
 
 /** What a standing approval covers: tools and limits. Editing either voids the grant. */
-// maxAgentStarts is appended only when set, so grants saved before it existed keep their fingerprint.
+// maxAgentStarts and maxFileMB are appended only when set, so grants saved before them keep their fingerprint.
 export const agentFingerprint = (def: AgentDefinition): string =>
   JSON.stringify([[...def.tools].sort(), def.limits.maxSteps, def.limits.maxNotes ?? null, def.limits.maxSearches ?? null, def.limits.maxReads ?? null,
-    ...(def.limits.maxAgentStarts !== undefined ? [def.limits.maxAgentStarts] : [])])
+    ...(def.limits.maxAgentStarts !== undefined ? [def.limits.maxAgentStarts] : []),
+    ...(def.limits.maxFileMB !== undefined ? [{ maxFileMB: def.limits.maxFileMB }] : [])])

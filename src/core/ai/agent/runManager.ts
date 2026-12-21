@@ -16,6 +16,7 @@ import { buildPresetSystem, listPresets } from '../../aiWorkspace'
 import type { AiProviderKind } from '../../../types'
 import { loadAiConfig } from '../config'
 import { agentById, type AgentDefinition, type AgentRun, type AskRequest } from './agents'
+import { deleteFileBackups, undoSavedFile, type SavedFile } from '../../apps'
 import { decide, permissionFingerprint, permissionRows, RUN_WITHOUT_ASKING, setPermissionRows } from './agentPermissions'
 import { agentFingerprint } from './agentDefinition'
 import { isGranted } from './agentStore'
@@ -286,6 +287,15 @@ export async function resumeRun(id: string): Promise<void> {
   pump()
 }
 
+/** Undo the file step `stepIndex` saved. Throws Rust's reason (e.g. the file changed since); then nothing changes. */
+export async function undoRunFile(runId: string, stepIndex: number): Promise<void> {
+  const file = find(runId)?.steps[stepIndex]?.file
+  if (!file || file.undone || isRunActive(runId)) return
+  await undoSavedFile(file)
+  const c = find(runId)
+  if (c) patch(runId, { steps: c.steps.map((s, i) => (i === stepIndex && s.file ? { ...s, file: { ...s.file, undone: true } } : s)) })
+}
+
 export async function discardRun(id: string): Promise<void> {
   const run = find(id)
   if (run?.reviewFolderId && (await listStagedNotes(run.reviewFolderId)).length > 0) await discardReviewFolder(run.reviewFolderId)
@@ -294,6 +304,8 @@ export async function discardRun(id: string): Promise<void> {
 
 export async function forgetRun(id: string): Promise<void> {
   await deleteAgentRun(id)
+  // The run's files can't be undone once it is gone; a failed cleanup is pruned at startup.
+  await deleteFileBackups(id).catch((e) => log.error('Deleting file backups failed', e))
   runs = runs.filter((r) => r.id !== id)
   emit()
 }
@@ -316,6 +328,8 @@ async function execute(id: string): Promise<void> {
       patch(id, { reviewFolderId: folderId })
     }
     const asked = new Set<string>()
+    // Tool calls run one at a time, so a file saved now belongs to the next step recorded.
+    let savedFile: SavedFile | undefined
     const startFp = agentFingerprint(def)
     const current: Current = () => {
       const now = agentById(def.id)
@@ -334,6 +348,7 @@ async function execute(id: string): Promise<void> {
       makePermit(id, current, ctrl.signal, asked),
       makeStartAgent(id, def, current, ctrl.signal, asked),
       ctrl.signal,
+      { runId: id, onFileSaved: (f) => { savedFile = f } },
     )
     const skills = (await listPresets('skill')).filter((s) => run.skillIds.includes(s.id))
     const system = [buildPresetSystem(undefined, skills), def.instructions].filter(Boolean).join('\n\n')
@@ -346,7 +361,9 @@ async function execute(id: string): Promise<void> {
           maxSteps: def.limits.maxSteps - cur.stepCount,
           onStep: (s) => {
             const c = find(id)
-            if (c) patch(id, { steps: [...c.steps, { tool: s.tool, thought: s.thought, at: Date.now(), label: stepLabel(s) }], stepCount: c.stepCount + 1 })
+            const file = savedFile
+            savedFile = undefined
+            if (c) patch(id, { steps: [...c.steps, { tool: s.tool, thought: s.thought, at: Date.now(), label: stepLabel(s), ...(file && { file }) }], stepCount: c.stepCount + 1 })
           },
           onCheckpoint: (messages) => { patch(id, { transcript: messages }) },
         })

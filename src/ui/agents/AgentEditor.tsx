@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronRight, Sparkles, X } from 'lucide-react'
 import { agentToolCatalogue, findTool, type CatalogueEntry } from '../../core/ai/agent/toolRegistry'
 import { validateAgentDefinition } from '../../core/ai/agent/agentDefinition'
+import { DEFAULT_MAX_FILE_MB } from '../../core/ai/agent/builtinTools'
 import { draftAgent } from '../../core/ai/agent/draftAgent'
 import { getAgents, saveUserAgent } from '../../core/ai/agent/agentStore'
 import { permissionFingerprint, permissionRows, RUN_WITHOUT_ASKING, setPermissionRows, type PermissionRow } from '../../core/ai/agent/agentPermissions'
@@ -34,6 +35,7 @@ interface Form {
   maxSearches: number
   maxReads: number
   maxAgentStarts: number
+  maxFileMB: number
 }
 
 const DEFAULT_MAX_NOTES = 12
@@ -53,6 +55,7 @@ const toForm = (d?: AgentDefinition): Form => ({
   maxSearches: d?.limits.maxSearches ?? DEFAULT_MAX_SEARCHES,
   maxReads: d?.limits.maxReads ?? DEFAULT_MAX_READS,
   maxAgentStarts: d?.limits.maxAgentStarts ?? DEFAULT_MAX_AGENT_STARTS,
+  maxFileMB: d?.limits.maxFileMB ?? DEFAULT_MAX_FILE_MB,
 })
 
 type Choice = 'ask' | 'allow'
@@ -90,6 +93,7 @@ const limitsOf = (f: Form): AgentDefinition['limits'] => ({
   ...(f.tools.includes('web_search') && { maxSearches: f.maxSearches }),
   ...(f.tools.includes('read_page') && { maxReads: f.maxReads }),
   ...(f.tools.includes('start_agent') && { maxAgentStarts: f.maxAgentStarts }),
+  ...(f.tools.includes('save_file') && { maxFileMB: f.maxFileMB }),
 })
 
 /** Renders the agent editor modal. Mount once near the root (next to DialogHost). */
@@ -242,6 +246,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
     form.tools.includes('web_search') && `${form.maxSearches} searches`,
     form.tools.includes('read_page') && `${form.maxReads} reads`,
     form.tools.includes('start_agent') && `${form.maxAgentStarts} agents`,
+    form.tools.includes('save_file') && `${form.maxFileMB} MB files`,
   ].filter(Boolean).join(' · ')
 
   return (
@@ -391,6 +396,15 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
                   <div className={styles.sliderRow}>
                     <SettingSlider labelledBy={`${id}-starts`} min={1} max={10} value={form.maxAgentStarts} onChange={(v) => set('maxAgentStarts', v)} />
                     <span className={styles.sliderValue}>{form.maxAgentStarts}</span>
+                  </div>
+                </div>
+              )}
+              {form.tools.includes('save_file') && (
+                <div className={styles.field}>
+                  <span className={styles.label} id={`${id}-filemb`}>Max file size</span>
+                  <div className={styles.sliderRow}>
+                    <SettingSlider labelledBy={`${id}-filemb`} min={1} max={50} value={form.maxFileMB} onChange={(v) => set('maxFileMB', v)} />
+                    <span className={styles.sliderValue}>{`${form.maxFileMB} MB`}</span>
                   </div>
                 </div>
               )}

@@ -10,7 +10,8 @@ import { useAgentRuns } from '../../hooks/useAgentRuns'
 import { useAgents } from '../../hooks/useAgents'
 import { useFolders } from '../../hooks/useFolders'
 import { useNotesContext } from '../../context/NotesContext'
-import { answerAsk, discardRun, resumeRun } from '../../core/ai/agent/runManager'
+import { answerAsk, discardRun, resumeRun, undoRunFile } from '../../core/ai/agent/runManager'
+import { openPath, type SavedFile } from '../../core/apps'
 import { listStagedNotes } from '../../core/agentRuns'
 import type { AgentRun } from '../../core/ai/agent/agents'
 import { eventBus } from '../../lib/eventBus'
@@ -35,6 +36,60 @@ const statusText = (r: AgentRun): string =>
   })[r.status]
 
 const keepFocus = (e: MouseEvent) => e.preventDefault()
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
+const baseName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p
+
+const PREVIEW_LINES = 20
+const PREVIEW_CAP = 200 * 1024
+
+const formatBytes = (n: number): string =>
+  n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1024 * 1024)).toFixed(1)} MB`
+
+/** What a save would write, as plain text: the first lines, with Show all for the rest. */
+function ContentPreview({ text, bytes }: { text: string; bytes: number }) {
+  const [all, setAll] = useState(false)
+  const lines = text.replace(/\n$/, '').split('\n')
+  const more = lines.length > PREVIEW_LINES
+  let shown = all || !more ? text : lines.slice(0, PREVIEW_LINES).join('\n')
+  if (shown.length > PREVIEW_CAP) shown = `${shown.slice(0, PREVIEW_CAP)}\n… (truncated)`
+  return (
+    <div className={styles.preview}>
+      <pre className={styles.previewText}>{shown}</pre>
+      <div className={styles.previewMeta}>
+        <span>{`${plural(lines.length, 'line')} · ${formatBytes(bytes)}`}</span>
+        {more && (
+          <button type="button" className={styles.textBtn} onMouseDown={keepFocus} aria-expanded={all} onClick={() => setAll((a) => !a)}>
+            {all ? 'Show less' : 'Show all'}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function FileRow({ runId, stepIndex, file, busy }: { runId: string; stepIndex: number; file: SavedFile; busy: boolean }) {
+  const name = baseName(file.path)
+  const open = () => openPath(file.path).catch((e) => toast.error(errText(e)))
+  const undo = async () => {
+    const ok = await showConfirmDialog(file.created
+      ? { title: `Delete ${name}?`, message: 'This deletes the file the agent saved.', confirmLabel: 'Delete', danger: true }
+      : { title: `Restore the previous ${name}?`, message: 'This puts back the file as it was before the agent saved over it.', confirmLabel: 'Restore' })
+    if (!ok) return
+    try { await undoRunFile(runId, stepIndex) } catch (e) { toast.error(errText(e)) }
+  }
+  return (
+    <div className={styles.file}>
+      <span className={styles.fileName} title={file.path}>{name}</span>
+      <span className={styles.tag}>{file.created ? 'new' : 'replaced'}</span>
+      {file.undone ? <span className={styles.muted}>Undone</span> : (
+        <div className={styles.actions}>
+          <button type="button" className={styles.btn} onMouseDown={keepFocus} onClick={() => void open()}>Open</button>
+          {!busy && <button type="button" className={styles.btn} onMouseDown={keepFocus} onClick={() => void undo()}>Undo</button>}
+        </div>
+      )}
+    </div>
+  )
+}
 
 export function AgentRunMessage({ runId }: { runId: string }) {
   const runs = useAgentRuns()
@@ -96,6 +151,7 @@ export function AgentRunMessage({ runId }: { runId: string }) {
     if (ok) await attempt(() => discardRun(run.id), 'discard the run')
   }
 
+  const files = run.steps.flatMap((s, i) => (s.file ? [{ i, file: s.file }] : []))
   const askId = run.ask?.id ?? ''
   const answer = (choice: 'once' | 'always' | 'deny') => attempt(() => answerAsk(run.id, askId, choice), 'send your answer')
 
@@ -110,6 +166,7 @@ export function AgentRunMessage({ runId }: { runId: string }) {
       {run.ask && (
         <div className={styles.ask} role="group" aria-label="Permission request">
           <span>{def?.name ?? 'Agent'} wants to {run.ask.action}.</span>
+          {run.ask.target?.preview && <ContentPreview key={run.ask.id} {...run.ask.target.preview} />}
           <div className={styles.actions}>
             <button type="button" className={styles.btn} onMouseDown={keepFocus} onClick={() => void answer('once')}>Allow once</button>
             {run.ask.canAlways && <button type="button" className={styles.btn} onMouseDown={keepFocus} onClick={() => void answer('always')}>Always allow</button>}
@@ -121,6 +178,14 @@ export function AgentRunMessage({ runId }: { runId: string }) {
         <AgentSteps steps={run.steps.map((s) => ({ tool: s.tool, thought: s.thought, args: {}, result: '', label: s.label }))} live={live} />
       )}
       {run.answer && <MarkdownLite content={run.answer} />}
+      {files.length > 0 && (
+        <div className={styles.files} role="group" aria-label="Saved files">
+          <span className={styles.filesHead}>Files</span>
+          {files.map(({ i, file }) => (
+            <FileRow key={i} runId={run.id} stepIndex={i} file={file} busy={live || run.status === 'waiting'} />
+          ))}
+        </div>
+      )}
       {folder && staged > 0 && (
         <div className={styles.review}>
           <span>{plural(staged, 'note')} waiting for review</span>

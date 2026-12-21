@@ -265,7 +265,7 @@ pub struct SavePath {
 }
 
 const NO_SAVE: &str = "Jnana doesn't save programs or scripts.";
-const MAX_SAVE: usize = 1024 * 1024;
+const MB: usize = 1024 * 1024;
 
 /// A name Windows would quietly rewrite or treat as a device/stream: `x.exe.` and `x.exe ` are
 /// saved as `x.exe`, `a.txt:s` writes a hidden stream, `CON`/`nul.txt` are devices.
@@ -331,23 +331,151 @@ pub fn resolve_save_path(path: String) -> Result<SavePath, String> {
     check_save(&path)
 }
 
-/// Save UTF-8 text. Re-checks the path; replaces an existing file only when `overwrite`.
-#[tauri::command]
-pub fn save_file(path: String, content: String, overwrite: bool) -> Result<(), String> {
-    let target = check_save(&path)?;
+#[derive(Serialize, Debug, PartialEq)]
+pub struct SaveResult {
+    /// SHA-256 (hex) of the bytes written: Undo acts only while the file still has them.
+    pub hash: String,
+    /// File name (never a path) of the copy of the file this save replaced.
+    pub backup: Option<String>,
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+/// A plain name (`[A-Za-z0-9-]`) that can only ever be a file directly in the backups folder.
+fn plain_name(s: &str, max: usize) -> bool {
+    !s.is_empty() && s.len() <= max && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+fn backups_dir() -> PathBuf {
+    crate::db::data_dir().join("agent-file-backups")
+}
+
+fn save_to(backups: &Path, path: &str, content: &str, overwrite: bool, max_bytes: u64, run_id: &str) -> Result<SaveResult, String> {
+    if !plain_name(run_id, 64) {
+        return Err("Couldn't save that file.".into());
+    }
+    let target = check_save(path)?;
     if target.exists && !overwrite {
         return Err("That file already exists.".into());
     }
-    if content.len() > MAX_SAVE {
-        return Err("That file is too large to save (1 MB limit).".into());
+    let limit = max_bytes.clamp(MB as u64, 50 * MB as u64);
+    if content.len() as u64 > limit {
+        return Err(format!("That file is too large to save ({} MB limit).", limit.div_ceil(MB as u64)));
     }
-    std::fs::write(&target.path, content).map_err(|_| "Couldn't save that file.".to_string())?;
+    let backup = if target.exists { Some(back_up(backups, &target.path, run_id)?) } else { None };
+    if std::fs::write(&target.path, content).is_err() {
+        if let Some(b) = &backup {
+            let _ = std::fs::remove_file(backups.join(b));
+        }
+        return Err("Couldn't save that file.".into());
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&target.path, std::fs::Permissions::from_mode(0o644));
     }
+    Ok(SaveResult { hash: sha256_hex(content.as_bytes()), backup })
+}
+
+/// Copies `file` to `<backups>/<run_id>-<n>` (first free n) and returns that name.
+fn back_up(backups: &Path, file: &str, run_id: &str) -> Result<String, String> {
+    const FAIL: &str = "Couldn't back up the file being replaced, so it wasn't saved.";
+    std::fs::create_dir_all(backups).map_err(|_| FAIL.to_string())?;
+    for n in 1..10_000 {
+        let name = format!("{run_id}-{n}");
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(backups.join(&name)) {
+            Ok(mut out) => {
+                let copied = std::fs::File::open(file).and_then(|mut src| std::io::copy(&mut src, &mut out));
+                if copied.is_err() {
+                    let _ = std::fs::remove_file(backups.join(&name));
+                    return Err(FAIL.into());
+                }
+                return Ok(name);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return Err(FAIL.into()),
+        }
+    }
+    Err(FAIL.into())
+}
+
+const CHANGED: &str = "That file changed since the agent saved it \u{2014} Jnana won't undo it.";
+
+fn undo_in(backups: &Path, path: &str, hash: &str, backup: Option<String>) -> Result<(), String> {
+    let target = check_save(path)?;
+    let bytes = std::fs::read(&target.path).map_err(|_| CHANGED.to_string())?;
+    if !sha256_hex(&bytes).eq_ignore_ascii_case(hash) {
+        return Err(CHANGED.into());
+    }
+    match backup {
+        Some(name) => {
+            // Only a bare name the save returned: never a path from the webview.
+            if !plain_name(&name, 80) {
+                return Err("Couldn't find the earlier version of that file.".into());
+            }
+            let src = backups.join(&name);
+            if !std::fs::symlink_metadata(&src).map_or(false, |m| m.is_file()) {
+                return Err("Couldn't find the earlier version of that file.".into());
+            }
+            std::fs::copy(&src, &target.path).map_err(|_| "Couldn't restore that file.".to_string())?;
+            let _ = std::fs::remove_file(&src);
+        }
+        None => std::fs::remove_file(&target.path).map_err(|_| "Couldn't delete that file.".to_string())?,
+    }
     Ok(())
+}
+
+/// `<run_id>-<n>` backups only; a missing folder is fine.
+fn delete_backups_in(backups: &Path, run_id: &str) -> Result<(), String> {
+    if !plain_name(run_id, 64) {
+        return Err("Couldn't remove that run's file backups.".into());
+    }
+    let prefix = format!("{run_id}-");
+    for e in std::fs::read_dir(backups).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let ours = name.strip_prefix(&prefix).map_or(false, |n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        if ours {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+    Ok(())
+}
+
+fn prune_backups_in(backups: &Path, max_age: std::time::Duration) {
+    let now = std::time::SystemTime::now();
+    for e in std::fs::read_dir(backups).into_iter().flatten().flatten() {
+        let Ok(modified) = e.metadata().and_then(|m| m.modified()) else { continue };
+        if now.duration_since(modified).unwrap_or_default() >= max_age {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// Save UTF-8 text. Re-checks the path; replaces an existing file only when `overwrite`, after
+/// copying it to the backups folder so Undo can put it back.
+#[tauri::command]
+pub fn save_file(path: String, content: String, overwrite: bool, max_bytes: u64, run_id: String) -> Result<SaveResult, String> {
+    save_to(&backups_dir(), &path, &content, overwrite, max_bytes, &run_id)
+}
+
+/// Undo an agent's save: restore the backup, or delete the file it created — only while the file
+/// is still exactly what the agent wrote.
+#[tauri::command]
+pub fn undo_saved_file(path: String, hash: String, backup: Option<String>) -> Result<(), String> {
+    undo_in(&backups_dir(), &path, &hash, backup)
+}
+
+#[tauri::command]
+pub fn delete_file_backups(run_id: String) -> Result<(), String> {
+    delete_backups_in(&backups_dir(), &run_id)
+}
+
+/// Startup sweep: backups older than 15 days go.
+pub fn prune_file_backups() {
+    prune_backups_in(&backups_dir(), std::time::Duration::from_secs(15 * 86_400));
 }
 
 #[cfg(test)]
@@ -555,14 +683,14 @@ mod tests {
     fn save_refuses_network_paths_missing_folders_and_folders() {
         for p in [r"\\server\share\a.cpp", "//server/share/a.cpp", r"\\?\C:\x\a.cpp"] {
             assert_eq!(resolve_save_path(p.into()), Err(NOT_LOCAL.into()), "{p}");
-            assert_eq!(save_file(p.into(), "x".into(), true), Err(NOT_LOCAL.into()), "{p}");
+            assert_eq!(save(p, "x", true), Err(NOT_LOCAL.into()), "{p}");
         }
         let d = tmp("save-missing");
         assert_eq!(resolve_save_path(at(&d, &format!("nope{}a.cpp", std::path::MAIN_SEPARATOR))), Err("That folder doesn't exist.".into()));
         assert!(!d.join("nope").exists(), "no folder is created");
         std::fs::create_dir_all(d.join("sub")).unwrap();
         assert!(resolve_save_path(at(&d, "sub")).is_err(), "a folder isn't a file");
-        assert!(save_file(at(&d, "sub"), "x".into(), true).is_err());
+        assert!(save(&at(&d, "sub"), "x", true).is_err());
     }
 
     #[test]
@@ -575,16 +703,24 @@ mod tests {
         assert_eq!(got, SavePath { path: want.to_string_lossy().into_owned(), exists: false });
     }
 
+    /// Saves with a 5 MB limit as run `run-1`, backups in a per-process temp folder.
+    fn save(p: &str, c: &str, overwrite: bool) -> Result<SaveResult, String> {
+        save_to(&tmp_backups(), p, c, overwrite, 5 * MB as u64, "run-1")
+    }
+    fn tmp_backups() -> PathBuf {
+        std::env::temp_dir().join(format!("jnana-launch-backups-{}", std::process::id()))
+    }
+
     #[test]
     fn save_writes_and_only_overwrites_when_told() {
         let d = tmp("save-write");
         let p = at(&d, "hello.cpp");
-        save_file(p.clone(), "int main() {}".into(), false).unwrap();
+        save(&p, "int main() {}", false).unwrap();
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "int main() {}");
         assert_eq!(resolve_save_path(p.clone()).unwrap().exists, true);
-        assert_eq!(save_file(p.clone(), "again".into(), false), Err("That file already exists.".into()));
+        assert_eq!(save(&p, "again", false), Err("That file already exists.".into()));
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "int main() {}");
-        save_file(p.clone(), "again".into(), true).unwrap();
+        save(&p, "again", true).unwrap();
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "again");
         #[cfg(unix)]
         {
@@ -594,12 +730,114 @@ mod tests {
     }
 
     #[test]
-    fn save_caps_the_size() {
+    fn save_enforces_and_clamps_max_bytes() {
         let d = tmp("save-size");
+        let b = tmp("save-size-backups");
         let p = at(&d, "big.txt");
-        assert_eq!(save_file(p.clone(), "x".repeat(1024 * 1024 + 1), false), Err("That file is too large to save (1 MB limit).".into()));
+        let two = 2 * MB as u64;
+        assert_eq!(save_to(&b, &p, &"x".repeat(2 * MB + 1), false, two, "r"), Err("That file is too large to save (2 MB limit).".into()));
         assert!(!Path::new(&p).exists());
-        save_file(p, "x".repeat(1024 * 1024), false).unwrap();
+        save_to(&b, &p, &"x".repeat(2 * MB), false, two, "r").unwrap();
+        // below 1 MB clamps up to 1 MB; above 50 MB clamps down to 50 MB
+        let q = at(&d, "small.txt");
+        save_to(&b, &q, &"x".repeat(MB), false, 0, "r").unwrap();
+        assert_eq!(save_to(&b, &q, &"x".repeat(MB + 1), true, 0, "r"), Err("That file is too large to save (1 MB limit).".into()));
+        assert_eq!(save_to(&b, &q, &"x".repeat(50 * MB + 1), true, u64::MAX, "r"), Err("That file is too large to save (50 MB limit).".into()));
+    }
+
+    #[test]
+    fn save_returns_the_hash_and_backs_up_a_replaced_file() {
+        let d = tmp("save-backup");
+        let b = tmp("save-backup-b");
+        let p = at(&d, "a.cpp");
+        let first = save_to(&b, &p, "v1", false, MB as u64, "run-9").unwrap();
+        assert_eq!(first, SaveResult { hash: sha256_hex(b"v1"), backup: None });
+        assert_eq!(first.hash, "3bfc269594ef649228e9a74bab00f042efc91d5acc6fbee31a382e80d42388fe");
+        let second = save_to(&b, &p, "v2", true, MB as u64, "run-9").unwrap();
+        assert_eq!(second.backup.as_deref(), Some("run-9-1"));
+        assert_eq!(std::fs::read_to_string(b.join("run-9-1")).unwrap(), "v1");
+        let third = save_to(&b, &p, "v3", true, MB as u64, "run-9").unwrap();
+        assert_eq!(third.backup.as_deref(), Some("run-9-2"));
+        assert_eq!(std::fs::read_to_string(b.join("run-9-2")).unwrap(), "v2");
+        // a run id that could escape the backups folder is refused
+        let long = "x".repeat(65);
+        for id in ["", "../x", "a/b", r"a\b", "a.b", long.as_str()] {
+            assert!(save_to(&b, &p, "v4", true, MB as u64, id).is_err(), "{id}");
+        }
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "v3");
+    }
+
+    #[test]
+    fn undo_deletes_a_created_file() {
+        let d = tmp("undo-new");
+        let b = tmp("undo-new-b");
+        let p = at(&d, "a.cpp");
+        let r = save_to(&b, &p, "made", false, MB as u64, "r1").unwrap();
+        undo_in(&b, &p, &r.hash, None).unwrap();
+        assert!(!Path::new(&p).exists());
+    }
+
+    #[test]
+    fn undo_restores_a_replaced_file_and_removes_the_backup() {
+        let d = tmp("undo-old");
+        let b = tmp("undo-old-b");
+        let p = at(&d, "a.cpp");
+        std::fs::write(&p, "mine").unwrap();
+        let r = save_to(&b, &p, "agent's", true, MB as u64, "r1").unwrap();
+        let name = r.backup.clone().unwrap();
+        undo_in(&b, &p, &r.hash, Some(name.clone())).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
+        assert!(!b.join(name).exists());
+    }
+
+    #[test]
+    fn undo_refuses_when_the_file_changed() {
+        let d = tmp("undo-changed");
+        let b = tmp("undo-changed-b");
+        let p = at(&d, "a.cpp");
+        let r = save_to(&b, &p, "made", false, MB as u64, "r1").unwrap();
+        std::fs::write(&p, "edited by me").unwrap();
+        assert_eq!(undo_in(&b, &p, &r.hash, None), Err("That file changed since the agent saved it \u{2014} Jnana won't undo it.".into()));
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "edited by me");
+    }
+
+    #[test]
+    fn undo_refuses_a_backup_name_that_is_a_path() {
+        let d = tmp("undo-bad");
+        let b = tmp("undo-bad-b");
+        let p = at(&d, "a.cpp");
+        std::fs::write(&p, "mine").unwrap();
+        let r = save_to(&b, &p, "agent's", true, MB as u64, "r1").unwrap();
+        for bad in ["../r1-1", "x/r1-1", r"x\r1-1", "..", "r1-1.", ""] {
+            assert!(undo_in(&b, &p, &r.hash, Some(bad.into())).is_err(), "{bad}");
+        }
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "agent's");
+        assert!(undo_in(&b, &p, &r.hash, Some("r1-404".into())).is_err(), "a missing backup");
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "agent's");
+    }
+
+    #[test]
+    fn delete_backups_removes_only_that_runs() {
+        let b = tmp("del-backups");
+        for n in ["abc-1", "abc-2", "abc-def-1", "abcd-1", "other-1"] {
+            std::fs::write(b.join(n), "x").unwrap();
+        }
+        delete_backups_in(&b, "abc").unwrap();
+        let mut left: Vec<String> = std::fs::read_dir(&b).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["abc-def-1", "abcd-1", "other-1"]);
+        assert!(delete_backups_in(&b, "../x").is_err());
+        assert!(delete_backups_in(&tmp("del-none").join("missing"), "abc").is_ok(), "no folder yet is fine");
+    }
+
+    #[test]
+    fn prune_removes_old_backups_only() {
+        let b = tmp("prune");
+        std::fs::write(b.join("r-1"), "x").unwrap();
+        prune_backups_in(&b, std::time::Duration::from_secs(3600));
+        assert!(b.join("r-1").exists());
+        prune_backups_in(&b, std::time::Duration::ZERO);
+        assert!(!b.join("r-1").exists());
     }
 
     #[test]
@@ -618,7 +856,7 @@ mod tests {
         }
         let msg = "That file is a link; Jnana won't save through it.";
         assert_eq!(resolve_save_path(link.to_string_lossy().into_owned()), Err(msg.into()));
-        assert_eq!(save_file(link.to_string_lossy().into_owned(), "y".into(), true), Err(msg.into()));
+        assert_eq!(save(&link.to_string_lossy(), "y", true), Err(msg.into()));
         assert_eq!(std::fs::read_to_string(&real).unwrap(), "x");
     }
 

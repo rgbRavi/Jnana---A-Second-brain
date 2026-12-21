@@ -23,5 +23,7 @@ describe('stepLabel', () => {
     expect(s('search_notes', { query: 'force' })).toBe('search_notes: force')
     expect(s('recent_notes')).toBe('recent_notes')
     expect(s('rate_limit')).toBe('Waiting — rate limited')
+    expect(stepLabel({ tool: 'save_file', args: { path: 'x' }, result: 'Saved C:\\Code\\hello.cpp.' })).toBe('Saved hello.cpp')
+    expect(stepLabel({ tool: 'save_file', args: {}, result: 'That file already exists.' })).toBe('save_file')
   })
 })

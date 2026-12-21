@@ -79,5 +79,13 @@ export const openPath = (path: string) => invoke<void>('open_path', { path })
 
 /** Where a save would land (existing folder, canonical) and whether it replaces a file; rejects programs/scripts and links. */
 export const resolveSavePath = (path: string) => invoke<{ path: string; exists: boolean }>('resolve_save_path', { path })
-/** Save UTF-8 text; Rust re-checks the path and refuses to replace a file unless `overwrite`. */
-export const saveFile = (path: string, content: string, overwrite: boolean) => invoke<void>('save_file', { path, content, overwrite })
+/** A file an agent saved, kept on the run's step so the user can open or undo it. */
+export interface SavedFile { path: string; created: boolean; hash: string; backup?: string; undone?: boolean }
+
+/** Save UTF-8 text; Rust re-checks the path, refuses to replace a file unless `overwrite`, and backs up what it replaces. */
+export const saveFile = (path: string, content: string, overwrite: boolean, maxBytes: number, runId: string) =>
+  invoke<{ hash: string; backup: string | null }>('save_file', { path, content, overwrite, maxBytes, runId })
+/** Put back what the save replaced, or delete the file it created — Rust refuses if the file changed since. */
+export const undoSavedFile = (f: SavedFile) => invoke<void>('undo_saved_file', { path: f.path, hash: f.hash, backup: f.backup ?? null })
+/** Drop the backups a run's saves made (its files can no longer be undone). */
+export const deleteFileBackups = (runId: string) => invoke<void>('delete_file_backups', { runId })

@@ -90,3 +90,83 @@
   padding-left: var(--space-md);
   border-left: 2px solid var(--border-control);
 }
+.preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  align-self: stretch;
+  min-width: 0;
+}
+.previewText {
+  margin: 0;
+  max-height: 16rem;
+  overflow: auto;
+  padding: var(--space-sm);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  white-space: pre;
+  tab-size: 4;
+}
+.previewMeta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--text-3);
+  font-size: 0.72rem;
+}
+.textBtn {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font-size: inherit;
+  cursor: pointer;
+}
+.textBtn:hover {
+  text-decoration: underline;
+}
+.files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  align-self: stretch;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+  color: var(--text-1);
+}
+.filesHead {
+  font-weight: 600;
+  font-size: 0.75rem;
+  color: var(--text-2);
+}
+.file {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+.fileName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tag {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 0.7rem;
+}
+.file .actions,
+.file .muted {
+  margin-left: auto;
+}

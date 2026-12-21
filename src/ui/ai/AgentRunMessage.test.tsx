@@ -14,14 +14,20 @@ const m = vi.hoisted(() => ({
   discardRun: vi.fn(async () => undefined),
   listStagedNotes: vi.fn(),
   approveFolder: vi.fn(async () => true),
+  undoRunFile: vi.fn(async (..._a: unknown[]) => undefined),
+  openPath: vi.fn(async (..._a: unknown[]) => undefined),
+  confirm: vi.fn(async (..._a: unknown[]) => true),
+  toastError: vi.fn(),
 }))
 vi.mock('../../hooks/useAgentRuns', () => ({ useAgentRuns: () => m.runs }))
 vi.mock('../../hooks/useAgents', () => ({ useAgents: () => m.agents }))
 vi.mock('../../hooks/useFolders', () => ({ useFolders: () => ({ folders: m.folders }) }))
 vi.mock('../../context/NotesContext', () => ({ useNotesContext: () => ({ notes: [] }) }))
-vi.mock('../../core/ai/agent/runManager', () => ({ resumeRun: m.resumeRun, discardRun: m.discardRun, answerAsk: m.answerAsk }))
+vi.mock('../../core/ai/agent/runManager', () => ({ resumeRun: m.resumeRun, discardRun: m.discardRun, answerAsk: m.answerAsk, undoRunFile: m.undoRunFile }))
+vi.mock('../../core/apps', () => ({ openPath: m.openPath }))
+vi.mock('../../lib/toast', () => ({ toast: { error: m.toastError } }))
 vi.mock('../../core/agentRuns', () => ({ listStagedNotes: m.listStagedNotes }))
-vi.mock('../../lib/dialog', () => ({ showConfirmDialog: vi.fn(async () => true) }))
+vi.mock('../../lib/dialog', () => ({ showConfirmDialog: m.confirm }))
 vi.mock('../agents/ReviewNotes', () => ({ ReviewNotes: () => <div>review-notes</div>, approveFolder: m.approveFolder }))
 vi.mock('../editor/MarkdownLite', () => ({ MarkdownLite: ({ content }: { content: string }) => <div>{content}</div> }))
 
@@ -110,6 +116,28 @@ describe('AgentRunMessage', () => {
       expect(m.answerAsk.mock.calls).toEqual([['r1', 'k', 'once'], ['r1', 'k', 'always'], ['r1', 'k', 'deny']])
     })
 
+    it('previews the content: 20 lines, line count and size, Show all / Show less', () => {
+      const text = Array.from({ length: 25 }, (_, i) => `line ${i + 1}`).join('\n')
+      m.runs = [run({ status: 'waiting', ask: { id: 'k', permissionId: 'jnana.saveFile', action: 'save C:/a.cpp', canAlways: true, target: { key: 'C:/a.cpp', label: 'C:/a.cpp', preview: { text, bytes: 3277 } } } })]
+      const { container } = render(<AgentRunMessage runId="r1" />)
+      const pre = () => container.querySelector('pre')!.textContent
+      expect(pre()).toBe(text.split('\n').slice(0, 20).join('\n'))
+      expect(screen.getByText('25 lines · 3.2 KB')).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Show all' }))
+      expect(pre()).toBe(text)
+      fireEvent.click(screen.getByRole('button', { name: 'Show less' }))
+      expect(pre()).toBe(text.split('\n').slice(0, 20).join('\n'))
+    })
+
+    it('shows short content whole, as plain text, with no Show all', () => {
+      m.runs = [run({ status: 'waiting', ask: { id: 'k', permissionId: 'jnana.saveFile', action: 'save C:/a.html', canAlways: true, target: { key: 'C:/a.html', label: 'C:/a.html', preview: { text: '<b>hi</b>', bytes: 9 } } } })]
+      const { container } = render(<AgentRunMessage runId="r1" />)
+      expect(container.querySelector('pre')!.textContent).toBe('<b>hi</b>')
+      expect(container.querySelector('b')).toBeNull()
+      expect(screen.getByText('1 line · 9 B')).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Show all' })).toBeNull()
+    })
+
     it('has no Always allow when it cannot be remembered', () => {
       m.runs = [ask(false)]
       render(<AgentRunMessage runId="r1" />)
@@ -128,5 +156,73 @@ describe('AgentRunMessage', () => {
     expect(screen.getByText('Summarizer')).toBeTruthy()
     expect(screen.getByText('child answer')).toBeTruthy()
     expect(container.querySelectorAll('[data-status]')).toHaveLength(2)
+  })
+
+  describe('saved files', () => {
+    const P = 'C:/Code/hello.cpp'
+    const saved = (file: object, status: AgentRun['status'] = 'done') => run({ status, steps: [
+      { tool: 'search_notes', thought: '', at: 1 },
+      { tool: 'save_file', thought: '', at: 2, label: 'Saved hello.cpp', file: { path: P, created: true, hash: 'h', ...file } },
+    ] })
+
+    it('lists each file; Open opens it', () => {
+      m.runs = [saved({})]
+      render(<AgentRunMessage runId="r1" />)
+      expect(screen.getByText('Files')).toBeTruthy()
+      expect(screen.getByText('hello.cpp').getAttribute('title')).toBe(P)
+      expect(screen.getByText('new')).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+      expect(m.openPath).toHaveBeenCalledWith(P)
+    })
+
+    it('Undo confirms, then undoes that step', async () => {
+      m.runs = [saved({})]
+      render(<AgentRunMessage runId="r1" />)
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+      await waitFor(() => expect(m.undoRunFile).toHaveBeenCalledWith('r1', 1))
+      expect(m.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Delete hello.cpp?' }))
+    })
+
+    it('a replaced file asks to restore; declining does nothing', async () => {
+      m.runs = [saved({ created: false, backup: 'r1-1' })]
+      m.confirm.mockResolvedValueOnce(false)
+      render(<AgentRunMessage runId="r1" />)
+      expect(screen.getByText('replaced')).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+      await waitFor(() => expect(m.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Restore the previous hello.cpp?' })))
+      expect(m.undoRunFile).not.toHaveBeenCalled()
+    })
+
+    it('an undone file says Undone instead of the buttons', () => {
+      m.runs = [saved({ undone: true })]
+      render(<AgentRunMessage runId="r1" />)
+      expect(screen.getByText('Undone')).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Open' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    })
+
+    it('a failed Undo toasts the reason and keeps the buttons', async () => {
+      m.runs = [saved({})]
+      m.undoRunFile.mockRejectedValueOnce('That file changed since the agent saved it.')
+      render(<AgentRunMessage runId="r1" />)
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+      await waitFor(() => expect(m.toastError).toHaveBeenCalledWith('That file changed since the agent saved it.'))
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy()
+    })
+
+    it('a failed Open toasts the reason', async () => {
+      m.runs = [saved({})]
+      m.openPath.mockRejectedValueOnce("That file or folder doesn't exist.")
+      render(<AgentRunMessage runId="r1" />)
+      fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+      await waitFor(() => expect(m.toastError).toHaveBeenCalledWith("That file or folder doesn't exist."))
+    })
+
+    it('hides Undo while the run is still running', () => {
+      m.runs = [saved({}, 'running')]
+      render(<AgentRunMessage runId="r1" />)
+      expect(screen.getByRole('button', { name: 'Open' })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    })
   })
 })

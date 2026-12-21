@@ -54,8 +54,14 @@ async function saveTarget(a: Record<string, unknown>) {
     throw new ToolInputError(errText(e))
   }
   remember(a).save = s
+  const text = String(a.content ?? '')
   // Replacing a file asks every time, even in a folder set to Always allow.
-  return { key: s.path, label: s.exists ? `${s.path} (replaces the existing file)` : s.path, confirm: s.exists }
+  return {
+    key: s.path,
+    label: s.exists ? `${s.path} (replaces the existing file)` : s.path,
+    confirm: s.exists,
+    preview: { text, bytes: new TextEncoder().encode(text).length },
+  }
 }
 
 async function appTarget(a: Record<string, unknown>, env: ToolEnv) {
@@ -152,7 +158,9 @@ const openPathTool: AgentTool = {
   },
 }
 
-const saveFileTool: AgentTool = {
+export const DEFAULT_MAX_FILE_MB = 5
+
+const saveFileTool = (env: ToolEnv): AgentTool => ({
   def: {
     name: 'save_file',
     description: "Save text or code to a file on the user's computer (full path, e.g. C:\\Code\\hello.cpp). The folder must already exist. Can't save programs or scripts. Use open_app with target to open it afterwards.",
@@ -166,13 +174,15 @@ const saveFileTool: AgentTool = {
     if (!s) return 'Give the full path to the file.'
     try {
       // Rust re-checks the path; overwrite only what the user was asked about.
-      await saveFile(s.path, String(a.content ?? ''), s.exists)
+      const maxBytes = (env.limits?.maxFileMB ?? DEFAULT_MAX_FILE_MB) * 1024 * 1024
+      const r = await saveFile(s.path, String(a.content ?? ''), s.exists, maxBytes, env.runId ?? '')
+      env.onFileSaved?.({ path: s.path, created: !s.exists, hash: r.hash, ...(r.backup ? { backup: r.backup } : {}) })
       return `Saved ${s.path}.`
     } catch (e) {
       return errText(e)
     }
   },
-}
+})
 
 export const BUILTIN_TOOLS: ToolPart[] = [
   part('search_notes', 'Search notes', 'Find notes by meaning or words', { core: true }),
@@ -202,7 +212,7 @@ export const BUILTIN_TOOLS: ToolPart[] = [
   }),
   part('save_file', 'Save a file', 'Save text or code to a file in a folder you allow', {
     writes: true,
-    make: agentOnly(saveFileTool),
+    make: (env) => (env.mode === 'chat' ? null : saveFileTool(env)),
     permissions: [{ id: 'jnana.saveFile', target: saveTarget }],
   }),
   part('start_agent', 'Start other agents', 'Hand a task to another agent, and wait for its answer or let it run alongside', {

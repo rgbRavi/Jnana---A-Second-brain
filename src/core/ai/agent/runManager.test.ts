@@ -16,12 +16,14 @@ const m = vi.hoisted(() => ({
   getAllNotes: vi.fn(),
   listPresets: vi.fn(),
   saveConversation: vi.fn(),
+  deleteFileBackups: vi.fn(),
+  undoSavedFile: vi.fn(),
   settings: { noteContextTokens: 1000, agentRunsAtOnce: 1 },
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }))
 vi.mock('./run', () => ({ runAgent: m.runAgent }))
 vi.mock('./backgroundTools', () => ({
-  backgroundTools: (d: { id: string; tools: string[] }, _c: unknown, _t: unknown, _w: unknown, permit: ToolEnv['permit'], agents: Pick<ToolEnv, 'startAgent' | 'startAgentBlocked'>, signal?: AbortSignal) => (permitRef.v = permit, {
+  backgroundTools: (d: { id: string; tools: string[] }, _c: unknown, _t: unknown, _w: unknown, permit: ToolEnv['permit'], agents: Pick<ToolEnv, 'startAgent' | 'startAgentBlocked'>, signal?: AbortSignal, files?: Pick<ToolEnv, 'runId' | 'onFileSaved'>) => (permitRef.v = permit, filesRef.v = files, {
     tools: buildTools(d.tools.includes('start_agent') ? ['start_agent'] : ['test.open'], { mode: 'agent', agentId: d.id, config: {} as never, permit, signal, ...agents }),
     systemExtra: '',
   }),
@@ -41,6 +43,7 @@ vi.mock('../../notes', () => ({ getAllNotes: m.getAllNotes }))
 vi.mock('../../../lib/toast', () => ({ toast: m.toast }))
 vi.mock('../../../hooks/useAdvancedAiSettings', () => ({ getAdvancedAiSettings: () => m.settings }))
 vi.mock('../../aiWorkspace', async (orig) => ({ ...(await orig<object>()), listPresets: m.listPresets }))
+vi.mock('../../apps', async (orig) => ({ ...(await orig<object>()), deleteFileBackups: m.deleteFileBackups, undoSavedFile: m.undoSavedFile }))
 vi.mock('../../ipc', () => ({ invoke: vi.fn().mockResolvedValue(undefined) }))
 
 import { buildTools, registerTool, type ToolEnv } from './toolRegistry'
@@ -48,7 +51,7 @@ import { registerPermission } from './permissions'
 import * as perms from './agentPermissions'
 import { saveUserAgent, setGranted } from './agentStore'
 import type { AgentDefinition } from './agents'
-import { __resetRunManagerForTests, answerAsk, cancelRun, cancelRunsForConversation, discardRun, getRuns, initRunManager, isRateLimited, launchRun, resumeRun, runDepth, runsAtOnce } from './runManager'
+import { __resetRunManagerForTests, answerAsk, cancelRun, cancelRunsForConversation, discardRun, forgetRun, getRuns, initRunManager, isRateLimited, launchRun, resumeRun, runDepth, runsAtOnce, undoRunFile } from './runManager'
 
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
 /** Answers the question the run is waiting on right now. */
@@ -58,6 +61,7 @@ const C = { conversationId: 'c1' }
 
 const ran = vi.fn()
 const permitRef: { v?: ToolEnv['permit'] } = {}
+const filesRef: { v?: Pick<ToolEnv, 'runId' | 'onFileSaved'> } = {}
 let offs: Array<() => void> = []
 const lastToolResult = { v: '' }
 const callTool = async (opts: { tools: Array<{ run: (a: object, c: never) => Promise<string> }> }) => {
@@ -86,6 +90,8 @@ beforeEach(() => {
   m.markInterruptedRuns.mockResolvedValue(0)
   m.listStagedNotes.mockResolvedValue([])
   m.runAgent.mockResolvedValue({ answer: 'ok', steps: [], proposals: [], reasoning: '' })
+  m.deleteFileBackups.mockResolvedValue(undefined)
+  m.undoSavedFile.mockResolvedValue(undefined)
 })
 
 describe('runManager', () => {
@@ -187,6 +193,57 @@ describe('runManager', () => {
     expect(getRuns().find((r) => r.id === third.id)!.status).toBe('queued')
     rel[1](); await flush()
     expect(getRuns().find((r) => r.id === third.id)!.status).toBe('running')
+  })
+
+  describe('saved files', () => {
+    const F = { path: 'C:/Code/hello.cpp', created: true, hash: 'h1' }
+    const saveOne = () => m.runAgent.mockImplementationOnce(async (_c: unknown, _p: unknown, _h: unknown, _n: unknown, o: { onStep: (s: object) => void }) => {
+      o.onStep({ tool: 'search_notes', thought: '', args: {}, result: '' })
+      filesRef.v!.onFileSaved!(F)
+      o.onStep({ tool: 'save_file', thought: '', args: { path: F.path }, result: `Saved ${F.path}.` })
+      return { answer: 'ok', steps: [], proposals: [], reasoning: '' }
+    })
+
+    it('records a saved file on the step for that call, and passes the run id', async () => {
+      saveOne()
+      const r = await launchRun(KB, 'p', 'v', C)
+      await flush()
+      expect(filesRef.v!.runId).toBe(r.id)
+      const steps = getRuns()[0].steps
+      expect(steps[0].file).toBeUndefined()
+      expect(steps[1]).toMatchObject({ tool: 'save_file', label: 'Saved hello.cpp', file: F })
+      expect(m.saveAgentRun).toHaveBeenLastCalledWith(expect.objectContaining({ steps: expect.arrayContaining([expect.objectContaining({ file: F })]) }))
+    })
+
+    it('undoRunFile undoes the file and marks the step undone', async () => {
+      saveOne()
+      const r = await launchRun(KB, 'p', 'v', C)
+      await flush()
+      await undoRunFile(r.id, 1)
+      await flush()
+      expect(m.undoSavedFile).toHaveBeenCalledWith(F)
+      expect(getRuns()[0].steps[1].file).toEqual({ ...F, undone: true })
+      expect(m.saveAgentRun).toHaveBeenLastCalledWith(expect.objectContaining({ steps: expect.arrayContaining([expect.objectContaining({ file: { ...F, undone: true } })]) }))
+    })
+
+    it('a failed undo throws and changes nothing', async () => {
+      saveOne()
+      const r = await launchRun(KB, 'p', 'v', C)
+      await flush()
+      m.undoSavedFile.mockRejectedValueOnce('That file changed since the agent saved it \u2014 Jnana won\'t undo it.')
+      await expect(undoRunFile(r.id, 1)).rejects.toBe('That file changed since the agent saved it \u2014 Jnana won\'t undo it.')
+      expect(getRuns()[0].steps[1].file).toEqual(F)
+    })
+
+    it('discarding or forgetting a run deletes its file backups', async () => {
+      const a = await launchRun(KB, 'p', 'v', C)
+      const b = await launchRun(KB, 'q', 'v', C)
+      await flush()
+      await discardRun(a.id)
+      expect(m.deleteFileBackups).toHaveBeenCalledWith(a.id)
+      await forgetRun(b.id)
+      expect(m.deleteFileBackups).toHaveBeenCalledWith(b.id)
+    })
   })
 
   describe('rate limits', () => {

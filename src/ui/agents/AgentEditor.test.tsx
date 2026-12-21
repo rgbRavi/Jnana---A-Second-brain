@@ -279,6 +279,19 @@ describe('AgentEditor', () => {
     expect(screen.getByText(/3 agents/)).toBeTruthy()
   })
 
+  it('shows the Max file size slider only while save_file is on, and saves it only then', async () => {
+    saveUserAgent.mockImplementation(async (d: unknown) => d)
+    await openMine()
+    expect(screen.queryByText('Max file size')).toBeNull()
+    expect(screen.queryByText(/MB files/)).toBeNull()
+    fireEvent.click(screen.getByRole('switch', { name: /^Save a file/ }))
+    expect(screen.getByText('Max file size')).toBeTruthy()
+    expect(screen.getByText('5 MB')).toBeTruthy()
+    expect(screen.getByText(/5 MB files/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saveUserAgent).toHaveBeenCalledWith(expect.objectContaining({ limits: { maxSteps: 10, maxFileMB: 5 } })))
+  })
+
   it('focuses the Name field on open', async () => {
     await setup()
     expect(document.activeElement).toBe(screen.getByLabelText('Name'))

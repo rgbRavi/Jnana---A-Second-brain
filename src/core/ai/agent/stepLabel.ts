@@ -27,6 +27,7 @@ export function stepLabel(step: { tool: string; args?: Record<string, unknown>; 
     if (a.result != null) return `Read result ${String(a.result)}`
     return tool
   }
+  if (tool === 'save_file' && result.startsWith('Saved ')) return `Saved ${result.slice(6).replace(/\.$/, '').split(/[\\/]/).pop()}`
   const hint = String(a.query ?? a.note ?? a.title ?? a.from ?? '')
   return hint ? `${tool}: ${hint.slice(0, 48)}` : tool
 }

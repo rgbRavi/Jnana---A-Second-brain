@@ -138,19 +138,23 @@ describe('toolRegistry', () => {
 
   describe('save_file', () => {
     const P = 'C:/Code/hello.cpp'
+    const FIVE_MB = 5 * 1024 * 1024
     let exists = false
+    const onFileSaved = vi.fn()
     beforeEach(() => {
       exists = false
+      onFileSaved.mockReset()
       vi.mocked(invoke).mockReset()
       vi.mocked(invoke).mockImplementation(async (cmd, args) => {
         if (cmd === 'resolve_save_path') {
           if ((args as { path: string }).path.endsWith('.exe')) throw "Jnana doesn't save programs or scripts."
           return { path: P, exists }
         }
+        if (cmd === 'save_file') return { hash: 'h1', backup: exists ? 'run1-1' : null }
         return undefined
       })
     })
-    const agentEnv = (permit: ToolEnv['permit']): ToolEnv => ({ mode: 'agent', agentId: 'a1', config, permit })
+    const agentEnv = (permit: ToolEnv['permit'], limits?: ToolEnv['limits']): ToolEnv => ({ mode: 'agent', agentId: 'a1', config, permit, runId: 'run1', onFileSaved, limits })
     const saves = () => vi.mocked(invoke).mock.calls.filter(([c]) => c === 'save_file')
 
     it('is agent-only, a write tool in More tools', () => {
@@ -168,7 +172,20 @@ describe('toolRegistry', () => {
       const req = (permit.mock.calls[0] as unknown as [Record<string, unknown>])[0]
       expect(req).toMatchObject({ permissionId: 'jnana.saveFile', target: { key: P, label: P }, action: `save ${P}` })
       expect(req.forceAsk).toBeFalsy()
-      expect(saves()).toEqual([['save_file', { path: P, content: 'int main() {}', overwrite: false }]])
+      expect(saves()).toEqual([['save_file', { path: P, content: 'int main() {}', overwrite: false, maxBytes: FIVE_MB, runId: 'run1' }]])
+      expect(onFileSaved).toHaveBeenCalledWith({ path: P, created: true, hash: 'h1' })
+    })
+    it('the ask carries the content as a preview with its UTF-8 size', async () => {
+      const permit = vi.fn(async () => 'allow' as const)
+      const [tool] = buildTools(['save_file'], agentEnv(permit))
+      await tool.run({ path: P, content: 'π = 3\n' }, {} as never)
+      const req = (permit.mock.calls[0] as unknown as [{ target: { preview: unknown } }])[0]
+      expect(req.target.preview).toEqual({ text: 'π = 3\n', bytes: 7 })
+    })
+    it("passes the agent's max file size", async () => {
+      const [tool] = buildTools(['save_file'], agentEnv(async () => 'allow', { maxSteps: 5, maxFileMB: 2 }))
+      await tool.run({ path: P, content: 'x' }, {} as never)
+      expect(saves()[0][1]).toMatchObject({ maxBytes: 2 * 1024 * 1024 })
     })
     it('replacing a file always asks, once only, and says so', async () => {
       exists = true
@@ -179,7 +196,8 @@ describe('toolRegistry', () => {
         permissionId: 'jnana.saveFile', forceAsk: true, canAlways: false,
         target: expect.objectContaining({ key: P, label: `${P} (replaces the existing file)` }),
       }))
-      expect(saves()).toEqual([['save_file', { path: P, content: 'v2', overwrite: true }]])
+      expect(saves()).toEqual([['save_file', { path: P, content: 'v2', overwrite: true, maxBytes: FIVE_MB, runId: 'run1' }]])
+      expect(onFileSaved).toHaveBeenCalledWith({ path: P, created: false, hash: 'h1', backup: 'run1-1' })
     })
     it('a Rust refusal goes back to the model without asking', async () => {
       const permit = vi.fn(async () => 'allow' as const)
@@ -188,7 +206,7 @@ describe('toolRegistry', () => {
       expect(permit).not.toHaveBeenCalled()
       expect(saves()).toEqual([])
     })
-    it('declined saves nothing; a failed write reports the error', async () => {
+    it('declined saves nothing; a failed write reports the error and records nothing', async () => {
       const [denied] = buildTools(['save_file'], agentEnv(async () => 'deny'))
       expect(await denied.run({ path: P, content: 'x' }, {} as never)).toBe(`The user declined: save ${P}.`)
       expect(saves()).toEqual([])
@@ -198,6 +216,7 @@ describe('toolRegistry', () => {
         throw 'That file already exists.'
       })
       expect(await tool.run({ path: P, content: 'x' }, {} as never)).toBe('That file already exists.')
+      expect(onFileSaved).not.toHaveBeenCalled()
     })
   })
 

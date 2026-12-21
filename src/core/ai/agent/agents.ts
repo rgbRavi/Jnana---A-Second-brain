@@ -7,6 +7,7 @@
 import type { AgentMessage } from '../provider'
 import { getAgents } from './agentStore'
 import type { Target } from './toolRegistry'
+import type { SavedFile } from '../../apps'
 
 export type RunStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted' | 'waiting'
 
@@ -16,6 +17,8 @@ export interface RunStep {
   at: number
   /** Short chip text (what it searched/read/created). Args and results are deliberately not stored. */
   label?: string
+  /** The file a save_file call wrote, for Open / Undo on the run card. */
+  file?: SavedFile
 }
 
 export interface AskRequest { id: string; permissionId: string; target?: Target; action: string; canAlways: boolean }
@@ -64,7 +67,7 @@ export interface AgentDefinition {
   scope: 'none' | 'optional' | 'required'
   output: 'answer' | 'notes' | 'changes' | 'files'
   runs: ('chat' | 'background')[]
-  limits: { maxSteps: number; maxNotes?: number; maxSearches?: number; maxReads?: number; maxAgentStarts?: number }
+  limits: { maxSteps: number; maxNotes?: number; maxSearches?: number; maxReads?: number; maxAgentStarts?: number; maxFileMB?: number }
   model?: string
   template?: string
 }

@@ -3,7 +3,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
-import { closestApps, listApps, openApp, resolveApp, resolveSavePath, saveFile } from './apps'
+import { closestApps, deleteFileBackups, listApps, openApp, resolveApp, resolveSavePath, saveFile, undoSavedFile } from './apps'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 
@@ -53,8 +53,15 @@ describe('apps', () => {
     vi.mocked(invoke).mockResolvedValueOnce({ path: 'C:/C/a.cpp', exists: false })
     expect(await resolveSavePath('C:/C/a.cpp')).toEqual({ path: 'C:/C/a.cpp', exists: false })
     expect(invoke).toHaveBeenCalledWith('resolve_save_path', { path: 'C:/C/a.cpp' })
-    await saveFile('C:/C/a.cpp', 'int x;', true)
-    expect(invoke).toHaveBeenCalledWith('save_file', { path: 'C:/C/a.cpp', content: 'int x;', overwrite: true })
+    vi.mocked(invoke).mockResolvedValueOnce({ hash: 'h', backup: null })
+    expect(await saveFile('C:/C/a.cpp', 'int x;', true, 5 * 1024 * 1024, 'r1')).toEqual({ hash: 'h', backup: null })
+    expect(invoke).toHaveBeenCalledWith('save_file', { path: 'C:/C/a.cpp', content: 'int x;', overwrite: true, maxBytes: 5 * 1024 * 1024, runId: 'r1' })
+    await undoSavedFile({ path: 'C:/C/a.cpp', created: true, hash: 'h' })
+    expect(invoke).toHaveBeenCalledWith('undo_saved_file', { path: 'C:/C/a.cpp', hash: 'h', backup: null })
+    await undoSavedFile({ path: 'C:/C/a.cpp', created: false, hash: 'h', backup: 'r1-1' })
+    expect(invoke).toHaveBeenCalledWith('undo_saved_file', { path: 'C:/C/a.cpp', hash: 'h', backup: 'r1-1' })
+    await deleteFileBackups('r1')
+    expect(invoke).toHaveBeenCalledWith('delete_file_backups', { runId: 'r1' })
   })
 
   it('openApp sends a null arg when none', async () => {

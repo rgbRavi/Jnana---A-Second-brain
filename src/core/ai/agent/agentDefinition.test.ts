@@ -109,3 +109,22 @@ describe('maxAgentStarts', () => {
     expect(agentFingerprint(d)).toBe(JSON.stringify([[...d.tools].sort(), 40, 12, 15, 25]))
   })
 })
+
+describe('maxFileMB', () => {
+  it('rejects 0, 51 and 2.5, keeps 5', () => {
+    for (const n of [0, 51, 2.5]) {
+      expect(validateAgentDefinition({ ...base, limits: { maxSteps: 10, maxFileMB: n }, output: 'answer' })).toEqual({
+        ok: false, errors: ['Max file size must be a whole number from 1 to 50 MB.'],
+      })
+    }
+    const r = validateAgentDefinition({ ...base, limits: { maxSteps: 10, maxFileMB: 5 }, output: 'answer' })
+    expect(r.ok && r.def.limits.maxFileMB).toBe(5)
+  })
+  it('changes the fingerprint, and leaves it as before when unset', () => {
+    const d = KNOWLEDGE_BASE_CREATOR
+    expect(agentFingerprint({ ...d, limits: { ...d.limits, maxFileMB: 2 } })).not.toBe(agentFingerprint(d))
+    expect(agentFingerprint(d)).toBe(JSON.stringify([[...d.tools].sort(), 40, 12, 15, 25]))
+    // a file size of 5 never fingerprints like 5 agent starts
+    expect(agentFingerprint({ ...d, limits: { ...d.limits, maxFileMB: 5 } })).not.toBe(agentFingerprint({ ...d, limits: { ...d.limits, maxAgentStarts: 5 } }))
+  })
+})

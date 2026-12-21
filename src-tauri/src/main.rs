@@ -240,6 +240,7 @@ fn main() {
                     std::process::exit(1);
                 }
             }
+            std::thread::spawn(prune_file_backups);
             #[cfg(target_os = "linux")]
             {
                 if let Some(e) = &media_error {
@@ -447,6 +448,8 @@ fn main() {
             open_path,
             resolve_save_path,
             save_file,
+            undo_saved_file,
+            delete_file_backups,
             list_vaults,
             save_vault,
             delete_vault,
