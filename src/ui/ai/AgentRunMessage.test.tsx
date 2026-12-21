@@ -116,4 +116,17 @@ describe('AgentRunMessage', () => {
       expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull()
     })
   })
+
+  it('nests runs it started and names the one it waits on', () => {
+    m.agents = [agent, { id: 'a2', name: 'Summarizer', icon: 'Bot', limits: { maxSteps: 10 } }]
+    m.runs = [
+      run({ id: 'r2', agentId: 'a2', status: 'running', parentRunId: 'r1', waitedOn: true, answer: 'child answer' }),
+      run({ status: 'running' }),
+    ]
+    const { container } = render(<AgentRunMessage runId="r1" />)
+    expect(screen.getByText('Waiting for Summarizer…', { selector: '[data-status]' })).toBeTruthy()
+    expect(screen.getByText('Summarizer')).toBeTruthy()
+    expect(screen.getByText('child answer')).toBeTruthy()
+    expect(container.querySelectorAll('[data-status]')).toHaveLength(2)
+  })
 })

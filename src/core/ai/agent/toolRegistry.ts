@@ -32,6 +32,8 @@ export interface ToolEnv {
   agentId?: string
   /** asked before a tool with declared permissions runs; absent = deny */
   permit?: (req: { permissionId: string; target?: Target; action: string; canAlways?: boolean }) => Promise<'allow' | 'deny' | 'refuse'>
+  /** agent mode: hands a task to another agent (owned by runManager: depth, limit, ask, launch, wait) */
+  startAgent?: (agentId: string, prompt: string, wait: boolean) => Promise<string>
 }
 
 export interface ToolPart {

@@ -27,7 +27,7 @@ const chatOnly = (name: string) => (env: ToolEnv) => (env.mode === 'chat' ? nati
 const web = (i: number) => (env: ToolEnv) => (env.web ? makeWebTools(env.web.state, env.web.budgetTokens, env.limits)[i] : null)
 
 // What the permission check resolved, keyed by the call's args object, so run opens exactly what was allowed.
-const resolved = new WeakMap<Record<string, unknown>, { app?: AppEntry; path?: string }>()
+const resolved = new WeakMap<Record<string, unknown>, { app?: AppEntry; path?: string; agentId?: string }>()
 const remember = (a: Record<string, unknown>) => {
   if (!resolved.has(a)) resolved.set(a, {})
   return resolved.get(a)!
@@ -56,6 +56,34 @@ async function appTarget(a: Record<string, unknown>, env: ToolEnv) {
   remember(a).app = app
   return { key: app.path, label: app.name }
 }
+
+async function agentTarget(a: Record<string, unknown>, env: ToolEnv) {
+  // Imported here for the same load-order reason as appTarget.
+  const { getAgents } = await import('./agentStore')
+  const others = getAgents().filter((d) => d.id !== env.agentId)
+  const name = str(a, 'agent').toLowerCase()
+  const def = others.find((d) => d.name.trim().toLowerCase() === name)
+  if (!def) throw new ToolInputError(`Unknown agent. You may start: ${others.map((d) => d.name).join(', ')}.`)
+  remember(a).agentId = def.id
+  return { key: def.id, label: def.name }
+}
+
+const startAgentTool = (startAgent: NonNullable<ToolEnv['startAgent']>): AgentTool => ({
+  def: {
+    name: 'start_agent',
+    description: 'Hand a task to another agent. By default you wait for its answer; with wait false it runs alongside in this chat while you carry on.',
+    parameters: obj({
+      agent: { type: 'string', description: "the other agent's name" },
+      prompt: { type: 'string', description: 'the task, with everything the agent needs to know' },
+      wait: { type: 'boolean', description: 'wait for its answer (default true)' },
+    }, ['agent', 'prompt']),
+  },
+  run: async (a) => {
+    const agentId = resolved.get(a)?.agentId
+    if (!agentId) return 'Name an agent to start.'
+    return startAgent(agentId, str(a, 'prompt'), a.wait !== false)
+  },
+})
 
 const NO_CODE = 'Programs, scripts and shortcuts are refused.'
 const obj = (properties: Record<string, unknown>, required: string[]) => ({ type: 'object', properties, required })
@@ -125,5 +153,9 @@ export const BUILTIN_TOOLS: ToolPart[] = [
   part('open_path', 'Open a file or folder', 'Open a file or folder with its usual app', {
     make: agentOnly(openPathTool),
     permissions: [{ id: 'jnana.openPath', target: (a) => canonicalTarget(a, 'path') }],
+  }),
+  part('start_agent', 'Start other agents', 'Hand a task to another agent, and wait for its answer or let it run alongside', {
+    make: (env) => (env.mode === 'agent' && env.startAgent ? startAgentTool(env.startAgent) : null),
+    permissions: [{ id: 'jnana.startAgent', target: agentTarget }],
   }),
 ]

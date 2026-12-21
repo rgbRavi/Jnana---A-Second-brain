@@ -30,11 +30,13 @@ interface Form {
   maxNotes: number
   maxSearches: number
   maxReads: number
+  maxAgentStarts: number
 }
 
 const DEFAULT_MAX_NOTES = 12
 const DEFAULT_MAX_SEARCHES = 5
 const DEFAULT_MAX_READS = 10
+const DEFAULT_MAX_AGENT_STARTS = 3
 
 const toForm = (d?: AgentDefinition): Form => ({
   name: d?.name ?? '',
@@ -47,6 +49,7 @@ const toForm = (d?: AgentDefinition): Form => ({
   maxNotes: d?.limits.maxNotes ?? DEFAULT_MAX_NOTES,
   maxSearches: d?.limits.maxSearches ?? DEFAULT_MAX_SEARCHES,
   maxReads: d?.limits.maxReads ?? DEFAULT_MAX_READS,
+  maxAgentStarts: d?.limits.maxAgentStarts ?? DEFAULT_MAX_AGENT_STARTS,
 })
 
 const coreKeys = () => new Set(agentToolCatalogue().filter((t) => t.core).map((t) => t.key))
@@ -56,6 +59,7 @@ const limitsOf = (f: Form): AgentDefinition['limits'] => ({
   ...(f.output === 'notes' && { maxNotes: f.maxNotes }),
   ...(f.tools.includes('web_search') && { maxSearches: f.maxSearches }),
   ...(f.tools.includes('read_page') && { maxReads: f.maxReads }),
+  ...(f.tools.includes('start_agent') && { maxAgentStarts: f.maxAgentStarts }),
 })
 /** What a standing approval covers (tools + limits), computed from the form. */
 const formFingerprint = (f: Form) => agentFingerprint({ tools: f.tools, limits: limitsOf(f) } as AgentDefinition)
@@ -182,6 +186,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
     form.output === 'notes' && `${form.maxNotes} notes`,
     form.tools.includes('web_search') && `${form.maxSearches} searches`,
     form.tools.includes('read_page') && `${form.maxReads} reads`,
+    form.tools.includes('start_agent') && `${form.maxAgentStarts} agents`,
   ].filter(Boolean).join(' · ')
 
   return (
@@ -322,6 +327,15 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
                   <div className={styles.sliderRow}>
                     <SettingSlider labelledBy={`${id}-reads`} min={1} max={100} value={form.maxReads} onChange={(v) => set('maxReads', v)} />
                     <span className={styles.sliderValue}>{form.maxReads}</span>
+                  </div>
+                </div>
+              )}
+              {form.tools.includes('start_agent') && (
+                <div className={styles.field}>
+                  <span className={styles.label} id={`${id}-starts`}>Max agents started</span>
+                  <div className={styles.sliderRow}>
+                    <SettingSlider labelledBy={`${id}-starts`} min={1} max={10} value={form.maxAgentStarts} onChange={(v) => set('maxAgentStarts', v)} />
+                    <span className={styles.sliderValue}>{form.maxAgentStarts}</span>
                   </div>
                 </div>
               )}

@@ -62,7 +62,7 @@ export interface AgentDefinition {
   scope: 'none' | 'optional' | 'required'
   output: 'answer' | 'notes' | 'changes' | 'files'
   runs: ('chat' | 'background')[]
-  limits: { maxSteps: number; maxNotes?: number; maxSearches?: number; maxReads?: number }
+  limits: { maxSteps: number; maxNotes?: number; maxSearches?: number; maxReads?: number; maxAgentStarts?: number }
   model?: string
   template?: string
 }

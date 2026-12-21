@@ -37,7 +37,8 @@ const statusText = (r: AgentRun): string =>
 const keepFocus = (e: MouseEvent) => e.preventDefault()
 
 export function AgentRunMessage({ runId }: { runId: string }) {
-  const run = useAgentRuns().find((r) => r.id === runId)
+  const runs = useAgentRuns()
+  const run = runs.find((r) => r.id === runId)
   const agents = useAgents()
   const { folders } = useFolders()
   const { notes } = useNotesContext()
@@ -80,6 +81,12 @@ export function AgentRunMessage({ runId }: { runId: string }) {
   const def = agents.find((a) => a.id === run.agentId)
   const Icon = agentIcon(def?.icon ?? '')
   const live = run.status === 'running' || run.status === 'queued'
+  // Runs this one started render nested below it; one it is waiting on names itself in the status.
+  const children = runs.filter((r) => r.parentRunId === run.id)
+  const awaited = run.status === 'running'
+    ? children.find((c) => c.waitedOn && (c.status === 'queued' || c.status === 'running' || c.status === 'waiting'))
+    : undefined
+  const awaitedName = awaited && (agents.find((a) => a.id === awaited.agentId)?.name ?? 'another agent')
 
   const attempt = async (fn: () => Promise<unknown>, what: string) => {
     try { await fn() } catch { toast.error(`Couldn't ${what}. Please try again.`) }
@@ -96,7 +103,7 @@ export function AgentRunMessage({ runId }: { runId: string }) {
       <div className={styles.head}>
         <Icon size={15} aria-hidden />
         <span className={styles.name}>{def?.name ?? 'Agent'}</span>
-        <span className={run.status === 'failed' ? `${styles.status} ${styles.error}` : styles.status} data-status>{statusText(run)}</span>
+        <span className={run.status === 'failed' ? `${styles.status} ${styles.error}` : styles.status} data-status>{awaited ? `Waiting for ${awaitedName}…` : statusText(run)}</span>
       </div>
       {!def && <div className={styles.muted}>This agent was deleted.</div>}
       {run.ask && (
@@ -126,6 +133,11 @@ export function AgentRunMessage({ runId }: { runId: string }) {
         </div>
       )}
       {folder && open && staged > 0 && <div ref={inlineRef} className={styles.inline}><ReviewNotes folder={folder} /></div>}
+      {children.length > 0 && (
+        <div className={styles.children}>
+          {[...children].reverse().map((c) => <AgentRunMessage key={c.id} runId={c.id} />)}
+        </div>
+      )}
       {run.status === 'interrupted' && (
         <div className={styles.actions}>
           <button type="button" className={styles.btn} onMouseDown={keepFocus} disabled={!def} onClick={() => void attempt(() => resumeRun(run.id), 'resume the run')}>Resume</button>

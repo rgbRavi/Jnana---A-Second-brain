@@ -133,6 +133,14 @@ describe('AgentEditor', () => {
     expect(screen.getByText('Max page reads')).toBeTruthy()
   })
 
+  it('shows the Max agents started slider only while start_agent is on', async () => {
+    await setup()
+    expect(screen.queryByText('Max agents started')).toBeNull()
+    fireEvent.click(screen.getByRole('switch', { name: /^Start other agents/ }))
+    expect(screen.getByText('Max agents started')).toBeTruthy()
+    expect(screen.getByText(/3 agents/)).toBeTruthy()
+  })
+
   it('focuses the Name field on open', async () => {
     await setup()
     expect(document.activeElement).toBe(screen.getByLabelText('Name'))
@@ -159,7 +167,7 @@ describe('AgentEditor', () => {
     for (const n of [/^Search notes/, /^Read note/, /^Web search/, /^Read web page/]) expect(screen.getByRole('switch', { name: n })).toBeChecked()
     expect(screen.getByRole('switch', { name: /^Create note/ })).not.toBeChecked()
     expect(screen.getByText('4 on')).toBeInTheDocument()
-    expect(screen.getByText('More tools (7)')).toBeInTheDocument()
+    expect(screen.getByText('More tools (8)')).toBeInTheDocument()
   })
 
   it('choosing Writes notes turns Create note on; Answer only turns it off', async () => {
@@ -176,7 +184,7 @@ describe('AgentEditor', () => {
     fireEvent.change(screen.getByLabelText('Draft with AI'), { target: { value: 'x' } })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Draft' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: 'Draft' }))
-    await waitFor(() => expect(screen.getByText('More tools (7)').closest('details')).toHaveAttribute('open'))
+    await waitFor(() => expect(screen.getByText('More tools (8)').closest('details')).toHaveAttribute('open'))
   })
 
   it('Select all keeps an already-checked unavailable tool', async () => {
@@ -187,13 +195,13 @@ describe('AgentEditor', () => {
 
   it('More tools opens when an existing agent uses one', async () => {
     await openWith(['recent_notes'])
-    expect(screen.getByText('More tools (7)').closest('details')).toHaveAttribute('open')
+    expect(screen.getByText('More tools (8)').closest('details')).toHaveAttribute('open')
   })
 
   it('Select all skips tools agents cannot use; Deselect all clears', async () => {
     await setup()
     fireEvent.click(screen.getByRole('button', { name: 'Select all' }))
-    expect(screen.getByText('9 on')).toBeInTheDocument()
+    expect(screen.getByText('10 on')).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: /^Add to a note/ })).not.toBeChecked()
     fireEvent.click(screen.getByRole('button', { name: 'Deselect all' }))
     expect(screen.getByText('0 on')).toBeInTheDocument()

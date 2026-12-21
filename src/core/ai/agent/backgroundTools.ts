@@ -20,6 +20,7 @@ export function backgroundTools(
   target: StagedNoteTarget,
   webBudgetTokens: number,
   permit?: ToolEnv['permit'],
+  startAgent?: ToolEnv['startAgent'],
 ): { tools: AgentTool[]; systemExtra: string } {
   const web = def.tools.includes('web_search') && hasWebSearch(config)
   // ponytail: web_search implies read_page (today's behaviour); drop once agents always pick both.
@@ -31,6 +32,7 @@ export function backgroundTools(
     limits: def.limits,
     staged: target,
     permit,
+    startAgent,
     web: web ? { state: createWebToolState([], 1), budgetTokens: webBudgetTokens } : undefined,
   })
   // Told up front, the model spreads its research across the topic instead of running dry halfway.

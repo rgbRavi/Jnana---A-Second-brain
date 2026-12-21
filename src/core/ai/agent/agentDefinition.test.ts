@@ -86,3 +86,20 @@ describe('web limits', () => {
     expect(back.ok && back.def.limits).toEqual({ maxSteps: 10, maxSearches: 15, maxReads: 25 })
   })
 })
+
+describe('maxAgentStarts', () => {
+  it('rejects 0 and 11, keeps 5', () => {
+    for (const n of [0, 11]) {
+      expect(validateAgentDefinition({ ...base, limits: { maxSteps: 10, maxAgentStarts: n }, output: 'answer' })).toEqual({
+        ok: false, errors: ['Max agents started must be a whole number from 1 to 10.'],
+      })
+    }
+    const r = validateAgentDefinition({ ...base, limits: { maxSteps: 10, maxAgentStarts: 5 }, output: 'answer' })
+    expect(r.ok && r.def.limits.maxAgentStarts).toBe(5)
+  })
+  it('changes the fingerprint, and leaves it as before when unset', () => {
+    const d = KNOWLEDGE_BASE_CREATOR
+    expect(agentFingerprint({ ...d, limits: { ...d.limits, maxAgentStarts: 2 } })).not.toBe(agentFingerprint(d))
+    expect(agentFingerprint(d)).toBe(JSON.stringify([[...d.tools].sort(), 40, 12, 15, 25]))
+  })
+})
