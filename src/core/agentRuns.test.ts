@@ -10,7 +10,7 @@ vi.mock('./tags', async (orig) => ({ ...(await orig<typeof import('./tags')>()),
 import { invoke } from '@tauri-apps/api/core'
 import { eventBus } from '../lib/eventBus'
 import {
-  approveReviewFolder, createReviewFolder, createStagedNote, discardStagedNote, discardReviewFolder,
+  approveReviewFolder, createReviewFolder, createStagedNote, createStagedItem, deleteStagedItem, discardStagedNote, discardReviewFolder,
   listAgentRuns, saveAgentRun, isReviewFolder, reviewDaysLeft, titleClashes, runReviewSweep,
 } from './agentRuns'
 import { toast } from '../lib/toast'
@@ -77,6 +77,25 @@ describe('review folders', () => {
     expect(await discardReviewFolder('f')).toBe(2)
     hs.forEach(([e, h]) => eventBus.off(e, h))
     expect(seen).toEqual(['folder:changed', 'review:changed', 'review:changed', 'folder:deleted', 'review:changed'])
+  })
+})
+
+describe('staged items', () => {
+  it('passes kind on staged notes; stringifies item payloads; emits review:changed', async () => {
+    const seen: string[] = []
+    const h = () => seen.push('review')
+    eventBus.on('review:changed', h)
+    mock.mockResolvedValueOnce(note('a', 'A'))
+    await createStagedNote('f', 't', 'c', [], 'quiz')
+    expect(mock).toHaveBeenLastCalledWith('create_staged_note', { folderId: 'f', title: 't', content: 'c', tags: [], kind: 'quiz' })
+    mock.mockResolvedValueOnce({ id: 'i' })
+    await createStagedItem('f', 'flashcards', 'Deck', { cards: [1] })
+    expect(mock).toHaveBeenLastCalledWith('create_staged_item', { folderId: 'f', kind: 'flashcards', title: 'Deck', payload: '{"cards":[1]}' })
+    mock.mockResolvedValueOnce(undefined)
+    await deleteStagedItem('i', 'f')
+    expect(mock).toHaveBeenLastCalledWith('delete_staged_item', { id: 'i' })
+    eventBus.off('review:changed', h)
+    expect(seen).toHaveLength(3)
   })
 })
 

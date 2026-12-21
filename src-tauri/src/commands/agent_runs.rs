@@ -42,12 +42,50 @@ pub fn create_staged_note(
     title: String,
     content: String,
     tags: Vec<String>,
+    kind: Option<String>,
 ) -> Result<Note, String> {
     let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
     let id = uuid::Uuid::new_v4().to_string();
     let tags_json = serde_json::to_string(&tags).unwrap_or_else(|_| "[]".into());
-    queries::create_staged_note(&conn, &id, &folder_id, &title, &content, &tags_json, now_ms())
+    queries::create_staged_note(&conn, &id, &folder_id, &title, &content, &tags_json, kind.as_deref(), now_ms())
         .map(Note::from_row)
+}
+
+/// Non-note agent output (a flashcard deck, a canvas…) held in a review folder.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct StagedItem {
+    pub id: String,
+    pub folder_id: String,
+    pub kind: String,
+    pub title: String,
+    pub payload: String,
+    pub created_at: i64,
+}
+
+#[command]
+pub fn create_staged_item(
+    state: State<'_, DbState>,
+    folder_id: String,
+    kind: String,
+    title: String,
+    payload: String,
+) -> Result<StagedItem, String> {
+    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    let id = uuid::Uuid::new_v4().to_string();
+    queries::create_staged_item(&conn, &id, &folder_id, &kind, &title, &payload, now_ms())
+}
+
+#[command]
+pub fn list_staged_items(state: State<'_, DbState>, folder_id: String) -> Result<Vec<StagedItem>, String> {
+    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    queries::list_staged_items(&conn, &folder_id).map_err(|e| format!("Failed to list staged items: {}", e))
+}
+
+#[command]
+pub fn delete_staged_item(state: State<'_, DbState>, id: String) -> Result<(), String> {
+    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    queries::delete_staged_item(&conn, &id).map_err(|e| format!("Failed to delete item: {}", e))
 }
 
 #[command]

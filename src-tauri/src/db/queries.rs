@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-use crate::commands::agent_runs::{AgentDefRow, AgentPermissionRow, AgentRunRow, PermissionEntry};
+use crate::commands::agent_runs::{AgentDefRow, AgentPermissionRow, AgentRunRow, PermissionEntry, StagedItem};
 use crate::commands::ai_rules::RuleRow;
 use crate::commands::ai_workspace::{KnowledgeRow, PresetRow, ProjectRow};
 use crate::commands::canvas::CanvasRow;
@@ -735,6 +735,7 @@ pub fn create_staged_note(
     title: &str,
     content: &str,
     tags_json: &str,
+    kind: Option<&str>,
     now: i64,
 ) -> std::result::Result<NoteRow, String> {
     let gone = "The review folder no longer exists, so the note was not created.".to_string();
@@ -777,9 +778,9 @@ pub fn create_staged_note(
     }
 
     conn.execute(
-        "INSERT INTO notes (id, title, content, tags, created_at, updated_at, folder_id, vault_id, staged_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?5)",
-        params![id, title, content, tags_json, now, folder_id, vault_id],
+        "INSERT INTO notes (id, title, content, tags, created_at, updated_at, folder_id, vault_id, staged_at, kind)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?5, ?8)",
+        params![id, title, content, tags_json, now, folder_id, vault_id, kind],
     )
     .map_err(|e| format!("Failed to create note: {e}"))?;
     fetch_note(conn, id).map_err(|e| e.to_string())
@@ -841,9 +842,71 @@ pub fn discard_review_folder(conn: &mut Connection, folder_id: &str, now: i64) -
          WHERE folder_id = ?1 AND staged_at IS NOT NULL AND deleted_at IS NULL",
         params![folder_id, now],
     )?;
+    tx.execute("DELETE FROM staged_items WHERE folder_id = ?1", params![folder_id])?;
     tx.execute("DELETE FROM folders WHERE id = ?1", params![folder_id])?;
     tx.commit()?;
     Ok(n)
+}
+
+/// Insert a staged item (non-note agent output) into a review folder. No title-clash rule.
+pub fn create_staged_item(
+    conn: &Connection,
+    id: &str,
+    folder_id: &str,
+    kind: &str,
+    title: &str,
+    payload: &str,
+    now: i64,
+) -> std::result::Result<StagedItem, String> {
+    let live: bool = conn
+        .query_row(
+            "SELECT 1 FROM folders WHERE id = ?1 AND review_expires_at IS NOT NULL",
+            params![folder_id],
+            |_| Ok(true),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .unwrap_or(false);
+    if !live {
+        return Err("The review folder no longer exists, so the item was not created.".into());
+    }
+    conn.execute(
+        "INSERT INTO staged_items (id, folder_id, kind, title, payload, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![id, folder_id, kind, title, payload, now],
+    )
+    .map_err(|e| format!("Failed to create item: {e}"))?;
+    Ok(StagedItem {
+        id: id.into(),
+        folder_id: folder_id.into(),
+        kind: kind.into(),
+        title: title.into(),
+        payload: payload.into(),
+        created_at: now,
+    })
+}
+
+pub fn list_staged_items(conn: &Connection, folder_id: &str) -> Result<Vec<StagedItem>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, folder_id, kind, title, payload, created_at
+         FROM staged_items WHERE folder_id = ?1 ORDER BY created_at, rowid",
+    )?;
+    let rows = stmt.query_map(params![folder_id], |r| {
+        Ok(StagedItem {
+            id: r.get(0)?,
+            folder_id: r.get(1)?,
+            kind: r.get(2)?,
+            title: r.get(3)?,
+            payload: r.get(4)?,
+            created_at: r.get(5)?,
+        })
+    })?;
+    rows.collect()
+}
+
+pub fn delete_staged_item(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute("DELETE FROM staged_items WHERE id = ?1", params![id])?;
+    Ok(())
 }
 
 pub fn expired_review_folder_ids(conn: &Connection, now: i64) -> Result<Vec<String>> {
@@ -1875,7 +1938,7 @@ mod tests {
         let f = list_folders(&conn).unwrap().into_iter().find(|f| f.id == "f").unwrap();
         assert_eq!(f.review_expires_at, Some(1000 + REVIEW_TTL_MS));
         assert_eq!(f.agent_run_id.as_deref(), Some("run1"));
-        let n = create_staged_note(&conn, "n1", "f", "Attention", "body", "[]", 2000).unwrap();
+        let n = create_staged_note(&conn, "n1", "f", "Attention", "body", "[]", None, 2000).unwrap();
         assert_eq!(n.vault_id.as_deref(), Some("v2"));
         assert_eq!(n.folder_id.as_deref(), Some("f"));
         assert!(fetch_all_notes(&conn).unwrap().is_empty());
@@ -1891,30 +1954,30 @@ mod tests {
             [],
         )
         .unwrap();
-        create_staged_note(&conn, "e", "f", "Encoder", "", "[]", 1).unwrap();
-        let e = create_staged_note(&conn, "x", "f", "Attention", "", "[]", 1).unwrap_err();
+        create_staged_note(&conn, "e", "f", "Encoder", "", "[]", None, 1).unwrap();
+        let e = create_staged_note(&conn, "x", "f", "Attention", "", "[]", None, 1).unwrap_err();
         assert!(e.contains("already exists"));
-        assert!(create_staged_note(&conn, "y", "f", "encoder", "", "[]", 1).is_err());
+        assert!(create_staged_note(&conn, "y", "f", "encoder", "", "[]", None, 1).is_err());
         // a note with the same title in another vault is fine
         add_note(&conn, "other", "Only-in-default");
-        assert!(create_staged_note(&conn, "z", "f", "Only-in-default", "", "[]", 1).is_ok());
+        assert!(create_staged_note(&conn, "z", "f", "Only-in-default", "", "[]", None, 1).is_ok());
     }
 
     #[test]
     fn create_staged_note_requires_review_folder() {
         let conn = review_fixture();
-        assert!(create_staged_note(&conn, "a", "missing", "T", "", "[]", 1)
+        assert!(create_staged_note(&conn, "a", "missing", "T", "", "[]", None, 1)
             .unwrap_err()
             .contains("no longer exists"));
         conn.execute("UPDATE folders SET review_expires_at = NULL WHERE id = 'f'", []).unwrap();
-        assert!(create_staged_note(&conn, "a", "f", "T", "", "[]", 1).is_err());
+        assert!(create_staged_note(&conn, "a", "f", "T", "", "[]", None, 1).is_err());
     }
 
     #[test]
     fn approve_makes_notes_live_and_folder_normal() {
         let mut conn = review_fixture();
         for (id, t) in [("n1", "A"), ("n2", "B"), ("n3", "C")] {
-            create_staged_note(&conn, id, "f", t, "", "[]", 1).unwrap();
+            create_staged_note(&conn, id, "f", t, "", "[]", None, 1).unwrap();
         }
         discard_staged_note(&conn, "n3", 5).unwrap();
         let approved = approve_review_folder(&mut conn, "f").unwrap();
@@ -1927,8 +1990,8 @@ mod tests {
     #[test]
     fn discard_and_expire_send_notes_to_trash() {
         let mut conn = review_fixture();
-        create_staged_note(&conn, "n1", "f", "A", "", "[]", 1).unwrap();
-        create_staged_note(&conn, "n2", "f", "B", "", "[]", 1).unwrap();
+        create_staged_note(&conn, "n1", "f", "A", "", "[]", None, 1).unwrap();
+        create_staged_note(&conn, "n2", "f", "B", "", "[]", None, 1).unwrap();
         discard_staged_note(&conn, "n1", 5).unwrap();
         assert_eq!(fetch_trashed_notes(&conn, "v2").unwrap().len(), 1);
         assert_eq!(
@@ -1939,6 +2002,32 @@ mod tests {
         assert_eq!(discard_review_folder(&mut conn, "f", 9).unwrap(), 1);
         assert!(list_folders(&conn).unwrap().iter().all(|f| f.id != "f"));
         assert_eq!(fetch_trashed_notes(&conn, "v2").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn staged_note_keeps_kind() {
+        let conn = review_fixture();
+        let n = create_staged_note(&conn, "q", "f", "Quiz", "", "[]", Some("quiz"), 1).unwrap();
+        assert_eq!(n.kind.as_deref(), Some("quiz"));
+        let n = create_staged_note(&conn, "p", "f", "Plain", "", "[]", None, 1).unwrap();
+        assert_eq!(n.kind, None);
+    }
+
+    #[test]
+    fn staged_items_need_review_folder_and_go_with_it() {
+        let mut conn = review_fixture();
+        let a = create_staged_item(&conn, "i1", "f", "flashcards", "Deck", "{}", 2).unwrap();
+        assert_eq!(a.folder_id, "f");
+        create_staged_item(&conn, "i2", "f", "flashcards", "Deck", "{}", 3).unwrap(); // same title is fine
+        let ids: Vec<String> = list_staged_items(&conn, "f").unwrap().into_iter().map(|i| i.id).collect();
+        assert_eq!(ids, vec!["i1", "i2"]);
+        delete_staged_item(&conn, "i1").unwrap();
+        assert_eq!(list_staged_items(&conn, "f").unwrap().len(), 1);
+        assert!(create_staged_item(&conn, "x", "missing", "k", "T", "{}", 1)
+            .unwrap_err()
+            .contains("The review folder no longer exists, so the item was not created."));
+        discard_review_folder(&mut conn, "f", 9).unwrap();
+        assert!(list_staged_items(&conn, "f").unwrap().is_empty());
     }
 
     #[test]

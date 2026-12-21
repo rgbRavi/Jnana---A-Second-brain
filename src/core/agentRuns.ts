@@ -20,10 +20,28 @@ export async function createReviewFolder(vaultId: string, name: string, runId: s
   return f
 }
 
-export async function createStagedNote(folderId: string, title: string, content: string, tags: string[]): Promise<Note> {
-  const n = await invoke<Note>('create_staged_note', { folderId, title, content, tags })
+export async function createStagedNote(folderId: string, title: string, content: string, tags: string[], kind?: string): Promise<Note> {
+  const n = await invoke<Note>('create_staged_note', { folderId, title, content, tags, kind })
   eventBus.emit('review:changed', { folderId })
   return n
+}
+
+/** Non-note agent output held in a review folder; `payload` is JSON owned by the producer. */
+export interface StagedItem { id: string; folderId: string; kind: string; title: string; payload: string; createdAt: number }
+
+export async function createStagedItem(folderId: string, kind: string, title: string, payload: unknown): Promise<StagedItem> {
+  const item = await invoke<StagedItem>('create_staged_item', { folderId, kind, title, payload: JSON.stringify(payload) })
+  eventBus.emit('review:changed', { folderId })
+  return item
+}
+
+export function listStagedItems(folderId: string): Promise<StagedItem[]> {
+  return invoke<StagedItem[]>('list_staged_items', { folderId })
+}
+
+export async function deleteStagedItem(id: string, folderId: string): Promise<void> {
+  await invoke<void>('delete_staged_item', { id })
+  eventBus.emit('review:changed', { folderId })
 }
 
 export function listStagedNotes(folderId: string): Promise<Note[]> {
