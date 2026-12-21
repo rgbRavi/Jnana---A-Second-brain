@@ -6,6 +6,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 
 const saveUserAgent = vi.fn()
 const setPermissionRows = vi.fn()
+let stored: Record<string, unknown[]> = {}
 const pickApp = vi.fn()
 const deleteUserAgent = vi.fn()
 vi.mock('../../core/ai/agent/agentStore', () => ({
@@ -15,7 +16,7 @@ vi.mock('../../core/ai/agent/agentStore', () => ({
 }))
 vi.mock('../../core/ai/agent/agentPermissions', async (orig) => ({
   ...(await orig<typeof import('../../core/ai/agent/agentPermissions')>()),
-  permissionRows: () => [],
+  permissionRows: (_a: string, id: string) => stored[id] ?? [],
   setPermissionRows: (...a: unknown[]) => setPermissionRows(...a),
 }))
 vi.mock('../../core/apps', () => ({ pickApp: () => pickApp(), pickFolder: vi.fn() }))
@@ -45,6 +46,7 @@ describe('AgentEditor', () => {
     draftAgent.mockReset()
     showConfirmDialog.mockReset()
     setPermissionRows.mockReset()
+    stored = {}
     pickApp.mockReset()
     deleteUserAgent.mockReset()
     saveTextFile.mockReset()
@@ -91,6 +93,44 @@ describe('AgentEditor', () => {
       expect.objectContaining({ target: '*', decision: 'refuse' }),
       expect.objectContaining({ target: 'C:/Code.exe', label: 'VS Code', decision: 'allow' }),
     ]))
+  })
+
+  it('changing the limits resets Run without asking until it is allowed again', async () => {
+    saveUserAgent.mockImplementation(async (d: unknown) => d)
+    const { agentFingerprint } = await vi.importActual<typeof import('../../core/ai/agent/agentDefinition')>('../../core/ai/agent/agentDefinition')
+    stored['jnana.runWithoutAsking'] = [{ target: '*', label: '', decision: 'allow', fingerprint: agentFingerprint(mine as never) }]
+    await openMine()
+    expect(screen.getByRole('combobox', { name: /^Run without asking/ })).toHaveTextContent('Always allow')
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Max steps' }), { key: 'ArrowRight' })
+    expect(screen.getByRole('combobox', { name: /^Run without asking/ })).toHaveTextContent('Ask before each run')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(setPermissionRows).toHaveBeenCalledWith('user:1', 'jnana.runWithoutAsking', []))
+  })
+
+  it('Run without asking can be allowed again after a limit change', async () => {
+    saveUserAgent.mockImplementation(async (d: unknown) => d)
+    const { agentFingerprint } = await vi.importActual<typeof import('../../core/ai/agent/agentDefinition')>('../../core/ai/agent/agentDefinition')
+    await openMine()
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Max steps' }), { key: 'ArrowRight' })
+    choose(/^Run without asking/, 'Always allow')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(setPermissionRows).toHaveBeenCalledWith('user:1', 'jnana.runWithoutAsking', [
+      expect.objectContaining({ target: '*', decision: 'allow', fingerprint: agentFingerprint({ ...mine, limits: { maxSteps: 11 } } as never) }),
+    ]))
+  })
+
+  it('turning on a tool resets only the permissions it changes', async () => {
+    const def = { ...mine, tools: ['open_app'] }
+    stored['jnana.openApp'] = [{ target: '*', label: '', decision: 'allow', fingerprint: 'open_app' }]
+    stored['jnana.openPath'] = [{ target: '*', label: '', decision: 'allow', fingerprint: 'open_app' }]
+    render(<AgentEditorHost />)
+    act(() => openAgentEditor(def as never))
+    await screen.findByRole('dialog')
+    expect(screen.getByRole('combobox', { name: /^Open an app/ })).toHaveTextContent('Any app — always allow')
+    expect(screen.getByRole('combobox', { name: /^Open a file or folder/ })).toHaveTextContent('always allow')
+    fireEvent.click(screen.getByRole('switch', { name: /^Open a file or folder/ }))
+    expect(screen.getByRole('combobox', { name: /^Open an app/ })).toHaveTextContent('Any app — always allow')
+    expect(screen.getByRole('combobox', { name: /^Open a file or folder/ })).toHaveTextContent('ask each time')
   })
 
   it('turning the tool off hides its permission block', async () => {

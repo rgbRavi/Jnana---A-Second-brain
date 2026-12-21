@@ -58,17 +58,17 @@ const toForm = (d?: AgentDefinition): Form => ({
 type Choice = 'ask' | 'allow'
 interface Entry { target: string; label: string; decision: Choice }
 /** One permission as edited: any target asks, any target is allowed, or only the named entries. */
-interface PermState { mode: 'ask' | 'allow' | 'list'; entries: Entry[] }
+interface PermState { mode: 'ask' | 'allow' | 'list'; entries: Entry[]; fp: string }
 type PermForm = Record<string, PermState>
 
-const permsOf = (d?: AgentDefinition): PermForm =>
+const permsOf = (d: AgentDefinition | undefined, fpOf: (id: string) => string): PermForm =>
   Object.fromEntries(listPermissions().map((p) => {
     const fp = d?.id ? permissionFingerprint(d, p.id) : ''
     const live = d?.id ? permissionRows(d.id, p.id).filter((r) => r.fingerprint === fp) : []
     const all = live.find((r) => r.target === '*')?.decision
     const entries = live.filter((r) => r.target !== '*').map((r) => ({ target: r.target, label: r.label, decision: r.decision === 'allow' ? 'allow' as const : 'ask' as const }))
     const mode = p.scoped && (entries.length > 0 || all === 'refuse') ? 'list' : all === 'allow' ? 'allow' : 'ask'
-    return [p.id, { mode, entries }]
+    return [p.id, { mode, entries, fp: fpOf(p.id) }]
   }))
 
 const rowsOf = (s: PermState, fingerprint: string): PermissionRow[] => {
@@ -109,13 +109,18 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
   const [config, setConfig] = useState<AiConfig | null>(null)
   const id = useId()
   // Permission edits live here and are written on Save only (rows are tied to the saved definition).
-  const initialPerms = useRef(JSON.stringify(permsOf(def))).current
-  const [perms, setPerms] = useState<PermForm>(() => permsOf(def))
-  const granted = perms[RUN_WITHOUT_ASKING]?.mode === 'allow'
-  const setPerm = (id: string, next: Partial<PermState>) => setPerms((p) => ({ ...p, [id]: { ...p[id], ...next } }))
+  // An answer belongs to what it covered when it was given (`fp`): once tools or limits change what
+  // the permission covers, it reads as the default again and must be re-approved.
+  const fpFor = (f: Form, id: string) => permissionFingerprint({ ...def, tools: f.tools, limits: limitsOf(f) } as AgentDefinition, id)
+  const [initialPerms] = useState(() => JSON.stringify(permsOf(def, (id) => fpFor(form, id))))
+  const [perms, setPerms] = useState<PermForm>(() => permsOf(def, (id) => fpFor(form, id)))
+  const eff = (id: string): PermState => (perms[id].fp === fpFor(form, id) ? perms[id] : { mode: 'ask', entries: [], fp: fpFor(form, id) })
+  const granted = eff(RUN_WITHOUT_ASKING).mode === 'allow'
+  const setPerm = (id: string, next: Partial<PermState>) => setPerms((p) => ({ ...p, [id]: { ...eff(id), ...next, fp: fpFor(form, id) } }))
   const addEntry = (id: string, e: Omit<Entry, 'decision'>) => {
-    if (perms[id].entries.some((x) => x.target.toLowerCase() === e.target.toLowerCase())) return
-    setPerm(id, { entries: [...perms[id].entries, { ...e, decision: 'allow' }] })
+    const cur = eff(id).entries
+    if (cur.some((x) => x.target.toLowerCase() === e.target.toLowerCase())) return
+    setPerm(id, { entries: [...cur, { ...e, decision: 'allow' }] })
   }
   const add = async (id: string, kind: 'app' | 'folder') => {
     try {
@@ -199,7 +204,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
     setSaving(true)
     try {
       const saved = await saveUserAgent(r.def)
-      for (const id of shownPerms) await setPermissionRows(saved.id, id, rowsOf(perms[id], permissionFingerprint(saved, id)))
+      for (const id of shownPerms) await setPermissionRows(saved.id, id, rowsOf(eff(id), permissionFingerprint(saved, id)))
       closeAgentEditor()
     } catch (e) {
       toast.error(`Couldn't save the agent: ${e instanceof Error ? e.message : String(e)}`)
@@ -400,14 +405,14 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
                 <span className={styles.label}>Run without asking</span>
                 <SettingSelect
                   ariaLabel="Run without asking"
-                  value={perms[RUN_WITHOUT_ASKING].mode}
+                  value={eff(RUN_WITHOUT_ASKING).mode}
                   onChange={(v) => setPerm(RUN_WITHOUT_ASKING, { mode: v as Choice })}
                   options={[{ value: 'ask', label: 'Ask before each run' }, { value: 'allow', label: 'Always allow' }]}
                 />
                 <span className={styles.hint}>Skips the confirm step before a run. Changing its tools or limits turns this off.</span>
               </div>
               {blocks.map((p) => {
-                const st = perms[p.id]
+                const st = eff(p.id)
                 const what = p.targetLabel ?? 'item'
                 const others = getAgents().filter((a) => a.id !== def?.id && !st.entries.some((e) => e.target === a.id))
                 return (
