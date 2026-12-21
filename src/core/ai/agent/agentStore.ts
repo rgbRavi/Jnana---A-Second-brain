@@ -8,7 +8,7 @@ import { invoke } from '../../ipc'
 import { log } from '../../../lib/logger'
 import { BUILTIN_AGENTS, type AgentDefinition } from './agents'
 import { validateAgentDefinition } from './agentDefinition'
-import { RUN_WITHOUT_ASKING, decide, forgetAgentPermissions, loadPermissions, setPermissionRows, permissionFingerprint } from './agentPermissions'
+import { RUN_WITHOUT_ASKING, decide, pruneStalePermissions, forgetAgentPermissions, loadPermissions, setPermissionRows, permissionFingerprint } from './agentPermissions'
 
 interface AgentRow { id: string; definition: string; createdAt: number; updatedAt: number }
 
@@ -58,6 +58,7 @@ export async function saveUserAgent(def: AgentDefinition): Promise<AgentDefiniti
   const now = Date.now()
   const createdAt = rowTimes.get(saved.id)?.createdAt ?? now
   await invoke('save_agent', { agent: { id: saved.id, definition: JSON.stringify(saved), createdAt, updatedAt: now } })
+  await pruneStalePermissions(saved)
   rowTimes.set(saved.id, { createdAt, updatedAt: now })
   userAgents = [...userAgents.filter((a) => a.id !== saved.id), saved]
   publish()

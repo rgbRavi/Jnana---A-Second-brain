@@ -63,6 +63,18 @@ export async function setPermissionRows(agentId: string, permissionId: string, n
   notify()
 }
 
+/** After an edit, drop rows whose fingerprint no longer matches, so changing back can't revive them. */
+export async function pruneStalePermissions(def: AgentDefinition): Promise<void> {
+  const prefix = def.id + '\u0000'
+  for (const k of [...rows.keys()].filter((k) => k.startsWith(prefix))) {
+    const permissionId = k.slice(prefix.length)
+    const all = rows.get(k) ?? []
+    const fp = permissionFingerprint(def, permissionId)
+    const live = all.filter((r) => r.fingerprint === fp)
+    if (live.length !== all.length) await setPermissionRows(def.id, permissionId, live)
+  }
+}
+
 /** Drop a deleted agent's rows from memory (Rust already deleted them). */
 export function forgetAgentPermissions(agentId: string): void {
   for (const k of [...rows.keys()]) if (k.startsWith(agentId + '\u0000')) rows.delete(k)

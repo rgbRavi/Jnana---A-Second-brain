@@ -55,7 +55,9 @@ describe('agent store', () => {
     expect(isGranted(a)).toBe(true)
     const edited = await saveUserAgent({ ...a, tools: ['search_notes'] })
     expect(isGranted(edited)).toBe(false)
-    expect(grants).toHaveLength(1) // stale row stays; it just no longer counts
+    expect(grants).toHaveLength(0)
+    const back = await saveUserAgent({ ...edited, tools: a.tools })
+    expect(isGranted(back)).toBe(false) // changing back must not revive the old grant
   })
   it('duplicates a built-in as a user agent', async () => {
     const d = await duplicateAgent(KNOWLEDGE_BASE_CREATOR.id)
