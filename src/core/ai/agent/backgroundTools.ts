@@ -7,9 +7,10 @@
 import type { AiConfig } from '../../../types'
 import { hasWebSearch } from '../config'
 import type { AgentDefinition } from './agents'
-import { NATIVE_TOOLS, type AgentTool } from './tools'
+import type { AgentTool } from './tools'
+import { buildTools } from './toolRegistry'
 import { makeStagedNoteTool, type StagedNoteTarget } from './stagedNoteTool'
-import { DEFAULT_WEB_LIMITS, WEB_AGENT_SYSTEM, createWebToolState, makeWebTools } from './webTools'
+import { DEFAULT_WEB_LIMITS, WEB_AGENT_SYSTEM, createWebToolState } from './webTools'
 
 export { makeStagedNoteTool, type StagedNoteTarget }
 
@@ -19,10 +20,16 @@ export function backgroundTools(
   target: StagedNoteTarget,
   webBudgetTokens: number,
 ): { tools: AgentTool[]; systemExtra: string } {
-  const tools = NATIVE_TOOLS.filter((t) => t.def.name !== 'create_note' && def.tools.includes(t.def.name) && !/^(append_to_note|set_note_tags|link_notes)$/.test(t.def.name))
   const web = def.tools.includes('web_search') && hasWebSearch(config)
-  if (web) tools.push(...makeWebTools(createWebToolState([], 1), webBudgetTokens, def.limits))
-  if (def.tools.includes('create_note')) tools.push(makeStagedNoteTool(target))
+  // ponytail: web_search implies read_page (today's behaviour); drop once agents always pick both.
+  const selected = web && !def.tools.includes('read_page') ? [...def.tools, 'read_page'] : def.tools
+  const tools = buildTools(selected, {
+    mode: 'agent',
+    config,
+    limits: def.limits,
+    staged: target,
+    web: web ? { state: createWebToolState([], 1), budgetTokens: webBudgetTokens } : undefined,
+  })
   // Told up front, the model spreads its research across the topic instead of running dry halfway.
   const budget = `You have ${def.limits.maxSearches ?? DEFAULT_WEB_LIMITS.maxSearches} web searches and ${def.limits.maxReads ?? DEFAULT_WEB_LIMITS.maxReads} page reads for this whole run; plan them across everything you need to cover.`
   return {

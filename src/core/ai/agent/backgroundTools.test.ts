@@ -72,6 +72,14 @@ describe('backgroundTools web budget', () => {
   })
 })
 
+describe('backgroundTools web pairing', () => {
+  it('keeps read_page for agents that only list web_search', () => {
+    const def = { ...KNOWLEDGE_BASE_CREATOR, tools: ['web_search'] }
+    const cfg = { enabled: true, webSearchProvider: 'searxng', webSearchBaseUrl: 'http://x' } as AiConfig
+    expect(backgroundTools(def, cfg, target(), 1000).tools.map((t) => t.def.name)).toEqual(['web_search', 'read_page'])
+  })
+})
+
 describe('agents helpers', () => {
   it('looks up built-ins and estimates tokens', () => {
     expect(agentById('builtin:knowledge-base')).toBe(KNOWLEDGE_BASE_CREATOR)

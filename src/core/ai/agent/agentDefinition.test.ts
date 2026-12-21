@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Jnana Project
 
 import { describe, it, expect } from 'vitest'
-import { validateAgentDefinition, parseAgentFile, exportAgentFile, agentFingerprint, AGENT_TOOL_CATALOGUE } from './agentDefinition'
+import { validateAgentDefinition, parseAgentFile, exportAgentFile, agentFingerprint } from './agentDefinition'
+import { agentToolCatalogue } from './toolRegistry'
 import { KNOWLEDGE_BASE_CREATOR } from './agents'
 
 const base = { name: 'Tutor', instructions: 'Teach.', tools: ['search_notes'], limits: { maxSteps: 10 } }
@@ -64,7 +65,7 @@ describe('agentFingerprint', () => {
 
 describe('catalogue', () => {
   it('flags writes and availability', () => {
-    const by = Object.fromEntries(AGENT_TOOL_CATALOGUE.map((t) => [t.name, t]))
+    const by = Object.fromEntries(agentToolCatalogue().map((t) => [t.key, t]))
     expect(by.create_note).toMatchObject({ writes: true, available: true })
     expect(by.append_to_note).toMatchObject({ writes: true, available: false })
     expect(by.web_search).toMatchObject({ writes: false, available: true })

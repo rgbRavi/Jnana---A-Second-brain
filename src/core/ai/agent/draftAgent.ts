@@ -7,14 +7,15 @@
 
 import type { AiConfig } from '../../../types'
 import { getChatProvider } from '../provider'
-import { AGENT_TOOL_CATALOGUE, validateAgentDefinition, type DefinitionResult } from './agentDefinition'
+import { agentToolCatalogue } from './toolRegistry'
+import { validateAgentDefinition, type DefinitionResult } from './agentDefinition'
 import type { AgentDefinition } from './agents'
 
 const BAD_REPLY = "The model didn't return an agent definition. Try again or rephrase."
 
 function systemPrompt(): string {
-  const tools = AGENT_TOOL_CATALOGUE.filter((t) => t.available)
-    .map((t) => `- ${t.name}: ${t.description}`)
+  const tools = agentToolCatalogue().filter((t) => t.available)
+    .map((t) => `- ${t.key}: ${t.summary}`)
     .join('\n')
   return `You design agents for a note-taking app. Given the user's description, reply with ONLY one JSON object, no prose and no code fences, of this shape:
 {"name": string (max 60 chars), "icon": one of Bot|GraduationCap|BookOpen|Search|FlaskConical|PenLine|ListChecks|Lightbulb|Globe|Brain|Library|Sparkles, "description": string (one line), "instructions": string (the agent's system instructions), "tools": string[] (names from the list below), "output": "answer" | "notes", "limits": {"maxSteps": integer 1-100, "maxNotes": integer 1-50 (only when output is "notes"), "maxSearches": integer 1-50, "maxReads": integer 1-100 (only when using web_search/read_page)}}

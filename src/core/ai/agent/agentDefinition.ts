@@ -2,27 +2,11 @@
 // Copyright (c) 2026 Jnana Project
 
 // Pure helpers for user-authored agent definitions: validation, export/import
-// file format, grant fingerprint, and the tool catalogue the editor offers.
+// file format, grant fingerprint.
 
 import type { AgentDefinition } from './agents'
-import { NATIVE_TOOLS } from './tools'
-import { createWebToolState, makeWebTools } from './webTools'
 
 export type DefinitionResult = { ok: true; def: AgentDefinition } | { ok: false; errors: string[] }
-
-const WRITE_TOOLS = new Set(['create_note', 'append_to_note', 'set_note_tags', 'link_notes'])
-// Named agents never get these in v1 (see backgroundTools.ts).
-const UNAVAILABLE = new Set(['append_to_note', 'set_note_tags', 'link_notes'])
-
-export const AGENT_TOOL_CATALOGUE: { name: string; description: string; writes: boolean; available: boolean }[] = [
-  ...NATIVE_TOOLS,
-  ...makeWebTools(createWebToolState([], 0), 0),
-].map((t) => ({
-  name: t.def.name,
-  description: t.def.description,
-  writes: WRITE_TOOLS.has(t.def.name),
-  available: !UNAVAILABLE.has(t.def.name),
-}))
 
 const isInt = (n: unknown, lo: number, hi: number): n is number => Number.isInteger(n) && (n as number) >= lo && (n as number) <= hi
 

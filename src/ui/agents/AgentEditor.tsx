@@ -3,7 +3,8 @@
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronRight, Sparkles } from 'lucide-react'
-import { AGENT_TOOL_CATALOGUE, agentFingerprint, validateAgentDefinition } from '../../core/ai/agent/agentDefinition'
+import { agentToolCatalogue } from '../../core/ai/agent/toolRegistry'
+import { agentFingerprint, validateAgentDefinition } from '../../core/ai/agent/agentDefinition'
 import { draftAgent } from '../../core/ai/agent/draftAgent'
 import { isGranted, saveUserAgent, setGranted } from '../../core/ai/agent/agentStore'
 import type { AgentDefinition } from '../../core/ai/agent/agents'
@@ -149,7 +150,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
     }
   }
 
-  const known = new Set(AGENT_TOOL_CATALOGUE.map((t) => t.name))
+  const known = new Set(agentToolCatalogue().map((t) => t.key))
   const unknown = form.tools.filter((t) => !known.has(t))
   const toggleTool = (name: string, on: boolean) =>
     set('tools', on ? [...form.tools, name] : form.tools.filter((t) => t !== name))
@@ -228,18 +229,18 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
               Tools<span className={styles.summaryNote}>{form.tools.length} on</span>
             </summary>
               <div className={styles.tools}>
-                {AGENT_TOOL_CATALOGUE.map((t) => {
-                  const checked = form.tools.includes(t.name)
+                {agentToolCatalogue().map((t) => {
+                  const checked = form.tools.includes(t.key)
                   const blocked = !t.available && !checked
                   return (
-                    <div key={t.name} className={styles.tool} title={t.available ? undefined : 'Changes to existing notes come in a later update.'}>
+                    <div key={t.key} className={styles.tool} title={t.available ? undefined : 'Changes to existing notes come in a later update.'}>
                       <SettingToggle
                         checked={checked}
                         disabled={blocked}
-                        onChange={(v) => toggleTool(t.name, v)}
-                        label={<>{t.name}{t.writes && <span className={styles.badge}>writes</span>}</>}
+                        onChange={(v) => toggleTool(t.key, v)}
+                        label={<>{t.key}{t.writes && <span className={styles.badge}>writes</span>}</>}
                       />
-                      <span className={styles.toolDesc}>{t.description}</span>
+                      <span className={styles.toolDesc}>{t.summary}</span>
                     </div>
                   )
                 })}
