@@ -6,7 +6,7 @@ import type { AiConfig } from '../../../types'
 import { NATIVE_TOOLS } from './tools'
 import { createWebToolState } from './webTools'
 import { BUILTIN_TOOLS } from './builtinTools'
-import { agentToolCatalogue, buildTools, findTool, listTools, modelSafeName, registerTool, toolKey } from './toolRegistry'
+import { agentToolCatalogue, buildTools, findTool, listTools, modelSafeName, registerTool, toolKey, ToolInputError, type ToolEnv } from './toolRegistry'
 
 vi.mock('../../agentRuns', () => ({ createStagedNote: vi.fn() }))
 
@@ -65,5 +65,37 @@ describe('toolRegistry', () => {
     expect(by.read_page.core).toBe(true)
     expect(by.recent_notes.core).toBe(false)
     expect(by.append_to_note).toMatchObject({ writes: true, available: false })
+  })
+
+  describe('permissions', () => {
+    const run = vi.fn(async () => 'ran')
+    const call = async (target: (a: Record<string, unknown>) => Promise<{ key: string; label: string } | undefined>, permit?: ToolEnv['permit']) => {
+      const off = registerTool({ id: 'p.opener', label: 'O', summary: 's', source: 'P', permissions: [{ id: 'jnana.openApp', target }], make: () => ({ def: { name: 'p_opener', description: '', parameters: { type: 'object', properties: {} } } as never, run }) })
+      try {
+        const [tool] = buildTools(['p.opener'], { mode: 'agent', config, permit })
+        return await tool.run({ app: 'Spotify' }, {} as never)
+      } finally { off() }
+    }
+    const t = async (a: Record<string, unknown>) => ({ key: String(a.app), label: String(a.app) })
+    it('runs only on allow, with exact messages', async () => {
+      run.mockClear()
+      expect(await call(t, async () => 'allow')).toBe('ran')
+      expect(await call(t, async () => 'deny')).toBe('The user declined: open Spotify.')
+      expect(await call(t, async () => 'refuse')).toBe("Not allowed: open Spotify is outside this agent's permissions.")
+      expect(run).toHaveBeenCalledTimes(1)
+    })
+    it('denies without a permit hook', async () => {
+      expect(await call(t)).toBe('The user declined: open Spotify.')
+    })
+    it('ToolInputError goes to the model, permit not called', async () => {
+      const permit = vi.fn(async () => 'allow' as const)
+      expect(await call(async () => { throw new ToolInputError('No app named X.') }, permit)).toBe('No app named X.')
+      expect(permit).not.toHaveBeenCalled()
+    })
+    it('skips a need whose target resolves to undefined', async () => {
+      const permit = vi.fn(async () => 'deny' as const)
+      expect(await call(async () => undefined, permit)).toBe('ran')
+      expect(permit).not.toHaveBeenCalled()
+    })
   })
 })

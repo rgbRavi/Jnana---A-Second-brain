@@ -6,9 +6,19 @@
 import type { AiConfig } from '../../../types'
 import type { AgentDefinition } from './agents'
 import type { AgentTool } from './tools'
+import { findPermission } from './permissions'
 import type { WebToolState } from './webTools'
 import type { StagedNoteTarget } from './stagedNoteTool'
 import { BUILTIN_TOOLS } from './builtinTools'
+
+export interface Target { key: string; label: string }
+/** Thrown by a permission target resolver; the message goes back to the model. */
+export class ToolInputError extends Error {}
+export interface PermissionNeed {
+  id: string
+  /** resolves what the call acts on; undefined = nothing to check */
+  target?: (args: Record<string, unknown>) => Promise<Target | undefined>
+}
 
 export interface ToolEnv {
   /** chat = Edit notes (proposal cards); agent = named agent (review folder) */
@@ -19,6 +29,8 @@ export interface ToolEnv {
   web?: { state: WebToolState; budgetTokens: number }
   /** agent-mode create_note target */
   staged?: StagedNoteTarget
+  /** asked before a tool with declared permissions runs; absent = deny */
+  permit?: (req: { permissionId: string; target?: Target; action: string; canAlways?: boolean }) => Promise<'allow' | 'deny' | 'refuse'>
 }
 
 export interface ToolPart {
@@ -35,6 +47,7 @@ export interface ToolPart {
   /** default true; false = listed but can't be switched on for named agents */
   agentUse?: boolean
   unavailableHint?: string
+  permissions?: PermissionNeed[]
   make(env: ToolEnv): AgentTool | null
 }
 
@@ -68,13 +81,36 @@ export const findTool = (nameOrId: string): RegisteredTool | undefined =>
 
 export const toolKey = (t: RegisteredTool): string => (t.id.startsWith('jnana.') ? t.name : t.id)
 
+function guarded(tool: AgentTool, needs: PermissionNeed[], env: ToolEnv): AgentTool {
+  return {
+    def: tool.def,
+    run: async (args, ctx) => {
+      for (const need of needs) {
+        let target: Target | undefined
+        try {
+          target = need.target ? await need.target(args) : undefined
+        } catch (e) {
+          if (e instanceof ToolInputError) return e.message
+          throw e
+        }
+        if (need.target && !target) continue
+        const action = findPermission(need.id)?.describe(target?.label) ?? need.id
+        const verdict = env.permit ? await env.permit({ permissionId: need.id, target, action }) : 'deny'
+        if (verdict === 'refuse') return `Not allowed: ${action} is outside this agent's permissions.`
+        if (verdict !== 'allow') return `The user declined: ${action}.`
+      }
+      return tool.run(args, ctx)
+    },
+  }
+}
+
 export function buildTools(selected: string[] | 'all', env: ToolEnv): AgentTool[] {
   const keys = selected === 'all' ? null : new Set(selected)
   const out: AgentTool[] = []
   for (const t of registry) {
     if (keys && !keys.has(toolKey(t))) continue
     const tool = t.make(env)
-    if (tool) out.push(tool)
+    if (tool) out.push(t.permissions?.length ? guarded(tool, t.permissions, env) : tool)
   }
   return out
 }
