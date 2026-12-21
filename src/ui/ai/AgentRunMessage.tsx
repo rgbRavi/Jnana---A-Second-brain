@@ -10,7 +10,7 @@ import { useAgentRuns } from '../../hooks/useAgentRuns'
 import { useAgents } from '../../hooks/useAgents'
 import { useFolders } from '../../hooks/useFolders'
 import { useNotesContext } from '../../context/NotesContext'
-import { discardRun, resumeRun } from '../../core/ai/agent/runManager'
+import { answerAsk, discardRun, resumeRun } from '../../core/ai/agent/runManager'
 import { listStagedNotes } from '../../core/agentRuns'
 import type { AgentRun } from '../../core/ai/agent/agents'
 import { eventBus } from '../../lib/eventBus'
@@ -89,6 +89,8 @@ export function AgentRunMessage({ runId }: { runId: string }) {
     if (ok) await attempt(() => discardRun(run.id), 'discard the run')
   }
 
+  const answer = (choice: 'once' | 'always' | 'deny') => attempt(() => answerAsk(run.id, choice), 'send your answer')
+
   return (
     <div className={styles.root}>
       <div className={styles.head}>
@@ -97,6 +99,16 @@ export function AgentRunMessage({ runId }: { runId: string }) {
         <span className={run.status === 'failed' ? `${styles.status} ${styles.error}` : styles.status} data-status>{statusText(run)}</span>
       </div>
       {!def && <div className={styles.muted}>This agent was deleted.</div>}
+      {run.ask && (
+        <div className={styles.ask} role="group" aria-label="Permission request">
+          <span>{def?.name ?? 'Agent'} wants to {run.ask.action}.</span>
+          <div className={styles.actions}>
+            <button type="button" className={styles.btn} onMouseDown={keepFocus} onClick={() => void answer('once')}>Allow once</button>
+            {run.ask.canAlways && <button type="button" className={styles.btn} onMouseDown={keepFocus} onClick={() => void answer('always')}>Always allow</button>}
+            <button type="button" className={`${styles.btn} ${styles.danger}`} onMouseDown={keepFocus} onClick={() => void answer('deny')}>Deny</button>
+          </div>
+        </div>
+      )}
       {run.steps.length > 0 && (
         <AgentSteps steps={run.steps.map((s) => ({ tool: s.tool, thought: s.thought, args: {}, result: '', label: s.label }))} live={live} />
       )}

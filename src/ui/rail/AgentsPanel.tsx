@@ -27,6 +27,7 @@ const keepFocus = (e: MouseEvent) => e.preventDefault()
 const STATUS: Partial<Record<AgentRun['status'], string>> = {
   running: 'Running',
   queued: 'Queued',
+  waiting: 'Waiting for your OK',
   interrupted: 'Interrupted',
   failed: 'Failed',
   cancelled: 'Cancelled',

@@ -21,7 +21,7 @@ const m = vi.hoisted(() => ({
 }))
 vi.mock('./run', () => ({ runAgent: m.runAgent }))
 vi.mock('./backgroundTools', () => ({
-  backgroundTools: (_d: unknown, _c: unknown, _t: unknown, _w: unknown, permit: ToolEnv['permit']) => ({ tools: buildTools(['test.open'], { mode: 'agent', config: {} as never, permit }), systemExtra: '' }),
+  backgroundTools: (_d: unknown, _c: unknown, _t: unknown, _w: unknown, permit: ToolEnv['permit']) => (permitRef.v = permit, { tools: buildTools(['test.open'], { mode: 'agent', config: {} as never, permit }), systemExtra: '' }),
 }))
 vi.mock('../../chat', () => ({ saveConversation: m.saveConversation }))
 vi.mock('../../agentRuns', () => ({
@@ -50,6 +50,7 @@ const KB = 'builtin:knowledge-base'
 const C = { conversationId: 'c1' }
 
 const ran = vi.fn()
+const permitRef: { v?: ToolEnv['permit'] } = {}
 let offs: Array<() => void> = []
 const lastToolResult = { v: '' }
 const callTool = async (opts: { tools: Array<{ run: (a: object, c: never) => Promise<string> }> }) => {
@@ -300,6 +301,25 @@ describe('runManager', () => {
       await flush()
       expect(lastToolResult.v).toBe('The user declined: open VS Code.')
       expect(ran).not.toHaveBeenCalled()
+    })
+
+    it('"always" on an ask that cannot be remembered acts as "once"', async () => {
+      m.runAgent.mockImplementation(async () => {
+        await permitRef.v!({ permissionId: 'test.perm', action: 'open VS Code', canAlways: false })
+        return { answer: 'ok', steps: [], proposals: [], reasoning: '' }
+      })
+      const r = await launchRun(KB, 'p', 'v', C)
+      await flush()
+      expect(run(r.id).ask?.canAlways).toBe(false)
+      await answerAsk(r.id, 'always')
+      await flush()
+      expect(perms.permissionRows(KB, 'test.perm')).toEqual([])
+      expect(run(r.id).status).toBe('done')
+    })
+
+    it('tells the user with an info toast that has an Open chat action', async () => {
+      await start()
+      expect(m.toast).toHaveBeenCalledWith('Knowledge base creator is waiting for your OK', expect.objectContaining({ variant: 'info', action: expect.objectContaining({ label: 'Open chat' }) }))
     })
 
     it('cancelling a waiting run denies, clears the ask and never runs the tool', async () => {

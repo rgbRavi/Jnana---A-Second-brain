@@ -29,7 +29,7 @@ let provider: AiProviderKind = 'openai'
 let inited = false
 let controllers = new Map<string, AbortController>()
 let saves = new Map<string, Promise<void>>()
-let asks = new Map<string, { id: string; settle: (c: 'once' | 'always' | 'deny') => void }>()
+let asks = new Map<string, { id: string; canAlways: boolean; settle: (c: 'once' | 'always' | 'deny') => void }>()
 const listeners = new Set<() => void>()
 
 export const subscribeRuns = (l: () => void): (() => void) => {
@@ -129,7 +129,8 @@ export function cancelRun(id: string): void {
 
 /** The user's answer to a waiting run's question. No pending ask (or a stale id) = no-op. */
 export async function answerAsk(runId: string, choice: 'once' | 'always' | 'deny'): Promise<void> {
-  asks.get(runId)?.settle(choice)
+  const a = asks.get(runId)
+  a?.settle(choice === 'always' && !a.canAlways ? 'once' : choice)
 }
 
 function makePermit(id: string, def: AgentDefinition, signal: AbortSignal): NonNullable<ToolEnv['permit']> {
@@ -146,12 +147,14 @@ function makePermit(id: string, def: AgentDefinition, signal: AbortSignal): NonN
         resolve(c)
       }
       const onAbort = () => settle('deny')
-      asks.set(id, { id: ask.id, settle })
+      asks.set(id, { id: ask.id, canAlways: ask.canAlways, settle })
       signal.addEventListener('abort', onAbort)
       patch(id, { status: 'waiting', ask })
       const chatId = find(id)?.conversationId
-      toast.success(`${def.name} is waiting for your OK`, undefined,
-        chatId ? { label: 'Open chat', onClick: () => eventBus.emit('agent:openChat', { conversationId: chatId }) } : undefined)
+      toast(`${def.name} is waiting for your OK`, {
+        variant: 'info',
+        action: chatId ? { label: 'Open chat', onClick: () => eventBus.emit('agent:openChat', { conversationId: chatId }) } : undefined,
+      })
     })
     patch(id, { ask: undefined, ...(signal.aborted ? {} : { status: 'running' as const }) })
     if (choice === 'deny') return 'deny'

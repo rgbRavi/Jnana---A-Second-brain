@@ -40,6 +40,22 @@
   font-size: 0.8rem;
   color: var(--text-1);
 }
+.ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  align-self: stretch;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  font-size: 0.8rem;
+  color: var(--text-1);
+}
+.danger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+}
 .actions {
   display: flex;
   gap: 0.4rem;

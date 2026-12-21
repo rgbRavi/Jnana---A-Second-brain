@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   agents: [] as unknown[],
   folders: [] as unknown[],
   resumeRun: vi.fn(async () => undefined),
+  answerAsk: vi.fn(async () => undefined),
   discardRun: vi.fn(async () => undefined),
   listStagedNotes: vi.fn(),
   approveFolder: vi.fn(async () => true),
@@ -18,7 +19,7 @@ vi.mock('../../hooks/useAgentRuns', () => ({ useAgentRuns: () => m.runs }))
 vi.mock('../../hooks/useAgents', () => ({ useAgents: () => m.agents }))
 vi.mock('../../hooks/useFolders', () => ({ useFolders: () => ({ folders: m.folders }) }))
 vi.mock('../../context/NotesContext', () => ({ useNotesContext: () => ({ notes: [] }) }))
-vi.mock('../../core/ai/agent/runManager', () => ({ resumeRun: m.resumeRun, discardRun: m.discardRun }))
+vi.mock('../../core/ai/agent/runManager', () => ({ resumeRun: m.resumeRun, discardRun: m.discardRun, answerAsk: m.answerAsk }))
 vi.mock('../../core/agentRuns', () => ({ listStagedNotes: m.listStagedNotes }))
 vi.mock('../../lib/dialog', () => ({ showConfirmDialog: vi.fn(async () => true) }))
 vi.mock('../agents/ReviewNotes', () => ({ ReviewNotes: () => <div>review-notes</div>, approveFolder: m.approveFolder }))
@@ -26,7 +27,7 @@ vi.mock('../editor/MarkdownLite', () => ({ MarkdownLite: ({ content }: { content
 
 import { AgentRunMessage } from './AgentRunMessage'
 
-const agent = { id: 'a1', name: 'Researcher', icon: 'Bot', limits: { maxSteps: 10, maxNotes: 3 } }
+const agent = { id: 'a1', name: 'Knowledge base creator', icon: 'Bot', limits: { maxSteps: 10, maxNotes: 3 } }
 const run = (p: Partial<AgentRun>): AgentRun => ({
   id: 'r1', agentId: 'a1', vaultId: 'v', prompt: 'p', status: 'done', steps: [], transcript: [], answer: '', error: null,
   reviewFolderId: null, conversationId: 'c1', skillIds: [], parentRunId: null, waitedOn: false, stepCount: 0, noteCount: 0, createdAt: 1, updatedAt: 1, ...p,
@@ -43,7 +44,7 @@ describe('AgentRunMessage', () => {
   it('shows a running run and its latest step thought', () => {
     m.runs = [run({ status: 'running', steps: [{ tool: 'search_notes', thought: 'Looking around.', at: 1 }] })]
     render(<AgentRunMessage runId="r1" />)
-    expect(screen.getByText('Researcher')).toBeTruthy()
+    expect(screen.getByText('Knowledge base creator')).toBeTruthy()
     expect(screen.getByText('Running…', { selector: '[data-status]' })).toBeTruthy()
     expect(screen.getByText('Looking around.')).toBeTruthy()
   })
@@ -93,5 +94,26 @@ describe('AgentRunMessage', () => {
     expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: 'nearest' }))
     fireEvent.click(screen.getByRole('button', { name: 'Hide' }))
     expect(screen.queryByText('review-notes')).toBeNull()
+  })
+
+  describe('permission ask', () => {
+    const ask = (canAlways: boolean) => run({ status: 'waiting', ask: { id: 'k', permissionId: 'p', action: 'open VS Code', canAlways } })
+
+    it('shows the question and answers each way', () => {
+      m.runs = [ask(true)]
+      render(<AgentRunMessage runId="r1" />)
+      expect(screen.getByText('Knowledge base creator wants to open VS Code.')).toBeTruthy()
+      expect(screen.getByText('Waiting for your OK', { selector: '[data-status]' })).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Allow once' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Always allow' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
+      expect(m.answerAsk.mock.calls).toEqual([['r1', 'once'], ['r1', 'always'], ['r1', 'deny']])
+    })
+
+    it('has no Always allow when it cannot be remembered', () => {
+      m.runs = [ask(false)]
+      render(<AgentRunMessage runId="r1" />)
+      expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull()
+    })
   })
 })
