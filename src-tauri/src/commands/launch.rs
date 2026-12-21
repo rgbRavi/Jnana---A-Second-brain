@@ -300,6 +300,10 @@ fn check_save(path: &str) -> Result<SavePath, String> {
         .ok()
         .filter(|d| d.is_dir())
         .ok_or_else(|| "That folder doesn't exist.".to_string())?;
+    // Git runs hook files (no extension needed) on the next commit.
+    if dir.components().any(|c| c.as_os_str().eq_ignore_ascii_case(".git")) {
+        return Err(NO_SAVE.into());
+    }
     let file = PathBuf::from(strip_verbatim(&dir)).join(name);
     if banned_ext(&file) {
         return Err(NO_SAVE.into());
@@ -349,6 +353,16 @@ pub fn save_file(path: String, content: String, overwrite: bool) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn save_refuses_git_folders() {
+        let d = tmp("git");
+        std::fs::create_dir_all(d.join(".git").join("hooks")).unwrap();
+        let p = d.join(".git").join("hooks").join("pre-commit");
+        assert_eq!(check_save(&p.to_string_lossy()), Err(NO_SAVE.to_string()));
+        let ok = d.join("main.cpp");
+        assert!(check_save(&ok.to_string_lossy()).is_ok());
+    }
 
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("jnana-launch-{}-{}", name, std::process::id()));
