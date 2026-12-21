@@ -5,20 +5,28 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 
 const saveUserAgent = vi.fn()
-const setGranted = vi.fn()
+const setPermissionRows = vi.fn()
+const pickApp = vi.fn()
 const deleteUserAgent = vi.fn()
 vi.mock('../../core/ai/agent/agentStore', () => ({
   saveUserAgent: (d: unknown) => saveUserAgent(d),
-  isGranted: () => false,
-  setGranted: (...a: unknown[]) => setGranted(...a),
+  getAgents: () => [],
   deleteUserAgent: (id: string) => deleteUserAgent(id),
 }))
+vi.mock('../../core/ai/agent/agentPermissions', async (orig) => ({
+  ...(await orig<typeof import('../../core/ai/agent/agentPermissions')>()),
+  permissionRows: () => [],
+  setPermissionRows: (...a: unknown[]) => setPermissionRows(...a),
+}))
+vi.mock('../../core/apps', () => ({ pickApp: () => pickApp(), pickFolder: vi.fn() }))
 const saveTextFile = vi.fn()
 vi.mock('../../core/saveCsv', () => ({ saveTextFile: (...a: unknown[]) => saveTextFile(...a) }))
 const draftAgent = vi.fn()
 vi.mock('../../core/ai/agent/draftAgent', () => ({ draftAgent: (...a: unknown[]) => draftAgent(...a) }))
 let aiConfig: Record<string, unknown> = { enabled: true }
 vi.mock('../../core/ai/config', () => ({ loadAiConfig: () => Promise.resolve(aiConfig) }))
+const toastError = vi.fn()
+vi.mock('../../lib/toast', () => ({ toast: { error: (...a: unknown[]) => toastError(...a) } }))
 const showConfirmDialog = vi.fn()
 vi.mock('../../lib/dialog', () => ({ showConfirmDialog: (...a: unknown[]) => showConfirmDialog(...a), getDialog: () => null }))
 
@@ -36,7 +44,8 @@ describe('AgentEditor', () => {
     saveUserAgent.mockReset()
     draftAgent.mockReset()
     showConfirmDialog.mockReset()
-    setGranted.mockReset()
+    setPermissionRows.mockReset()
+    pickApp.mockReset()
     deleteUserAgent.mockReset()
     saveTextFile.mockReset()
     aiConfig = { enabled: true }
@@ -50,12 +59,64 @@ describe('AgentEditor', () => {
     await screen.findByRole('dialog')
   }
 
-  it('saves the run-without-asking choice with the agent', async () => {
+  const choose = (name: RegExp | string, option: string) => {
+    fireEvent.click(screen.getByRole('combobox', { name }))
+    fireEvent.pointerDown(screen.getByRole('option', { name: option }))
+  }
+
+  it('saves Run without asking as an allow-all row', async () => {
     saveUserAgent.mockImplementation(async (d: unknown) => d)
     await openMine()
-    fireEvent.click(screen.getByRole('switch', { name: 'Allow to run without asking' }))
+    choose(/^Run without asking/, 'Always allow')
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(setGranted).toHaveBeenCalledWith(expect.objectContaining({ id: 'user:1' }), true))
+    await waitFor(() => expect(setPermissionRows).toHaveBeenCalledWith('user:1', 'jnana.runWithoutAsking', [expect.objectContaining({ target: '*', decision: 'allow' })]))
+  })
+
+  it('Open an app: any-ask by default, named list saved with a refuse-all row', async () => {
+    saveUserAgent.mockImplementation(async (d: object) => ({ ...d, id: 'user:x' }))
+    pickApp.mockResolvedValue({ path: 'C:/Code.exe', name: 'VS Code' })
+    await setup()
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'X' } })
+    fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'Do it.' } })
+    expect(screen.queryByRole('combobox', { name: /^Open an app/ })).toBeNull()
+    fireEvent.click(screen.getByRole('switch', { name: /^Open an app/ }))
+    expect(screen.getByRole('combobox', { name: /^Open an app/ })).toHaveTextContent('Any app — ask each time')
+    expect(screen.getByText(/· 2 more/)).toBeInTheDocument()
+    choose(/^Open an app/, 'Only the ones listed')
+    fireEvent.click(screen.getByRole('button', { name: 'Add app…' }))
+    await screen.findByText('VS Code')
+    choose(/^VS Code decision/, 'Allow')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(setPermissionRows).toHaveBeenCalledWith('user:x', 'jnana.openApp', [
+      expect.objectContaining({ target: '*', decision: 'refuse' }),
+      expect.objectContaining({ target: 'C:/Code.exe', label: 'VS Code', decision: 'allow' }),
+    ]))
+  })
+
+  it('turning the tool off hides its permission block', async () => {
+    await setup()
+    fireEvent.click(screen.getByRole('switch', { name: /^Open an app/ }))
+    expect(screen.getByRole('combobox', { name: /^Open an app/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('switch', { name: /^Open an app/ }))
+    expect(screen.queryByRole('combobox', { name: /^Open an app/ })).toBeNull()
+  })
+
+  it('a rejected pick adds nothing and says why', async () => {
+    pickApp.mockRejectedValue(new Error("That isn't an app Jnana can open."))
+    await setup()
+    fireEvent.click(screen.getByRole('switch', { name: /^Open an app/ }))
+    choose(/^Open an app/, 'Only the ones listed')
+    fireEvent.click(screen.getByRole('button', { name: 'Add app…' }))
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("That isn't an app Jnana can open."))
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull()
+  })
+
+  it('Cancel after a permission edit asks to discard', async () => {
+    showConfirmDialog.mockResolvedValue(false)
+    await openMine()
+    choose(/^Run without asking/, 'Always allow')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(showConfirmDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'Discard changes?' })))
   })
 
   it('exports and deletes an existing agent', async () => {

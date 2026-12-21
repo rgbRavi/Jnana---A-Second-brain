@@ -2,11 +2,14 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
-import { ChevronRight, Sparkles } from 'lucide-react'
+import { ChevronRight, Sparkles, X } from 'lucide-react'
 import { agentToolCatalogue, findTool, type CatalogueEntry } from '../../core/ai/agent/toolRegistry'
-import { agentFingerprint, validateAgentDefinition } from '../../core/ai/agent/agentDefinition'
+import { validateAgentDefinition } from '../../core/ai/agent/agentDefinition'
 import { draftAgent } from '../../core/ai/agent/draftAgent'
-import { isGranted, saveUserAgent, setGranted } from '../../core/ai/agent/agentStore'
+import { getAgents, saveUserAgent } from '../../core/ai/agent/agentStore'
+import { permissionFingerprint, permissionRows, RUN_WITHOUT_ASKING, setPermissionRows, type PermissionRow } from '../../core/ai/agent/agentPermissions'
+import { listPermissions } from '../../core/ai/agent/permissions'
+import { pickApp, pickFolder } from '../../core/apps'
 import type { AgentDefinition } from '../../core/ai/agent/agents'
 import { loadAiConfig } from '../../core/ai/config'
 import type { AiConfig } from '../../types'
@@ -52,6 +55,31 @@ const toForm = (d?: AgentDefinition): Form => ({
   maxAgentStarts: d?.limits.maxAgentStarts ?? DEFAULT_MAX_AGENT_STARTS,
 })
 
+type Choice = 'ask' | 'allow'
+interface Entry { target: string; label: string; decision: Choice }
+/** One permission as edited: any target asks, any target is allowed, or only the named entries. */
+interface PermState { mode: 'ask' | 'allow' | 'list'; entries: Entry[] }
+type PermForm = Record<string, PermState>
+
+const permsOf = (d?: AgentDefinition): PermForm =>
+  Object.fromEntries(listPermissions().map((p) => {
+    const fp = d?.id ? permissionFingerprint(d, p.id) : ''
+    const live = d?.id ? permissionRows(d.id, p.id).filter((r) => r.fingerprint === fp) : []
+    const all = live.find((r) => r.target === '*')?.decision
+    const entries = live.filter((r) => r.target !== '*').map((r) => ({ target: r.target, label: r.label, decision: r.decision === 'allow' ? 'allow' as const : 'ask' as const }))
+    const mode = p.scoped && (entries.length > 0 || all === 'refuse') ? 'list' : all === 'allow' ? 'allow' : 'ask'
+    return [p.id, { mode, entries }]
+  }))
+
+const rowsOf = (s: PermState, fingerprint: string): PermissionRow[] => {
+  if (s.mode === 'ask') return []
+  const any = (decision: PermissionRow['decision']): PermissionRow => ({ target: '*', label: '', decision, fingerprint })
+  return s.mode === 'allow' ? [any('allow')] : [any('refuse'), ...s.entries.map((e) => ({ ...e, fingerprint }))]
+}
+
+const fileName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
 const coreKeys = () => new Set(agentToolCatalogue().filter((t) => t.core).map((t) => t.key))
 
 const limitsOf = (f: Form): AgentDefinition['limits'] => ({
@@ -61,8 +89,6 @@ const limitsOf = (f: Form): AgentDefinition['limits'] => ({
   ...(f.tools.includes('read_page') && { maxReads: f.maxReads }),
   ...(f.tools.includes('start_agent') && { maxAgentStarts: f.maxAgentStarts }),
 })
-/** What a standing approval covers (tools + limits), computed from the form. */
-const formFingerprint = (f: Form) => agentFingerprint({ tools: f.tools, limits: limitsOf(f) } as AgentDefinition)
 
 /** Renders the agent editor modal. Mount once near the root (next to DialogHost). */
 export function AgentEditorHost() {
@@ -82,11 +108,28 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
   const [saving, setSaving] = useState(false)
   const [config, setConfig] = useState<AiConfig | null>(null)
   const id = useId()
-  // The approval belongs to one set of tools + limits: change them and the toggle reads off
-  // until the user turns it on again for the new set (or changes them back).
-  const [grantFor, setGrantFor] = useState<string | null>(() => (def?.id && isGranted(def) ? formFingerprint(toForm(def)) : null))
-  const fingerprint = formFingerprint(form)
-  const granted = grantFor === fingerprint
+  // Permission edits live here and are written on Save only (rows are tied to the saved definition).
+  const initialPerms = useRef(JSON.stringify(permsOf(def))).current
+  const [perms, setPerms] = useState<PermForm>(() => permsOf(def))
+  const granted = perms[RUN_WITHOUT_ASKING]?.mode === 'allow'
+  const setPerm = (id: string, next: Partial<PermState>) => setPerms((p) => ({ ...p, [id]: { ...p[id], ...next } }))
+  const addEntry = (id: string, e: Omit<Entry, 'decision'>) => {
+    if (perms[id].entries.some((x) => x.target.toLowerCase() === e.target.toLowerCase())) return
+    setPerm(id, { entries: [...perms[id].entries, { ...e, decision: 'allow' }] })
+  }
+  const add = async (id: string, kind: 'app' | 'folder') => {
+    try {
+      if (kind === 'app') {
+        const a = await pickApp()
+        if (a) addEntry(id, { target: a.path, label: a.name })
+      } else {
+        const f = await pickFolder()
+        if (f) addEntry(id, { target: f, label: fileName(f) })
+      }
+    } catch (e) {
+      toast.error(errText(e))
+    }
+  }
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }))
 
   const nameRef = useRef<HTMLInputElement>(null)
@@ -103,7 +146,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
   }, [])
 
   const requestClose = async () => {
-    if (JSON.stringify(form) !== initial) {
+    if (JSON.stringify(form) !== initial || JSON.stringify(perms) !== initialPerms) {
       const discard = await showConfirmDialog({ title: 'Discard changes?', message: 'Your changes to this agent will be lost.', confirmLabel: 'Discard', danger: true })
       if (!discard) return
     }
@@ -135,6 +178,11 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
     }
   }
 
+  // Run without asking always; then a block per permission the chosen tools need.
+  const needed = new Set(form.tools.flatMap((k) => findTool(k)?.permissions?.map((p) => p.id) ?? []))
+  const blocks = listPermissions().filter((p) => p.id !== RUN_WITHOUT_ASKING && needed.has(p.id))
+  const shownPerms = [RUN_WITHOUT_ASKING, ...blocks.map((p) => p.id)]
+
   const save = async () => {
     const r = validateAgentDefinition({
       ...def,
@@ -151,7 +199,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
     setSaving(true)
     try {
       const saved = await saveUserAgent(r.def)
-      if (granted || isGranted(saved)) await setGranted(saved, granted)
+      for (const id of shownPerms) await setPermissionRows(saved.id, id, rowsOf(perms[id], permissionFingerprint(saved, id)))
       closeAgentEditor()
     } catch (e) {
       toast.error(`Couldn't save the agent: ${e instanceof Error ? e.message : String(e)}`)
@@ -345,15 +393,71 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
           <details className={styles.section}>
             <summary className={styles.summary}>
               <ChevronRight size={13} className={styles.chev} aria-hidden />
-              Permissions<span className={styles.summaryNote}>{granted ? 'Runs without asking' : 'Asks before each run'}</span>
+              Permissions<span className={styles.summaryNote}>{granted ? 'Runs without asking' : 'Asks before each run'}{blocks.length > 0 && ` · ${blocks.length} more`}</span>
             </summary>
             <div className={styles.sectionBody}>
-              <SettingToggle
-                checked={granted}
-                onChange={(on) => setGrantFor(on ? fingerprint : null)}
-                label="Allow to run without asking"
-              />
-              <span className={styles.hint}>Skips the confirm step before a run. Changing its tools or limits turns this off.</span>
+              <div className={styles.field}>
+                <span className={styles.label}>Run without asking</span>
+                <SettingSelect
+                  ariaLabel="Run without asking"
+                  value={perms[RUN_WITHOUT_ASKING].mode}
+                  onChange={(v) => setPerm(RUN_WITHOUT_ASKING, { mode: v as Choice })}
+                  options={[{ value: 'ask', label: 'Ask before each run' }, { value: 'allow', label: 'Always allow' }]}
+                />
+                <span className={styles.hint}>Skips the confirm step before a run. Changing its tools or limits turns this off.</span>
+              </div>
+              {blocks.map((p) => {
+                const st = perms[p.id]
+                const what = p.targetLabel ?? 'item'
+                const others = getAgents().filter((a) => a.id !== def?.id && !st.entries.some((e) => e.target === a.id))
+                return (
+                  <div key={p.id} className={styles.field}>
+                    <span className={styles.label}>{p.label}</span>
+                    <SettingSelect
+                      ariaLabel={p.label}
+                      value={st.mode}
+                      onChange={(v) => setPerm(p.id, { mode: v as PermState['mode'] })}
+                      options={[
+                        { value: 'ask', label: `Any ${what} — ask each time` },
+                        { value: 'allow', label: `Any ${what} — always allow` },
+                        { value: 'list', label: 'Only the ones listed' },
+                      ]}
+                    />
+                    {st.mode === 'list' && (
+                      <div className={styles.entries}>
+                        {st.entries.map((e) => (
+                          <div key={e.target} className={styles.entry}>
+                            <span className={styles.entryName} title={e.target}>{e.label}</span>
+                            <SettingSelect
+                              ariaLabel={`${e.label} decision`}
+                              value={e.decision}
+                              onChange={(v) => setPerm(p.id, { entries: st.entries.map((x) => (x === e ? { ...x, decision: v as Choice } : x)) })}
+                              options={[{ value: 'ask', label: 'Ask' }, { value: 'allow', label: 'Allow' }]}
+                            />
+                            <button
+                              type="button"
+                              className={styles.iconButton}
+                              title="Remove"
+                              aria-label="Remove"
+                              onClick={() => setPerm(p.id, { entries: st.entries.filter((x) => x !== e) })}
+                            ><X size={13} aria-hidden /></button>
+                          </div>
+                        ))}
+                        {what === 'agent' ? (
+                          <SettingSelect
+                            ariaLabel="Add agent"
+                            value=""
+                            onChange={(v) => { const a = others.find((x) => x.id === v); if (a) addEntry(p.id, { target: a.id, label: a.name }) }}
+                            options={[{ value: '', label: 'Add agent…' }, ...others.map((a) => ({ value: a.id, label: a.name }))]}
+                          />
+                        ) : (
+                          <button type="button" className={styles.textButton} onClick={() => void add(p.id, what === 'app' ? 'app' : 'folder')}>Add {what}…</button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           </details>
 

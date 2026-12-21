@@ -442,6 +442,7 @@ fn main() {
             set_conversation_agent,
             list_apps,
             resolve_open_path,
+            resolve_app_path,
             open_app,
             open_path,
             list_vaults,

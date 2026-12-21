@@ -3,6 +3,7 @@
 
 // Opening apps, files and folders for agents. Rust re-checks everything: nothing here runs code.
 
+import { open } from '@tauri-apps/plugin-dialog'
 import { invoke } from './ipc'
 
 export interface AppEntry { name: string; path: string }
@@ -32,5 +33,25 @@ export async function resolveApp(name: string, named: { target: string; label: s
 
 /** Canonical path (`..` and links resolved); rejects missing paths and programs/scripts. */
 export const resolveOpenPath = (path: string) => invoke<string>('resolve_open_path', { path })
-export const openApp = (path: string, arg?: string) => invoke<void>('open_app', { path, arg: arg ?? null })
+/** An app's path in the form `listApps` returns; rejects anything that isn't an app. */
+export const resolveAppPath = (path: string) => invoke<string>('resolve_app_path', { path })
+
+const isMac = () => typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || '')
+
+/** Let the user pick an app; null if they cancel. A bad pick rejects with Rust's message. */
+export async function pickApp(): Promise<{ path: string; name: string } | null> {
+  const mac = isMac() // .app bundles are folders
+  const picked = await open({ multiple: false, directory: mac, filters: mac ? undefined : [{ name: 'Apps', extensions: ['exe'] }] })
+  if (typeof picked !== 'string') return null
+  const path = await resolveAppPath(picked)
+  return { path, name: (path.split(/[\\/]/).pop() ?? path).replace(/\.(exe|app)$/i, '') }
+}
+
+/** Let the user pick a folder; null if they cancel. */
+export async function pickFolder(): Promise<string | null> {
+  const picked = await open({ multiple: false, directory: true })
+  return typeof picked === 'string' ? resolveOpenPath(picked) : null
+}
+
+export const openApp =(path: string, arg?: string) => invoke<void>('open_app', { path, arg: arg ?? null })
 export const openPath = (path: string) => invoke<void>('open_path', { path })

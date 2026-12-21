@@ -203,6 +203,12 @@ pub fn resolve_open_path(path: String) -> Result<String, String> {
     check_openable(&path).map(|p| p.to_string_lossy().into_owned())
 }
 
+/// The form of an app's path that `list_apps` returns, so a picked app compares equal to a listed one.
+#[tauri::command]
+pub fn resolve_app_path(path: String) -> Result<String, String> {
+    check_app(&path).map(|p| strip_verbatim(&p))
+}
+
 /// Launch an app directly (never through a shell), optionally with one file or folder.
 #[tauri::command]
 pub fn open_app(path: String, arg: Option<String>) -> Result<(), String> {
@@ -316,6 +322,20 @@ mod tests {
         #[cfg(windows)]
         std::os::windows::fs::symlink_file(&exe, &l2).unwrap();
         assert_eq!(check_openable(&l2.to_string_lossy()), Err(NO.into()));
+    }
+
+    #[test]
+    fn resolve_app_path_checks_and_strips() {
+        let d = tmp("resolve-app");
+        let notes = touch(&d.join("notes.md"));
+        assert!(resolve_app_path(notes).is_err());
+        assert!(resolve_app_path(d.join("gone.exe").to_string_lossy().into_owned()).is_err());
+        #[cfg(windows)]
+        {
+            let exe = touch(&d.join("Code.exe"));
+            let got = resolve_app_path(exe).unwrap();
+            assert!(got.ends_with("Code.exe") && !got.starts_with(r"\\?\"));
+        }
     }
 
     #[test]
