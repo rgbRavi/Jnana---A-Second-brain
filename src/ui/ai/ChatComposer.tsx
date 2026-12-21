@@ -887,7 +887,7 @@ function ModeLine(props: {
     label = a.name
     grounded = true
     const web = a.tools?.includes('web_search') ? `up to ${a.limits?.maxSearches ?? DEFAULT_WEB_LIMITS.maxSearches} web searches` : null
-    detail = ['Runs on its own', a.output === 'notes' ? 'writes notes for review' : 'answers here', web].filter(Boolean).join(' · ')
+    detail = ['Runs on its own', a.outputs.includes('jnana.note') ? 'writes notes for review' : 'answers here', web].filter(Boolean).join(' · ')
     detailTitle = `${a.name} runs the same whatever mode this chat is in — Edit notes isn't needed.`
   } else if (focus.action) {
     icon = <Sparkles size={14} />

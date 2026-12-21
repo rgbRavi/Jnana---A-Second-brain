@@ -14,7 +14,7 @@ let rows: { id: string; definition: string; createdAt: number; updatedAt: number
 
 const mk = (name: string): AgentDefinition => ({
   id: '', version: 1, source: 'user', name, icon: 'Bot', description: '', instructions: 'x',
-  tools: ['search_notes', 'read_note'], scope: 'optional', output: 'answer', runs: ['chat', 'background'], limits: { maxSteps: 10 },
+  tools: ['search_notes', 'read_note'], scope: 'optional', outputs: [], runs: ['chat', 'background'], limits: { maxSteps: 10 },
 })
 
 beforeEach(async () => {

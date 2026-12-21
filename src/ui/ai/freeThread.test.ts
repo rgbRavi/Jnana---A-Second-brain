@@ -404,7 +404,7 @@ describe('agentLeadingSystem', () => {
 })
 
 describe('appAwarenessSystem', () => {
-  const kb = { name: 'Knowledge base creator', description: 'Researches a topic into notes.', output: 'notes' } as never
+  const kb = { name: 'Knowledge base creator', description: 'Researches a topic into notes.', outputs: ['jnana.note'] } as never
   it('names Edit notes, never Agent mode, and lists the agents with how to run them', () => {
     const t = appAwarenessSystem([kb])
     expect(t).toContain('Edit notes')

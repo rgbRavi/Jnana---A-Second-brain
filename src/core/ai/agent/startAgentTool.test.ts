@@ -9,7 +9,7 @@ import type { AiConfig } from '../../../types'
 
 const def = (id: string, name: string, tools = ['search_notes']): AgentDefinition => ({
   id, version: 1, source: 'user', name, icon: 'Bot', description: '', instructions: 'x', tools,
-  scope: 'none', output: 'answer', runs: ['chat'], limits: { maxSteps: 5 },
+  scope: 'none', outputs: [], runs: ['chat'], limits: { maxSteps: 5 },
 })
 const mkCtx = () => ({ config: {} as AiConfig, notes: [], proposals: [], stage: vi.fn() })
 

@@ -35,6 +35,42 @@ describe('validateAgentDefinition', () => {
   })
 })
 
+describe('outputs', () => {
+  const b = { name: 'n', instructions: 'x', limits: { maxSteps: 5 } }
+  it('reads a legacy answer agent with save_file as outputs [jnana.file], tools unchanged', () => {
+    const r = validateAgentDefinition({ ...b, name: 'C++', tools: ['open_app', 'save_file'], output: 'answer' })
+    expect(r.ok && r.def.outputs).toEqual(['jnana.file'])
+    expect(r.ok && r.def.tools).toEqual(['open_app', 'save_file'])
+  })
+  it('reads legacy output notes as jnana.note and adds create_note when missing', () => {
+    const r = validateAgentDefinition({ ...b, tools: ['search_notes'], output: 'notes' })
+    expect(r.ok && r.def.outputs).toEqual(['jnana.note'])
+    expect(r.ok && r.def.tools).toEqual(['search_notes', 'create_note'])
+  })
+  it('outputs win over tools: an output tool not in outputs is removed, a listed output adds its tool', () => {
+    const r = validateAgentDefinition({ ...b, tools: ['create_note', 'search_notes'], outputs: ['jnana.file'] })
+    expect(r.ok && r.def.tools).toEqual(['search_notes', 'save_file'])
+  })
+  it('keeps unknown output ids without adding tools', () => {
+    const r = validateAgentDefinition({ ...b, tools: [], outputs: ['jnana.quiz'] })
+    expect(r.ok && r.def.outputs).toEqual(['jnana.quiz'])
+    expect(r.ok && r.def.tools).toEqual([])
+  })
+  it('rejects outputs that are not a list of strings', () => {
+    expect(validateAgentDefinition({ ...b, tools: [], outputs: 'notes' }).ok).toBe(false)
+  })
+  it('normalisation leaves the fingerprint of a consistent agent unchanged', () => {
+    const r = validateAgentDefinition({ ...b, tools: ['search_notes', 'create_note'], output: 'notes' })
+    expect(r.ok && agentFingerprint(r.def)).toBe(JSON.stringify([['create_note', 'search_notes'], 5, null, null, null]))
+  })
+  it('exports outputs, not output', () => {
+    const r = validateAgentDefinition({ ...b, tools: [], output: 'notes' })
+    const text = r.ok ? exportAgentFile(r.def) : ''
+    expect(text).toContain('"outputs"')
+    expect(text).not.toContain('"output"')
+  })
+})
+
 describe('agent files', () => {
   it('reports invalid JSON', () => {
     expect(parseAgentFile('{oops')).toEqual({ ok: false, errors: ["This file isn't an agent definition (not valid JSON)."] })

@@ -235,7 +235,7 @@ describe('status line: what the AI sees + notes source', () => {
 })
 
 describe('@agent suggestions', () => {
-  const kb = { id: 'kb', name: 'Knowledge base creator', icon: 'Library', description: 'Builds notes' }
+  const kb = { id: 'kb', name: 'Knowledge base creator', icon: 'Library', description: 'Builds notes', outputs: ['jnana.note'] }
   function Stateful({ onSend }: { onSend: () => void }) {
     const [v, setV] = useState('')
     return (

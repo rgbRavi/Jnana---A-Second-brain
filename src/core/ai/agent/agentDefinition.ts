@@ -5,10 +5,27 @@
 // file format, grant fingerprint.
 
 import type { AgentDefinition } from './agents'
+import { findOutput, listOutputs } from './outputRegistry'
 
 export type DefinitionResult = { ok: true; def: AgentDefinition } | { ok: false; errors: string[] }
 
 const isInt = (n: unknown, lo: number, hi: number): n is number => Number.isInteger(n) && (n as number) >= lo && (n as number) <= hi
+
+/** Keeps outputs and tools in step. Legacy `output` (no `outputs`): notes ⇒ jnana.note, plus any output whose tool is already listed.
+ *  Then outputs win: a registered output tool not in outputs is dropped, a listed output's missing tool is appended. */
+export function normaliseOutputs(raw: { outputs?: unknown; output?: unknown; tools: string[] }): { outputs: string[]; tools: string[] } {
+  let outputs: string[]
+  if (Array.isArray(raw.outputs)) outputs = [...new Set(raw.outputs as string[])]
+  else {
+    const legacy = raw.output === 'notes' ? ['jnana.note'] : []
+    outputs = listOutputs().filter((o) => legacy.includes(o.id) || raw.tools.includes(o.tool)).map((o) => o.id)
+  }
+  const outTools = new Set(listOutputs().map((o) => o.tool))
+  const wanted = outputs.map((id) => findOutput(id)?.tool).filter((t): t is string => !!t)
+  const tools = raw.tools.filter((t) => !outTools.has(t) || wanted.includes(t))
+  for (const t of wanted) if (!tools.includes(t)) tools.push(t)
+  return { outputs, tools }
+}
 
 export function validateAgentDefinition(raw: unknown): DefinitionResult {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>
@@ -25,9 +42,12 @@ export function validateAgentDefinition(raw: unknown): DefinitionResult {
   if (lim.maxReads !== undefined && !isInt(lim.maxReads, 1, 100)) errors.push('Max page reads must be a whole number from 1 to 100.')
   if (lim.maxAgentStarts !== undefined && !isInt(lim.maxAgentStarts, 1, 10)) errors.push('Max agents started must be a whole number from 1 to 10.')
   if (lim.maxFileMB !== undefined && !isInt(lim.maxFileMB, 1, 50)) errors.push('Max file size must be a whole number from 1 to 50 MB.')
-  if (r.output === 'changes' || r.output === 'files') errors.push("Changes and files outputs aren't available yet.")
+  if (r.outputs !== undefined) {
+    if (!Array.isArray(r.outputs) || !r.outputs.every((o: unknown) => typeof o === 'string')) errors.push('Outputs must be a list of output ids.')
+  } else if (r.output === 'changes' || r.output === 'files') errors.push("Changes and files outputs aren't available yet.")
   else if (r.output !== 'answer' && r.output !== 'notes') errors.push('Output must be "answer" or "notes".')
   if (errors.length) return { ok: false, errors }
+  const norm = normaliseOutputs({ outputs: r.outputs, output: r.output, tools: r.tools })
   const def: AgentDefinition = {
     id: typeof r.id === 'string' ? r.id : '',
     version: 1,
@@ -36,9 +56,9 @@ export function validateAgentDefinition(raw: unknown): DefinitionResult {
     icon: typeof r.icon === 'string' && r.icon ? r.icon : 'Bot',
     description: typeof r.description === 'string' ? r.description : '',
     instructions: r.instructions,
-    tools: r.tools,
+    tools: norm.tools,
     scope: 'optional',
-    output: r.output,
+    outputs: norm.outputs,
     runs: ['chat', 'background'],
     limits: { maxSteps: lim.maxSteps },
   }

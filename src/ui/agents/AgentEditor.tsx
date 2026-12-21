@@ -6,6 +6,7 @@ import { ChevronRight, Sparkles, X } from 'lucide-react'
 import { agentToolCatalogue, findTool, type CatalogueEntry } from '../../core/ai/agent/toolRegistry'
 import { validateAgentDefinition } from '../../core/ai/agent/agentDefinition'
 import { DEFAULT_MAX_FILE_MB } from '../../core/ai/agent/builtinTools'
+import { findOutput, listOutputs } from '../../core/ai/agent/outputRegistry'
 import { draftAgent } from '../../core/ai/agent/draftAgent'
 import { getAgents, saveUserAgent } from '../../core/ai/agent/agentStore'
 import { permissionFingerprint, permissionRows, RUN_WITHOUT_ASKING, setPermissionRows, type PermissionRow } from '../../core/ai/agent/agentPermissions'
@@ -29,7 +30,7 @@ interface Form {
   description: string
   instructions: string
   tools: string[]
-  output: 'answer' | 'notes'
+  outputs: string[]
   maxSteps: number
   maxNotes: number
   maxSearches: number
@@ -49,7 +50,7 @@ const toForm = (d?: AgentDefinition): Form => ({
   description: d?.description ?? '',
   instructions: d?.instructions ?? '',
   tools: d?.tools ?? agentToolCatalogue().filter((t) => t.core && t.available && t.key !== 'create_note').map((t) => t.key),
-  output: d?.output === 'notes' ? 'notes' : 'answer',
+  outputs: d?.outputs ?? [],
   maxSteps: d?.limits.maxSteps ?? 20,
   maxNotes: d?.limits.maxNotes ?? DEFAULT_MAX_NOTES,
   maxSearches: d?.limits.maxSearches ?? DEFAULT_MAX_SEARCHES,
@@ -87,9 +88,16 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 const coreKeys = () => new Set(agentToolCatalogue().filter((t) => t.core).map((t) => t.key))
 
+const writesNotes = (f: Form) => f.outputs.includes('jnana.note')
+// Notes are the select's choice; other registered outputs follow their tool (until the Outputs section lands); unknown ids (plugins) pass through.
+const outputsOf = (f: Form): string[] => [
+  ...listOutputs().filter((o) => (o.id === 'jnana.note' ? writesNotes(f) : f.tools.includes(o.tool))).map((o) => o.id),
+  ...f.outputs.filter((id) => !findOutput(id)),
+]
+
 const limitsOf = (f: Form): AgentDefinition['limits'] => ({
   maxSteps: f.maxSteps,
-  ...(f.output === 'notes' && { maxNotes: f.maxNotes }),
+  ...(writesNotes(f) && { maxNotes: f.maxNotes }),
   ...(f.tools.includes('web_search') && { maxSearches: f.maxSearches }),
   ...(f.tools.includes('read_page') && { maxReads: f.maxReads }),
   ...(f.tools.includes('start_agent') && { maxAgentStarts: f.maxAgentStarts }),
@@ -173,7 +181,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
     setDraftErrors([])
     try {
       const current = revising
-        ? { name: form.name, icon: form.icon, description: form.description, instructions: form.instructions, tools: form.tools, output: form.output, limits: limitsOf(form) }
+        ? { name: form.name, icon: form.icon, description: form.description, instructions: form.instructions, tools: form.tools, outputs: outputsOf(form), limits: limitsOf(form) }
         : undefined
       const r = await draftAgent(describe.trim(), config, current)
       if (r.ok) {
@@ -202,7 +210,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
       description: form.description,
       instructions: form.instructions,
       tools: form.tools,
-      output: form.output,
+      outputs: outputsOf(form),
       limits: limitsOf(form),
     })
     if (!r.ok) return setErrors(r.errors)
@@ -242,7 +250,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
   const aiOff = !config?.enabled
   const limitSummary = [
     `${form.maxSteps} steps`,
-    form.output === 'notes' && `${form.maxNotes} notes`,
+    writesNotes(form) && `${form.maxNotes} notes`,
     form.tools.includes('web_search') && `${form.maxSearches} searches`,
     form.tools.includes('read_page') && `${form.maxReads} reads`,
     form.tools.includes('start_agent') && `${form.maxAgentStarts} agents`,
@@ -305,10 +313,10 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
             <span className={styles.label}>Output</span>
             <SettingSelect
               ariaLabel="Output"
-              value={form.output}
+              value={writesNotes(form) ? 'notes' : 'answer'}
               onChange={(v) => setForm((f) => ({
                 ...f,
-                output: v as Form['output'],
+                outputs: v === 'notes' ? [...f.outputs.filter((o) => o !== 'jnana.note'), 'jnana.note'] : f.outputs.filter((o) => o !== 'jnana.note'),
                 // Writing notes needs create_note; answering only must not carry it.
                 tools: v === 'notes' ? (f.tools.includes('create_note') ? f.tools : [...f.tools, 'create_note']) : f.tools.filter((t) => t !== 'create_note'),
               }))}
@@ -363,7 +371,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
                   <span className={styles.sliderValue}>{form.maxSteps}</span>
                 </div>
               </div>
-              {form.output === 'notes' && (
+              {writesNotes(form) && (
                 <div className={styles.field}>
                   <span className={styles.label} id={`${id}-notes`}>Max notes</span>
                   <div className={styles.sliderRow}>

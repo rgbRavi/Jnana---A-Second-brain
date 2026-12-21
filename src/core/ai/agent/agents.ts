@@ -65,7 +65,8 @@ export interface AgentDefinition {
   tools: string[]
   /** Whether a run needs a folder/note scope. */
   scope: 'none' | 'optional' | 'required'
-  output: 'answer' | 'notes' | 'changes' | 'files'
+  /** output part ids (outputRegistry); [] = answer only */
+  outputs: string[]
   runs: ('chat' | 'background')[]
   limits: { maxSteps: number; maxNotes?: number; maxSearches?: number; maxReads?: number; maxAgentStarts?: number; maxFileMB?: number }
   model?: string
@@ -94,7 +95,7 @@ export const KNOWLEDGE_BASE_CREATOR: AgentDefinition = {
   instructions: KB_INSTRUCTIONS,
   tools: ['search_notes', 'read_note', 'web_search', 'read_page', 'create_note'],
   scope: 'none',
-  output: 'notes',
+  outputs: ['jnana.note'],
   runs: ['background'],
   limits: { maxSteps: 40, maxNotes: 12, maxSearches: 15, maxReads: 25 },
 }

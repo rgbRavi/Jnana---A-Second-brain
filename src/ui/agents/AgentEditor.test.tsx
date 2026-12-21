@@ -54,7 +54,7 @@ describe('AgentEditor', () => {
     act(() => closeAgentEditor())
   })
 
-  const mine = { id: 'user:1', version: 1, source: 'user', name: 'Mine', icon: 'Bot', description: '', instructions: 'Do it.', tools: ['search_notes'], scope: 'optional', output: 'answer', runs: ['chat'], limits: { maxSteps: 10 } } as const
+  const mine = { id: 'user:1', version: 1, source: 'user', name: 'Mine', icon: 'Bot', description: '', instructions: 'Do it.', tools: ['search_notes'], scope: 'optional', outputs: [], runs: ['chat'], limits: { maxSteps: 10 } } as const
   const openMine = async () => {
     render(<AgentEditorHost />)
     act(() => openAgentEditor(mine as never))
@@ -231,7 +231,7 @@ describe('AgentEditor', () => {
   it('Draft fills the form and does not save', async () => {
     draftAgent.mockResolvedValue({
       ok: true,
-      def: { id: '', version: 1, source: 'user', name: 'Glossary builder', icon: 'Bot', description: '', instructions: 'Do it.', tools: ['search_notes'], scope: 'optional', output: 'answer', runs: ['chat'], limits: { maxSteps: 10 } },
+      def: { id: '', version: 1, source: 'user', name: 'Glossary builder', icon: 'Bot', description: '', instructions: 'Do it.', tools: ['search_notes'], scope: 'optional', outputs: [], runs: ['chat'], limits: { maxSteps: 10 } },
     })
     await setup()
     fireEvent.change(screen.getByLabelText('Draft with AI'), { target: { value: 'glossary' } })

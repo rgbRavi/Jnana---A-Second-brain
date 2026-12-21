@@ -130,9 +130,9 @@ const AGENT_OFFER = /\{\{\s*offer_agent_mode\s*\}\}/gi
 /** Plain chat's system note: what Jnana is, that notes are changed only in Edit notes,
  *  how to turn it on, the marker that puts a "Turn on Edit notes" button under the reply,
  *  and which agents exist and how to run them. */
-export function appAwarenessSystem(agents: Pick<AgentDefinition, 'name' | 'description' | 'output'>[]): string {
+export function appAwarenessSystem(agents: Pick<AgentDefinition, 'name' | 'description' | 'outputs'>[]): string {
   const list = agents.length
-    ? `Agents available now:\n${agents.map((a) => `- ${a.name}${a.description ? `: ${a.description.slice(0, 160)}` : ''}${a.output === 'notes' ? ' (writes notes for review)' : ''}`).join('\n')}`
+    ? `Agents available now:\n${agents.map((a) => `- ${a.name}${a.description ? `: ${a.description.slice(0, 160)}` : ''}${a.outputs.includes('jnana.note') ? ' (writes notes for review)' : ''}`).join('\n')}`
     : 'The user has no agents set up yet; they can make one from the Agents button in the message box.'
   return `You are the AI assistant inside Jnana, a note-taking app (a "second brain") where the user keeps their notes.
 In this chat mode you cannot create, edit, save, tag or link notes, and you only see notes the user attaches.

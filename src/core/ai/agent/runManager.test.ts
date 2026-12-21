@@ -440,7 +440,7 @@ describe('runManager', () => {
     describe('with the agent as it is now', () => {
       const U: AgentDefinition = {
         id: 'user:U', version: 1, source: 'user', name: 'Opener', icon: 'Bot', description: '', instructions: 'OPENER',
-        tools: ['test.open'], scope: 'optional', output: 'answer', runs: ['chat', 'background'], limits: { maxSteps: 10 },
+        tools: ['test.open'], scope: 'optional', outputs: [], runs: ['chat', 'background'], limits: { maxSteps: 10 },
       }
       beforeEach(async () => { await saveUserAgent(U) })
 
@@ -506,7 +506,7 @@ describe('runManager', () => {
   describe('start_agent', () => {
     const R: AgentDefinition = {
       id: 'user:R', version: 1, source: 'user', name: 'Researcher', icon: 'Bot', description: '', instructions: 'RESEARCHER',
-      tools: ['start_agent'], scope: 'optional', output: 'answer', runs: ['chat', 'background'], limits: { maxSteps: 10 },
+      tools: ['start_agent'], scope: 'optional', outputs: [], runs: ['chat', 'background'], limits: { maxSteps: 10 },
     }
     const S: AgentDefinition = { ...R, id: 'user:S', name: 'Summarizer', instructions: 'SUMMARIZER', tools: [] }
     const D: AgentDefinition = { ...S, id: 'user:D', name: 'Drafter', instructions: 'DRAFTER' }

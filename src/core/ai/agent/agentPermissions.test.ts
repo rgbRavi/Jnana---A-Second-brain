@@ -14,7 +14,7 @@ import type { AgentDefinition } from './agents'
 const mock = vi.mocked(invoke)
 const def: AgentDefinition = {
   id: 'a1', version: 1, source: 'user', name: 'A', icon: 'Bot', description: '', instructions: 'x',
-  tools: ['search_notes', 'read_note'], scope: 'optional', output: 'answer', runs: ['chat', 'background'], limits: { maxSteps: 10 },
+  tools: ['search_notes', 'read_note'], scope: 'optional', outputs: [], runs: ['chat', 'background'], limits: { maxSteps: 10 },
 }
 const stubPart = { id: 'test.opener', label: 'Opener', description: '', permissions: [{ id: 'jnana.openApp' }] } as any
 let unregister: (() => void) | null = null
