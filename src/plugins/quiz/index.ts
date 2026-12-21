@@ -10,11 +10,14 @@ import type { Plugin } from '../../types'
 import { EMPTY_QUIZ_CONTENT, isOpenQuizContent, quizToExportMarkdown, quizToSearchText } from './quizNote'
 import { QuizNoteEditor, QuizNoteView } from './QuizNoteView'
 import { quizLog } from './log'
+import { registerQuizAgentParts } from './agentTool'
 
 export const QUIZ_PLUGIN_ID = 'jnana.quiz'
 
 /** The note-type id a saved quiz carries in `note.kind`. */
 export const QUIZ_NOTE_KIND = 'quiz'
+
+let offAgentParts: (() => void) | null = null
 
 export const quizPlugin: Plugin = {
   id: QUIZ_PLUGIN_ID,
@@ -22,6 +25,8 @@ export const quizPlugin: Plugin = {
   version: '1.0.0',
   init(ctx) {
     quizLog.bind(ctx.log)
+    offAgentParts?.()
+    offAgentParts = registerQuizAgentParts()
     ctx.registerNoteType({
       id: QUIZ_NOTE_KIND,
       label: 'Quiz',
@@ -35,6 +40,8 @@ export const quizPlugin: Plugin = {
     })
   },
   destroy() {
+    offAgentParts?.()
+    offAgentParts = null
     quizLog.bind(null)
   },
 }
