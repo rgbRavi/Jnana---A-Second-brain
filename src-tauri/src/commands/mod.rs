@@ -15,6 +15,7 @@ pub mod embeddings;
 pub mod export;
 pub mod folders;
 pub mod fonts;
+pub mod launch;
 pub mod notes;
 pub mod media;
 pub mod plugins;

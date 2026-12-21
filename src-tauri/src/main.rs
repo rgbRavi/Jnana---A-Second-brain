@@ -24,6 +24,7 @@ use commands::embeddings::*;
 use commands::export::*;
 use commands::folders::*;
 use commands::fonts::*;
+use commands::launch::*;
 use commands::media::*;
 use commands::media_layout::*;
 use commands::notes::*;
@@ -439,6 +440,10 @@ fn main() {
             list_agent_permissions,
             set_agent_permissions,
             set_conversation_agent,
+            list_apps,
+            resolve_open_path,
+            open_app,
+            open_path,
             list_vaults,
             save_vault,
             delete_vault,

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { invoke } from '@tauri-apps/api/core'
 import type { AiConfig } from '../../../types'
 import { NATIVE_TOOLS } from './tools'
 import { createWebToolState } from './webTools'
@@ -9,6 +10,7 @@ import { BUILTIN_TOOLS } from './builtinTools'
 import { agentToolCatalogue, buildTools, findTool, listTools, modelSafeName, registerTool, toolKey, ToolInputError, type ToolEnv } from './toolRegistry'
 
 vi.mock('../../agentRuns', () => ({ createStagedNote: vi.fn() }))
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 
 const config = { enabled: true } as AiConfig
 const target = () => ({ folderId: 'f', maxNotes: 5, written: () => 0, onCreated: vi.fn() })
@@ -18,7 +20,7 @@ describe('toolRegistry', () => {
     expect(() => registerTool({ id: 'p.bad', name: 'has space', label: 'B', summary: 's', source: 'P', make: () => null })).toThrow('Invalid tool name: has space')
   })
   it('lists Jnana tools under their existing names, in order', () => {
-    expect(listTools().map((t) => t.name)).toEqual(['search_notes','read_note','recent_notes','graph_neighbors','create_note','append_to_note','set_note_tags','link_notes','web_search','read_page'])
+    expect(listTools().map((t) => t.name)).toEqual(['search_notes','read_note','recent_notes','graph_neighbors','create_note','append_to_note','set_note_tags','link_notes','web_search','read_page','open_app','open_path'])
   })
   it('chat mode builds exactly the native tools in native order', () => {
     expect(buildTools('all', { mode: 'chat', config }).map((t) => t.def.name)).toEqual(NATIVE_TOOLS.map((t) => t.def.name))
@@ -26,7 +28,7 @@ describe('toolRegistry', () => {
   })
   it('agent mode drops chat-only write tools and stages create_note', () => {
     const names = buildTools('all', { mode: 'agent', config, staged: target() }).map((t) => t.def.name)
-    expect(names).toEqual(['search_notes','read_note','recent_notes','graph_neighbors','create_note'])
+    expect(names).toEqual(['search_notes','read_note','recent_notes','graph_neighbors','create_note','open_app','open_path'])
     expect(buildTools(['create_note'], { mode: 'agent', config, staged: target() })[0].def.description).toMatch(/review folder/)
   })
   it('web tools only with env.web', () => {
@@ -65,6 +67,60 @@ describe('toolRegistry', () => {
     expect(by.read_page.core).toBe(true)
     expect(by.recent_notes.core).toBe(false)
     expect(by.append_to_note).toMatchObject({ writes: true, available: false })
+  })
+
+  describe('open_app / open_path', () => {
+    const code = { name: 'Microsoft VS Code', path: 'C:/P/Microsoft VS Code/Code.exe' }
+    beforeEach(() => {
+      vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+        if (cmd === 'list_apps') return [code]
+        if (cmd === 'resolve_open_path') {
+          const p = (args as { path: string }).path
+          if (p.endsWith('.exe')) throw "Jnana doesn't open programs or scripts."
+          return p.replace('/x/../', '/')
+        }
+        return undefined
+      })
+    })
+    const agentEnv = (permit: ToolEnv['permit']): ToolEnv => ({ mode: 'agent', agentId: 'a1', config, permit })
+
+    it('are agent-only', () => {
+      expect(buildTools(['open_app', 'open_path'], { mode: 'chat', config })).toEqual([])
+      expect(buildTools(['open_app', 'open_path'], agentEnv(undefined)).map((t) => t.def.name)).toEqual(['open_app', 'open_path'])
+    })
+    it('open_app asks for the resolved app, and for the path only when given', async () => {
+      const permit = vi.fn(async () => 'allow' as const)
+      const [tool] = buildTools(['open_app'], agentEnv(permit))
+      expect(await tool.run({ app: 'vs code' }, {} as never)).toBe('Opened Microsoft VS Code.')
+      expect(permit).toHaveBeenCalledTimes(1)
+      expect(permit).toHaveBeenCalledWith(expect.objectContaining({ permissionId: 'jnana.openApp', target: { key: code.path, label: 'Microsoft VS Code' } }))
+      expect(invoke).toHaveBeenCalledWith('open_app', { path: code.path, arg: null })
+      permit.mockClear()
+      await tool.run({ app: 'vs code', target: 'C:/N/x/../a.md' }, {} as never)
+      expect(permit.mock.calls.map((c) => (c as unknown as [{ permissionId: string }])[0].permissionId)).toEqual(['jnana.openApp', 'jnana.openPath'])
+      expect(permit).toHaveBeenLastCalledWith(expect.objectContaining({ target: { key: 'C:/N/a.md', label: 'C:/N/a.md' } }))
+      expect(invoke).toHaveBeenCalledWith('open_app', { path: code.path, arg: 'C:/N/a.md' })
+    })
+    it('an unknown app goes back to the model without asking', async () => {
+      const permit = vi.fn(async () => 'allow' as const)
+      const [tool] = buildTools(['open_app'], agentEnv(permit))
+      expect(await tool.run({ app: 'nope' }, {} as never)).toBe('No app named "nope" — name one of the apps this agent may open.')
+      expect(permit).not.toHaveBeenCalled()
+    })
+    it('open_path opens the canonical path; refusals reach the model', async () => {
+      const permit = vi.fn(async () => 'allow' as const)
+      const [tool] = buildTools(['open_path'], agentEnv(permit))
+      expect(await tool.run({ path: 'C:/N/x/../a.md' }, {} as never)).toBe('Opened C:/N/a.md.')
+      expect(invoke).toHaveBeenCalledWith('open_path', { path: 'C:/N/a.md' })
+      expect(await tool.run({ path: 'C:/N/run.exe' }, {} as never)).toBe("Jnana doesn't open programs or scripts.")
+      expect(permit).toHaveBeenCalledTimes(1)
+    })
+    it('a denied open opens nothing', async () => {
+      vi.mocked(invoke).mockClear()
+      const [tool] = buildTools(['open_path'], agentEnv(async () => 'deny'))
+      expect(await tool.run({ path: 'C:/N/a.md' }, {} as never)).toBe('The user declined: open C:/N/a.md.')
+      expect(vi.mocked(invoke).mock.calls.some(([c]) => c === 'open_path')).toBe(false)
+    })
   })
 
   describe('permissions', () => {

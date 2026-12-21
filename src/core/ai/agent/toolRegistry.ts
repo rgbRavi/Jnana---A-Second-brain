@@ -6,18 +6,17 @@
 import type { AiConfig } from '../../../types'
 import type { AgentDefinition } from './agents'
 import type { AgentTool } from './tools'
-import { findPermission } from './permissions'
+import { findPermission, ToolInputError } from './permissions'
 import type { WebToolState } from './webTools'
 import type { StagedNoteTarget } from './stagedNoteTool'
 import { BUILTIN_TOOLS } from './builtinTools'
 
 export interface Target { key: string; label: string }
-/** Thrown by a permission target resolver; the message goes back to the model. */
-export class ToolInputError extends Error {}
+export { ToolInputError }
 export interface PermissionNeed {
   id: string
   /** resolves what the call acts on; undefined = nothing to check */
-  target?: (args: Record<string, unknown>) => Promise<Target | undefined>
+  target?: (args: Record<string, unknown>, env: ToolEnv) => Promise<Target | undefined>
 }
 
 export interface ToolEnv {
@@ -29,6 +28,8 @@ export interface ToolEnv {
   web?: { state: WebToolState; budgetTokens: number }
   /** agent-mode create_note target */
   staged?: StagedNoteTarget
+  /** the named agent running these tools */
+  agentId?: string
   /** asked before a tool with declared permissions runs; absent = deny */
   permit?: (req: { permissionId: string; target?: Target; action: string; canAlways?: boolean }) => Promise<'allow' | 'deny' | 'refuse'>
 }
@@ -88,7 +89,7 @@ function guarded(tool: AgentTool, needs: PermissionNeed[], env: ToolEnv): AgentT
       for (const need of needs) {
         let target: Target | undefined
         try {
-          target = need.target ? await need.target(args) : undefined
+          target = need.target ? await need.target(args, env) : undefined
         } catch (e) {
           if (e instanceof ToolInputError) return e.message
           throw e

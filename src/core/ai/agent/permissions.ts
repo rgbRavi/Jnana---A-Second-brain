@@ -14,6 +14,9 @@ export interface PermissionPart {
   matches?(target: string, entry: string): boolean
 }
 
+/** Thrown by a permission target resolver; the message goes back to the model. */
+export class ToolInputError extends Error {}
+
 const registry: PermissionPart[] = []
 
 export function registerPermission(p: PermissionPart): () => void {

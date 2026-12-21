@@ -26,6 +26,7 @@ export function backgroundTools(
   const selected = web && !def.tools.includes('read_page') ? [...def.tools, 'read_page'] : def.tools
   const tools = buildTools(selected, {
     mode: 'agent',
+    agentId: def.id,
     config,
     limits: def.limits,
     staged: target,
