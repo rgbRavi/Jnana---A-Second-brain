@@ -102,7 +102,7 @@ export async function launchRun(
   const now = Date.now()
   const run: AgentRun = {
     id: crypto.randomUUID(), agentId, vaultId, prompt, status: 'queued', steps: [], transcript: [],
-    answer: '', error: null, reviewFolderId: null, conversationId: opts.conversationId, skillIds: opts.skillIds ?? [], stepCount: 0, noteCount: 0, createdAt: now, updatedAt: now,
+    answer: '', error: null, reviewFolderId: null, conversationId: opts.conversationId, skillIds: opts.skillIds ?? [], parentRunId: null, waitedOn: false, stepCount: 0, noteCount: 0, createdAt: now, updatedAt: now,
   }
   runs = [run, ...runs]
   emit()

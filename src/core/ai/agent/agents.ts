@@ -7,7 +7,7 @@
 import type { AgentMessage } from '../provider'
 import { getAgents } from './agentStore'
 
-export type RunStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted'
+export type RunStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted' | 'waiting'
 
 export interface RunStep {
   tool: string
@@ -31,6 +31,10 @@ export interface AgentRun {
   /** The chat this run belongs to (null for runs from before chats). */
   conversationId: string | null
   skillIds: string[]
+  /** The run that started this one; null when a person did. */
+  parentRunId: string | null
+  /** True once a parent run is waiting on this run's answer. */
+  waitedOn: boolean
   stepCount: number
   noteCount: number
   createdAt: number

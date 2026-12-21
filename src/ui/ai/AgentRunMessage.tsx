@@ -31,6 +31,7 @@ const statusText = (r: AgentRun): string =>
     cancelled: 'Stopped',
     failed: `Failed: ${r.error ?? 'unknown error'}`,
     interrupted: 'Interrupted',
+    waiting: 'Waiting for your OK',
   })[r.status]
 
 const keepFocus = (e: MouseEvent) => e.preventDefault()

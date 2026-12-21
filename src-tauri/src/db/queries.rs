@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-use crate::commands::agent_runs::{AgentDefRow, AgentGrantRow, AgentRunRow};
+use crate::commands::agent_runs::{AgentDefRow, AgentPermissionRow, AgentRunRow, PermissionEntry};
 use crate::commands::ai_rules::RuleRow;
 use crate::commands::ai_workspace::{KnowledgeRow, PresetRow, ProjectRow};
 use crate::commands::canvas::CanvasRow;
@@ -860,8 +860,8 @@ pub fn upsert_agent_run(conn: &Connection, r: &AgentRunRow) -> Result<()> {
     conn.execute(
         "INSERT INTO agent_runs (id, agent_id, vault_id, prompt, status, steps, transcript, answer,
                                  error, review_folder_id, step_count, note_count, created_at, updated_at,
-                                 conversation_id, skill_ids)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+                                 conversation_id, skill_ids, parent_run_id, waited_on)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
          ON CONFLICT(id) DO UPDATE SET
            prompt           = excluded.prompt,
            status           = excluded.status,
@@ -874,11 +874,13 @@ pub fn upsert_agent_run(conn: &Connection, r: &AgentRunRow) -> Result<()> {
            note_count       = excluded.note_count,
            conversation_id  = excluded.conversation_id,
            skill_ids        = excluded.skill_ids,
+           parent_run_id    = excluded.parent_run_id,
+           waited_on        = excluded.waited_on,
            updated_at       = excluded.updated_at",
         params![
             r.id, r.agent_id, r.vault_id, r.prompt, r.status, r.steps, r.transcript, r.answer,
             r.error, r.review_folder_id, r.step_count, r.note_count, r.created_at, r.updated_at,
-            r.conversation_id, r.skill_ids
+            r.conversation_id, r.skill_ids, r.parent_run_id, r.waited_on
         ],
     )?;
     Ok(())
@@ -889,7 +891,7 @@ pub fn list_agent_runs(conn: &Connection) -> Result<Vec<AgentRunRow>> {
         "SELECT id, agent_id, vault_id, prompt, status, steps,
                 CASE WHEN status = 'interrupted' THEN transcript ELSE '[]' END,
                 answer, error, review_folder_id, step_count, note_count, created_at, updated_at,
-                conversation_id, skill_ids
+                conversation_id, skill_ids, parent_run_id, waited_on
          FROM agent_runs ORDER BY created_at DESC",
     )?;
     let rows = stmt.query_map([], |r| {
@@ -910,6 +912,8 @@ pub fn list_agent_runs(conn: &Connection) -> Result<Vec<AgentRunRow>> {
             updated_at: r.get(13)?,
             conversation_id: r.get(14)?,
             skill_ids: r.get(15)?,
+            parent_run_id: r.get(16)?,
+            waited_on: r.get(17)?,
         })
     })?;
     rows.collect()
@@ -941,40 +945,57 @@ pub fn upsert_agent(conn: &Connection, a: &AgentDefRow) -> Result<()> {
     Ok(())
 }
 
-/// Deletes the agent and its grant row.
+/// Deletes the agent and its permission rows.
 pub fn delete_agent(conn: &Connection, id: &str) -> Result<()> {
-    conn.execute("DELETE FROM agent_grants WHERE agent_id = ?1", params![id])?;
+    conn.execute("DELETE FROM agent_permissions WHERE agent_id = ?1", params![id])?;
     conn.execute("DELETE FROM ai_agents WHERE id = ?1", params![id])?;
     Ok(())
 }
 
-pub fn list_agent_grants(conn: &Connection) -> Result<Vec<AgentGrantRow>> {
-    let mut stmt = conn.prepare("SELECT agent_id, fingerprint, granted_at FROM agent_grants")?;
+pub fn list_agent_permissions(conn: &Connection) -> Result<Vec<AgentPermissionRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT agent_id, permission_id, target, label, decision, fingerprint FROM agent_permissions",
+    )?;
     let rows = stmt.query_map([], |r| {
-        Ok(AgentGrantRow { agent_id: r.get(0)?, fingerprint: r.get(1)?, granted_at: r.get(2)? })
+        Ok(AgentPermissionRow {
+            agent_id: r.get(0)?,
+            permission_id: r.get(1)?,
+            target: r.get(2)?,
+            label: r.get(3)?,
+            decision: r.get(4)?,
+            fingerprint: r.get(5)?,
+        })
     })?;
     rows.collect()
 }
 
-pub fn set_agent_grant(conn: &Connection, agent_id: &str, fingerprint: &str, now: i64) -> Result<()> {
-    conn.execute(
-        "INSERT INTO agent_grants (agent_id, fingerprint, granted_at) VALUES (?1, ?2, ?3)
-         ON CONFLICT(agent_id) DO UPDATE SET fingerprint = excluded.fingerprint, granted_at = excluded.granted_at",
-        params![agent_id, fingerprint, now],
+/// Replaces all of one permission's rows for one agent, atomically.
+pub fn set_agent_permissions(
+    conn: &mut Connection,
+    agent_id: &str,
+    permission_id: &str,
+    rows: &[PermissionEntry],
+) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute(
+        "DELETE FROM agent_permissions WHERE agent_id = ?1 AND permission_id = ?2",
+        params![agent_id, permission_id],
     )?;
-    Ok(())
-}
-
-pub fn clear_agent_grant(conn: &Connection, agent_id: &str) -> Result<()> {
-    conn.execute("DELETE FROM agent_grants WHERE agent_id = ?1", params![agent_id])?;
-    Ok(())
+    for r in rows {
+        tx.execute(
+            "INSERT OR REPLACE INTO agent_permissions (agent_id, permission_id, target, label, decision, fingerprint)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![agent_id, permission_id, r.target, r.label, r.decision, r.fingerprint],
+        )?;
+    }
+    tx.commit()
 }
 
 /// Runs still queued/running at startup were cut off by the app closing.
 pub fn mark_interrupted_runs(conn: &Connection, now: i64) -> Result<usize> {
     conn.execute(
         "UPDATE agent_runs SET status = 'interrupted', updated_at = ?1
-         WHERE status IN ('queued', 'running')",
+         WHERE status IN ('queued', 'running', 'waiting')",
         params![now],
     )
 }
@@ -2246,7 +2267,7 @@ mod tests {
             prompt: "p".into(), status: status.into(), steps: "[]".into(),
             transcript: "[]".into(), answer: String::new(), error: None,
             review_folder_id: None, step_count: 0, note_count: 0, created_at: 1, updated_at: 1,
-            conversation_id: None, skill_ids: "[]".into(),
+            conversation_id: None, skill_ids: "[]".into(), parent_run_id: None, waited_on: false,
         }
     }
 
@@ -2322,11 +2343,35 @@ mod tests {
         upsert_agent(&conn, &a).unwrap();
         assert_eq!(list_agents(&conn).unwrap().len(), 1);
         assert_eq!(list_agents(&conn).unwrap()[0].definition, "{\"x\":1}");
-        set_agent_grant(&conn, "a1", "fp", 5).unwrap();
-        assert_eq!(list_agent_grants(&conn).unwrap()[0].fingerprint, "fp");
         delete_agent(&conn, "a1").unwrap();
         assert!(list_agents(&conn).unwrap().is_empty());
-        assert!(list_agent_grants(&conn).unwrap().is_empty());
+    }
+
+    fn entry(target: &str, decision: &str) -> PermissionEntry {
+        PermissionEntry { target: target.into(), label: String::new(), decision: decision.into(), fingerprint: "fp".into() }
+    }
+
+    #[test]
+    fn set_agent_permissions_replaces_only_that_permission() {
+        let mut conn = setup_db();
+        set_agent_permissions(&mut conn, "a1", "jnana.openApp", &[entry("*", "refuse"), entry("x.exe", "allow")]).unwrap();
+        set_agent_permissions(&mut conn, "a1", "jnana.openPath", &[entry("*", "allow")]).unwrap();
+        set_agent_permissions(&mut conn, "a1", "jnana.openApp", &[entry("y.exe", "allow")]).unwrap();
+        let rows = list_agent_permissions(&conn).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().any(|r| r.permission_id == "jnana.openApp" && r.target == "y.exe"));
+        assert!(rows.iter().any(|r| r.permission_id == "jnana.openPath"));
+    }
+
+    #[test]
+    fn delete_agent_removes_its_permission_rows() {
+        let mut conn = setup_db();
+        set_agent_permissions(&mut conn, "a1", "jnana.openApp", &[entry("*", "allow")]).unwrap();
+        set_agent_permissions(&mut conn, "a2", "jnana.openApp", &[entry("*", "allow")]).unwrap();
+        delete_agent(&conn, "a1").unwrap();
+        let rows = list_agent_permissions(&conn).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].agent_id, "a2");
     }
 
     #[test]
@@ -2343,14 +2388,15 @@ mod tests {
     #[test]
     fn mark_interrupted_only_touches_active_runs() {
         let conn = setup_db();
-        for (id, s) in [("r1", "running"), ("r2", "queued"), ("r3", "done")] {
+        for (id, s) in [("r1", "running"), ("r2", "queued"), ("r3", "done"), ("r4", "waiting")] {
             upsert_agent_run(&conn, &run_row(id, s)).unwrap();
         }
-        assert_eq!(mark_interrupted_runs(&conn, 5).unwrap(), 2);
+        assert_eq!(mark_interrupted_runs(&conn, 5).unwrap(), 3);
         let rows = list_agent_runs(&conn).unwrap();
         let st = |id: &str| rows.iter().find(|r| r.id == id).unwrap().status.clone();
         assert_eq!(st("r1"), "interrupted");
         assert_eq!(st("r2"), "interrupted");
         assert_eq!(st("r3"), "done");
+        assert_eq!(st("r4"), "interrupted");
     }
 }

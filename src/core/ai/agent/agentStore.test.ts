@@ -9,7 +9,7 @@ import { loadAgents, getAgents, saveUserAgent, duplicateAgent, isGranted, setGra
 import { KNOWLEDGE_BASE_CREATOR, agentById, type AgentDefinition } from './agents'
 
 const mock = vi.mocked(invoke)
-let grants: { agentId: string; fingerprint: string; grantedAt: number }[] = []
+let grants: any[] = []
 let rows: { id: string; definition: string; createdAt: number; updatedAt: number }[] = []
 
 const mk = (name: string): AgentDefinition => ({
@@ -24,11 +24,10 @@ beforeEach(async () => {
   mock.mockImplementation((async (cmd: string, args: any) => {
     switch (cmd) {
       case 'list_agents': return rows
-      case 'list_agent_grants': return grants
+      case 'list_agent_permissions': return grants
       case 'save_agent': rows = rows.filter((r) => r.id !== args.agent.id).concat(args.agent); return null
       case 'delete_agent': rows = rows.filter((r) => r.id !== args.id); grants = grants.filter((g) => g.agentId !== args.id); return null
-      case 'set_agent_grant': grants = grants.filter((g) => g.agentId !== args.agentId).concat({ ...args, grantedAt: 1 }); return null
-      case 'clear_agent_grant': grants = grants.filter((g) => g.agentId !== args.agentId); return null
+      case 'set_agent_permissions': grants = grants.filter((g) => g.agentId !== args.agentId || g.permissionId !== args.permissionId).concat(args.rows.map((r: any) => ({ ...r, agentId: args.agentId, permissionId: args.permissionId }))); return null
     }
     return null
   }) as any)
@@ -56,7 +55,7 @@ describe('agent store', () => {
     expect(isGranted(a)).toBe(true)
     const edited = await saveUserAgent({ ...a, tools: ['search_notes'] })
     expect(isGranted(edited)).toBe(false)
-    expect(grants).toHaveLength(0)
+    expect(grants).toHaveLength(1) // stale row stays; it just no longer counts
   })
   it('duplicates a built-in as a user agent', async () => {
     const d = await duplicateAgent(KNOWLEDGE_BASE_CREATOR.id)

@@ -29,7 +29,7 @@ import { AgentRunMessage } from './AgentRunMessage'
 const agent = { id: 'a1', name: 'Researcher', icon: 'Bot', limits: { maxSteps: 10, maxNotes: 3 } }
 const run = (p: Partial<AgentRun>): AgentRun => ({
   id: 'r1', agentId: 'a1', vaultId: 'v', prompt: 'p', status: 'done', steps: [], transcript: [], answer: '', error: null,
-  reviewFolderId: null, conversationId: 'c1', skillIds: [], stepCount: 0, noteCount: 0, createdAt: 1, updatedAt: 1, ...p,
+  reviewFolderId: null, conversationId: 'c1', skillIds: [], parentRunId: null, waitedOn: false, stepCount: 0, noteCount: 0, createdAt: 1, updatedAt: 1, ...p,
 })
 
 beforeEach(() => {

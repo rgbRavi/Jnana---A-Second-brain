@@ -86,6 +86,7 @@ export async function listAgentRuns(): Promise<AgentRun[]> {
   return rows.map((r) => ({
     ...r, steps: JSON.parse(r.steps), transcript: JSON.parse(r.transcript),
     conversationId: r.conversationId ?? null, skillIds: parseSkillIds(r.skillIds),
+    parentRunId: r.parentRunId ?? null, waitedOn: r.waitedOn ?? false,
   }))
 }
 

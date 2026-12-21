@@ -122,6 +122,12 @@ pub struct AgentRunRow {
     /// JSON array of skill ids attached to the run (v26).
     #[serde(default = "empty_json_array")]
     pub skill_ids: String,
+    /// The run that started this one (v27); null for runs started by a person.
+    #[serde(default)]
+    pub parent_run_id: Option<String>,
+    /// True once a parent run is waiting on this run's answer (v27).
+    #[serde(default)]
+    pub waited_on: bool,
 }
 
 pub fn empty_json_array() -> String {
@@ -138,13 +144,27 @@ pub struct AgentDefRow {
     pub updated_at: i64,
 }
 
-/// A tool grant for an agent, valid only while its tools/limits fingerprint matches.
+/// One permission decision for an agent, valid only while its fingerprint matches.
+/// `target` is `*` for the permission as a whole, or a named app/folder/agent.
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
-pub struct AgentGrantRow {
+pub struct AgentPermissionRow {
     pub agent_id: String,
+    pub permission_id: String,
+    pub target: String,
+    pub label: String,
+    pub decision: String,
     pub fingerprint: String,
-    pub granted_at: i64,
+}
+
+/// What the frontend sends per row; the agent and permission ride in the command args.
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct PermissionEntry {
+    pub target: String,
+    pub label: String,
+    pub decision: String,
+    pub fingerprint: String,
 }
 
 #[command]
@@ -166,22 +186,22 @@ pub fn delete_agent(state: State<'_, DbState>, id: String) -> Result<(), String>
 }
 
 #[command]
-pub fn list_agent_grants(state: State<'_, DbState>) -> Result<Vec<AgentGrantRow>, String> {
+pub fn list_agent_permissions(state: State<'_, DbState>) -> Result<Vec<AgentPermissionRow>, String> {
     let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
-    queries::list_agent_grants(&conn).map_err(|e| format!("Failed to list agent grants: {}", e))
+    queries::list_agent_permissions(&conn).map_err(|e| format!("Failed to list agent permissions: {}", e))
 }
 
+/// Replaces every row of one permission for one agent.
 #[command]
-pub fn set_agent_grant(state: State<'_, DbState>, agent_id: String, fingerprint: String) -> Result<(), String> {
-    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
-    queries::set_agent_grant(&conn, &agent_id, &fingerprint, now_ms())
-        .map_err(|e| format!("Failed to set agent grant: {}", e))
-}
-
-#[command]
-pub fn clear_agent_grant(state: State<'_, DbState>, agent_id: String) -> Result<(), String> {
-    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
-    queries::clear_agent_grant(&conn, &agent_id).map_err(|e| format!("Failed to clear agent grant: {}", e))
+pub fn set_agent_permissions(
+    state: State<'_, DbState>,
+    agent_id: String,
+    permission_id: String,
+    rows: Vec<PermissionEntry>,
+) -> Result<(), String> {
+    let mut conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    queries::set_agent_permissions(&mut conn, &agent_id, &permission_id, &rows)
+        .map_err(|e| format!("Failed to set agent permissions: {}", e))
 }
 
 #[command]
