@@ -4,10 +4,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { Folder, Note } from '../../types'
-import { ReviewNotes } from './ReviewNotes'
+import { ReviewNotes, approveFolder } from './ReviewNotes'
 import * as runs from '../../core/agentRuns'
 import { isRunActive } from '../../core/ai/agent/runManager'
 import { showConfirmDialog } from '../../lib/dialog'
+import '../../core/ai/agent/itemOutputs'
 import { toast } from '../../lib/toast'
 
 let live: Note[] = []
@@ -19,6 +20,9 @@ vi.mock('../../lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn(), i
 vi.mock('../../core/agentRuns', async (orig) => ({
   ...(await orig<typeof import('../../core/agentRuns')>()),
   listStagedNotes: vi.fn(),
+  listStagedItems: vi.fn(),
+  deleteStagedItem: vi.fn(async () => undefined),
+  approveReviewItems: vi.fn(async () => undefined),
   approveReviewFolder: vi.fn(async () => []),
   discardStagedNote: vi.fn(async () => undefined),
   discardReviewFolder: vi.fn(async () => 0),
@@ -39,6 +43,7 @@ const folder = { id: 'f1', vaultId: 'default', name: 'Review', agentRunId: 'r1',
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(runs.listStagedItems).mockResolvedValue([])
   live = []
   vi.mocked(isRunActive).mockReturnValue(false)
   vi.mocked(showConfirmDialog).mockResolvedValue(true)
@@ -109,5 +114,34 @@ describe('ReviewNotes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve folder' }))
     await waitFor(() => expect(toast.error).toHaveBeenCalled())
     expect(screen.getByText('Alpha')).toBeTruthy()
+  })
+
+  const agentItem = { id: 'i1', folderId: 'f1', kind: 'jnana.agent', title: 'Helper', createdAt: 1, payload: JSON.stringify({ name: 'Helper', description: 'd', instructions: 'Do things', tools: [], outputs: [], limits: { maxSteps: 5 } }) }
+
+  it('lists staged items, previews one, and discards it', async () => {
+    vi.mocked(runs.listStagedNotes).mockResolvedValue([])
+    vi.mocked(runs.listStagedItems).mockResolvedValue([agentItem])
+    render(<ReviewNotes folder={folder} />)
+    fireEvent.click(await screen.findByText('Helper'))
+    expect(screen.getByText('Name')).toBeTruthy()
+    expect(screen.getByText('Instructions')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    await waitFor(() => expect(runs.deleteStagedItem).toHaveBeenCalledWith('i1', 'f1'))
+  })
+
+  it('approves items before notes', async () => {
+    vi.mocked(runs.listStagedNotes).mockResolvedValue([note('a', 'Alpha')])
+    await approveFolder(folder, [])
+    expect(runs.approveReviewItems).toHaveBeenCalledWith('f1')
+    expect(vi.mocked(runs.approveReviewItems).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(runs.approveReviewFolder).mock.invocationCallOrder[0])
+  })
+
+  it('toasts and leaves notes staged when an item cannot be approved', async () => {
+    vi.mocked(runs.listStagedNotes).mockResolvedValue([])
+    vi.mocked(runs.approveReviewItems).mockRejectedValueOnce(new Error('"Bad" can\'t be approved: nope'))
+    expect(await approveFolder(folder, [])).toBe(false)
+    expect(toast.error).toHaveBeenCalledWith('"Bad" can\'t be approved: nope')
+    expect(runs.approveReviewFolder).not.toHaveBeenCalled()
   })
 })

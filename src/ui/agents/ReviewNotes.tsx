@@ -6,16 +6,23 @@
 // peek; the folder-level handlers are exported so FolderTree's menu can reuse them.
 
 import { useCallback, useEffect, useState } from 'react'
-import { FileText } from 'lucide-react'
+import { FileText, GraduationCap } from 'lucide-react'
 import { useNotesContext } from '../../context/NotesContext'
 import { useAgentRuns } from '../../hooks/useAgentRuns'
 import {
   approveReviewFolder,
+  approveReviewItems,
+  deleteStagedItem,
+  listStagedItems,
+  type StagedItem,
   discardReviewFolder,
   discardStagedNote,
   listStagedNotes,
   titleClashes,
 } from '../../core/agentRuns'
+import { findOutput } from '../../core/ai/agent/outputRegistry'
+import { agentIcon } from './agentIcon'
+import { StagedItemPreview } from './StagedItemPreview'
 import { isRunActive } from '../../core/ai/agent/runManager'
 import { notesLinkingTo } from '../../lib/noteLinks'
 import { eventBus } from '../../lib/eventBus'
@@ -43,6 +50,12 @@ export async function approveFolder(folder: Folder, live: Note[]): Promise<boole
       }))
     )
       return false
+    try {
+      await approveReviewItems(folder.id)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not approve the folder.')
+      return false
+    }
     await approveReviewFolder(folder.id)
     return true
   } catch (e) {
@@ -72,11 +85,15 @@ export function ReviewNotes({ folder }: { folder: Folder }) {
   const { notes: live } = useNotesContext()
   useAgentRuns() // re-render when the run finishes so Approve enables
   const [staged, setStaged] = useState<Note[]>([])
+  const [items, setItems] = useState<StagedItem[]>([])
   const [open, setOpen] = useState<Note | null>(null)
+  const [openItem, setOpenItem] = useState<StagedItem | null>(null)
 
   const load = useCallback(async () => {
     try {
-      setStaged(await listStagedNotes(folder.id))
+      const [n, i] = await Promise.all([listStagedNotes(folder.id), listStagedItems(folder.id)])
+      setStaged(n)
+      setItems(i)
     } catch (e) {
       log.error('Load staged notes failed', e)
     }
@@ -116,6 +133,26 @@ export function ReviewNotes({ folder }: { folder: Folder }) {
     }
   }
 
+  const discardItem = async (item: StagedItem) => {
+    try {
+      await deleteStagedItem(item.id, folder.id)
+      setOpenItem(null)
+    } catch (e) {
+      log.error('Discard staged item failed', e)
+      toast.error('Could not discard the item.')
+    }
+  }
+
+  const itemSpec = openItem && (() => {
+    try {
+      const out = findOutput(openItem.kind)
+      const v = out?.validate?.(JSON.parse(openItem.payload))
+      return v?.ok ? out?.preview?.(v.value) : undefined
+    } catch {
+      return undefined
+    }
+  })()
+
   return (
     <div className={styles.list}>
       <div className={styles.bar}>
@@ -129,13 +166,32 @@ export function ReviewNotes({ folder }: { folder: Folder }) {
           Approve folder
         </button>
       </div>
-      {staged.length === 0 && <div className={styles.empty}>No notes yet.</div>}
+      {staged.length === 0 && items.length === 0 && <div className={styles.empty}>Nothing yet.</div>}
       {staged.map((n) => (
         <button key={n.id} type="button" className={styles.row} onClick={() => setOpen(n)} title={n.title || 'Untitled'}>
-          <FileText size={16} aria-hidden />
+          {n.kind === 'quiz' ? <GraduationCap size={16} aria-hidden /> : <FileText size={16} aria-hidden />}
           <span className={styles.name}>{n.title || 'Untitled'}</span>
         </button>
       ))}
+      {items.map((it) => {
+        const Icon = agentIcon(findOutput(it.kind)?.icon ?? '')
+        return (
+          <button key={it.id} type="button" className={styles.row} onClick={() => setOpenItem(it)} title={it.title}>
+            <Icon size={16} aria-hidden />
+            <span className={styles.name}>{it.title}</span>
+          </button>
+        )
+      })}
+      {openItem && (
+        <StagedItemPreview
+          title={openItem.title}
+          spec={itemSpec ?? { type: 'fields', rows: [{ label: 'Details', value: 'This item can no longer be previewed.' }] }}
+          approveDisabledReason={active ? APPROVE_WAIT : undefined}
+          onDiscard={() => void discardItem(openItem)}
+          onApproveFolder={() => void approveFolder(folder, live).then((ok) => { if (ok) setOpenItem(null) })}
+          onClose={() => setOpenItem(null)}
+        />
+      )}
       {open && (
         <NoteModal
           note={open}

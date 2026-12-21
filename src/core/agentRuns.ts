@@ -13,6 +13,8 @@ import { log } from '../lib/logger'
 import { listFolders } from './folders'
 import { inferTags, isAutoTag } from './tags'
 import { saveNote } from './notes'
+import { findOutput } from './ai/agent/outputRegistry'
+import { plural } from '../lib/plural'
 
 export async function createReviewFolder(vaultId: string, name: string, runId: string): Promise<Folder> {
   const f = await invoke<Folder>('create_review_folder', { vaultId, name, runId })
@@ -42,6 +44,28 @@ export function listStagedItems(folderId: string): Promise<StagedItem[]> {
 export async function deleteStagedItem(id: string, folderId: string): Promise<void> {
   await invoke<void>('delete_staged_item', { id })
   eventBus.emit('review:changed', { folderId })
+}
+
+/** Approve every staged item in order; one that can't be approved stops the run (earlier ones stay approved). */
+export async function approveReviewItems(folderId: string): Promise<void> {
+  for (const item of await listStagedItems(folderId)) {
+    const out = findOutput(item.kind)
+    const v = out?.validate?.(JSON.parse(item.payload))
+    if (!out?.approve || !v) throw new Error(`"${item.title}" can't be approved: unknown kind ${item.kind}.`)
+    if (!v.ok) throw new Error(`"${item.title}" can't be approved: ${v.error}`)
+    await out.approve(v.value)
+    await deleteStagedItem(item.id, folderId)
+  }
+}
+
+const KIND_WORDS: [string, string, string][] = [['note', 'note', 'notes'], ['quiz', 'quiz', 'quizzes'], ['jnana.agent', 'agent', 'agents'], ['jnana.skill', 'skill', 'skills']]
+
+/** "2 notes, 1 quiz, 1 agent" — what a review folder holds. Quiz notes count as quizzes. */
+export function reviewSummary(notes: Pick<Note, 'kind'>[], items: Pick<StagedItem, 'kind'>[]): string {
+  const counts: Record<string, number> = {}
+  for (const n of notes) { const k = n.kind === 'quiz' ? 'quiz' : 'note'; counts[k] = (counts[k] ?? 0) + 1 }
+  for (const i of items) counts[i.kind] = (counts[i.kind] ?? 0) + 1
+  return KIND_WORDS.filter(([k]) => counts[k]).map(([k, one, many]) => plural(counts[k], one, many)).join(', ')
 }
 
 export function listStagedNotes(folderId: string): Promise<Note[]> {

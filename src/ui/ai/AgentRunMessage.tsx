@@ -12,7 +12,7 @@ import { useFolders } from '../../hooks/useFolders'
 import { useNotesContext } from '../../context/NotesContext'
 import { answerAsk, discardRun, resumeRun, undoRunFile } from '../../core/ai/agent/runManager'
 import { openPath, type SavedFile } from '../../core/apps'
-import { listStagedNotes } from '../../core/agentRuns'
+import { listStagedItems, listStagedNotes, reviewSummary } from '../../core/agentRuns'
 import type { AgentRun } from '../../core/ai/agent/agents'
 import { eventBus } from '../../lib/eventBus'
 import { plural } from '../../lib/plural'
@@ -97,7 +97,7 @@ export function AgentRunMessage({ runId }: { runId: string }) {
   const agents = useAgents()
   const { folders } = useFolders()
   const { notes } = useNotesContext()
-  const [staged, setStaged] = useState(0)
+  const [staged, setStaged] = useState('')
   const [open, setOpen] = useState(false)
   const inlineRef = useRef<HTMLDivElement>(null)
   // The list opens below the card, often past the fold: glide it into view (instantly when the user prefers less motion).
@@ -120,9 +120,10 @@ export function AgentRunMessage({ runId }: { runId: string }) {
   const load = useCallback(async () => {
     if (!folderId) return
     try {
-      setStaged((await listStagedNotes(folderId)).length)
+      const [n, i] = await Promise.all([listStagedNotes(folderId), listStagedItems(folderId)])
+      setStaged(reviewSummary(n, i))
     } catch {
-      setStaged(0)
+      setStaged('')
     }
   }, [folderId])
   useEffect(() => {
@@ -186,9 +187,9 @@ export function AgentRunMessage({ runId }: { runId: string }) {
           ))}
         </div>
       )}
-      {folder && staged > 0 && (
+      {folder && !!staged && (
         <div className={styles.review}>
-          <span>{plural(staged, 'note')} waiting for review</span>
+          <span>{staged} waiting for review</span>
           <div className={styles.actions}>
             <button type="button" className={styles.btn} onMouseDown={keepFocus} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
               {open ? 'Hide' : 'Show'}
@@ -198,7 +199,7 @@ export function AgentRunMessage({ runId }: { runId: string }) {
           </div>
         </div>
       )}
-      {folder && open && staged > 0 && <div ref={inlineRef} className={styles.inline}><ReviewNotes folder={folder} /></div>}
+      {folder && open && !!staged && <div ref={inlineRef} className={styles.inline}><ReviewNotes folder={folder} /></div>}
       {children.length > 0 && (
         <div className={styles.children}>
           {[...children].reverse().map((c) => <AgentRunMessage key={c.id} runId={c.id} />)}

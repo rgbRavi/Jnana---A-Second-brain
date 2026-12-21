@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   answerAsk: vi.fn(async () => undefined),
   discardRun: vi.fn(async () => undefined),
   listStagedNotes: vi.fn(),
+  listStagedItems: vi.fn(async (..._a: unknown[]): Promise<unknown[]> => []),
   approveFolder: vi.fn(async () => true),
   undoRunFile: vi.fn(async (..._a: unknown[]) => undefined),
   openPath: vi.fn(async (..._a: unknown[]) => undefined),
@@ -26,7 +27,7 @@ vi.mock('../../context/NotesContext', () => ({ useNotesContext: () => ({ notes: 
 vi.mock('../../core/ai/agent/runManager', () => ({ resumeRun: m.resumeRun, discardRun: m.discardRun, answerAsk: m.answerAsk, undoRunFile: m.undoRunFile }))
 vi.mock('../../core/apps', () => ({ openPath: m.openPath }))
 vi.mock('../../lib/toast', () => ({ toast: { error: m.toastError } }))
-vi.mock('../../core/agentRuns', () => ({ listStagedNotes: m.listStagedNotes }))
+vi.mock('../../core/agentRuns', async (orig) => ({ reviewSummary: (await orig<typeof import('../../core/agentRuns')>()).reviewSummary, listStagedNotes: m.listStagedNotes, listStagedItems: m.listStagedItems }))
 vi.mock('../../lib/dialog', () => ({ showConfirmDialog: m.confirm }))
 vi.mock('../agents/ReviewNotes', () => ({ ReviewNotes: () => <div>review-notes</div>, approveFolder: m.approveFolder }))
 vi.mock('../editor/MarkdownLite', () => ({ MarkdownLite: ({ content }: { content: string }) => <div>{content}</div> }))
@@ -44,6 +45,7 @@ beforeEach(() => {
   m.agents = [agent]
   m.folders = []
   m.runs = []
+  m.listStagedItems.mockResolvedValue([])
 })
 
 describe('AgentRunMessage', () => {
@@ -77,6 +79,15 @@ describe('AgentRunMessage', () => {
     render(<AgentRunMessage runId="r1" />)
     expect(screen.getByText('This agent was deleted.')).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Resume' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('counts notes, quizzes and agents in the review line', async () => {
+    m.runs = [run({ reviewFolderId: 'f1' })]
+    m.folders = [{ id: 'f1', agentRunId: 'r1' }]
+    m.listStagedNotes.mockResolvedValue([{ id: 'a' }, { id: 'b', kind: 'quiz' }])
+    m.listStagedItems.mockResolvedValue([{ kind: 'jnana.agent' }])
+    render(<AgentRunMessage runId="r1" />)
+    await waitFor(() => expect(screen.getByText('1 note, 1 quiz, 1 agent waiting for review')).toBeTruthy())
   })
 
   it('says the run was removed when it is gone', () => {

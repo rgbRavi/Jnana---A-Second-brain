@@ -11,10 +11,11 @@ import { invoke } from '@tauri-apps/api/core'
 import { eventBus } from '../lib/eventBus'
 import {
   approveReviewFolder, createReviewFolder, createStagedNote, createStagedItem, deleteStagedItem, discardStagedNote, discardReviewFolder,
-  listAgentRuns, saveAgentRun, isReviewFolder, reviewDaysLeft, titleClashes, runReviewSweep,
+  listAgentRuns, saveAgentRun, approveReviewItems, reviewSummary, isReviewFolder, reviewDaysLeft, titleClashes, runReviewSweep,
 } from './agentRuns'
 import { toast } from '../lib/toast'
 import type { AgentRun } from './ai/agent/agents'
+import { registerOutput } from './ai/agent/outputRegistry'
 
 const mock = vi.mocked(invoke)
 const note = (id: string, title: string, vaultId = 'v1') => ({ id, title, vaultId, tags: [] }) as unknown as Note
@@ -163,5 +164,39 @@ describe('runReviewSweep', () => {
   it('never throws when the sweep rejects', async () => {
     mock.mockRejectedValueOnce(new Error('boom'))
     await expect(runReviewSweep(0)).resolves.toBeUndefined()
+  })
+})
+
+describe('approveReviewItems', () => {
+  const approve = vi.fn(async () => undefined)
+  const item = (id: string, kind: string, title: string, payload: unknown) => ({ id, folderId: 'f', kind, title, payload: JSON.stringify(payload), createdAt: 1 })
+  registerOutput({
+    id: 'test.thing', label: 'Things', summary: '', icon: 'Bot', tool: 'create_thing', storage: 'item',
+    validate: (p) => ((p as { ok?: boolean }).ok ? { ok: true, value: p } : { ok: false, error: 'nope' }),
+    approve,
+  })
+
+  it('approves then deletes each item in order', async () => {
+    approve.mockClear()
+    mock.mockImplementation(async (cmd: string) => (cmd === 'list_staged_items' ? [item('1', 'test.thing', 'A', { ok: true })] : undefined))
+    await approveReviewItems('f')
+    expect(approve).toHaveBeenCalledWith({ ok: true })
+    expect(mock).toHaveBeenCalledWith('delete_staged_item', { id: '1' })
+  })
+
+  it('stops with a titled error on an invalid item', async () => {
+    approve.mockClear()
+    mock.mockImplementation(async (cmd: string) => (cmd === 'list_staged_items' ? [item('1', 'test.thing', 'Bad', {})] : undefined))
+    await expect(approveReviewItems('f')).rejects.toThrow('"Bad" can\'t be approved: nope')
+    expect(approve).not.toHaveBeenCalled()
+  })
+})
+
+describe('reviewSummary', () => {
+  it('lists kinds in order, quiz notes as quizzes', () => {
+    const n = (kind?: string) => ({ kind }) as Note
+    const i = (kind: string) => ({ kind }) as never
+    expect(reviewSummary([n(), n(), n('quiz')], [i('jnana.agent')])).toBe('2 notes, 1 quiz, 1 agent')
+    expect(reviewSummary([n()], [])).toBe('1 note')
   })
 })

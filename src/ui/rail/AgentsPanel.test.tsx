@@ -12,7 +12,7 @@ vi.mock('../../hooks/useAgents', async (orig) => {
 vi.mock('../../core/chat', () => ({ listConversations: vi.fn(async () => m.convs) }))
 vi.mock('../../hooks/useAgentRuns', () => ({ useAgentRuns: () => m.runs }))
 vi.mock('../../hooks/useVaults', () => ({ useActiveVaultId: () => 'v1' }))
-vi.mock('../../core/agentRuns', () => ({ listStagedNotes: vi.fn(async () => []) }))
+vi.mock('../../core/agentRuns', () => ({ listStagedNotes: vi.fn(async () => []), listStagedItems: vi.fn(async () => []) }))
 vi.mock('../../core/saveCsv', () => ({ saveTextFile: vi.fn() }))
 vi.mock('../../core/ai/agent/agentStore', async (orig) => ({
   ...(await orig<object>()),

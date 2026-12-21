@@ -12,7 +12,7 @@ import { agentTimes, duplicateAgent, isGranted, saveUserAgent, setGranted } from
 import { parseAgentFile } from '../../core/ai/agent/agentDefinition'
 import type { AgentDefinition, AgentRun } from '../../core/ai/agent/agents'
 import { listConversations } from '../../core/chat'
-import { listStagedNotes } from '../../core/agentRuns'
+import { listStagedItems, listStagedNotes } from '../../core/agentRuns'
 import type { ConversationMeta } from '../../types'
 import { eventBus } from '../../lib/eventBus'
 import { toast } from '../../lib/toast'
@@ -226,8 +226,8 @@ export function AgentsPanel() {
     let off = false
     for (const part of checkKey ? checkKey.split('|') : []) {
       const [chatId, , folderId] = part.split(':')
-      listStagedNotes(folderId)
-        .then((n) => !off && setReview((p) => (p[chatId] === n.length > 0 ? p : { ...p, [chatId]: n.length > 0 })))
+      Promise.all([listStagedNotes(folderId), listStagedItems(folderId)])
+        .then(([n, i]) => { const any = n.length + i.length > 0; if (!off) setReview((p) => (p[chatId] === any ? p : { ...p, [chatId]: any })) })
         .catch(() => {})
     }
     return () => { off = true }
