@@ -31,6 +31,27 @@ export async function resolveApp(name: string, named: { target: string; label: s
   return new Set(partial.map((a) => a.path.toLowerCase())).size === 1 ? partial[0] : undefined
 }
 
+const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 2)
+const exeStem = (path: string) => (path.split(/[\\/]/).pop() ?? '').replace(/\.[^.]*$/, '')
+
+/** Display names to suggest when `name` resolves to no app (or several): best matches first. */
+export async function closestApps(name: string, named: { target: string; label: string }[], limit = 5): Promise<string[]> {
+  const q = name.trim().toLowerCase()
+  const qw = new Set(words(q))
+  const found = await listApps().catch(() => [] as AppEntry[])
+  const all = [...named.map((n) => ({ name: n.label, path: n.target, mine: 1 })), ...found.map((a) => ({ ...a, mine: 0 }))]
+  const scored = all.map((a) => {
+    const n = a.name.toLowerCase()
+    const own = new Set([...words(n), ...words(exeStem(a.path))])
+    return { name: a.name, rank: [+(!!q && n.includes(q)), +(!!n && q.includes(n)), [...qw].filter((w) => own.has(w)).length, a.mine] }
+  })
+  scored.sort((a, b) => {
+    for (let i = 0; i < a.rank.length; i++) if (a.rank[i] !== b.rank[i]) return b.rank[i] - a.rank[i]
+    return a.name.localeCompare(b.name)
+  })
+  return [...new Set(scored.map((s) => s.name))].slice(0, limit)
+}
+
 /** Canonical path (`..` and links resolved); rejects missing paths and programs/scripts. */
 export const resolveOpenPath = (path: string) => invoke<string>('resolve_open_path', { path })
 /** An app's path in the form `listApps` returns; rejects anything that isn't an app. */
@@ -55,3 +76,8 @@ export async function pickFolder(): Promise<string | null> {
 
 export const openApp =(path: string, arg?: string) => invoke<void>('open_app', { path, arg: arg ?? null })
 export const openPath = (path: string) => invoke<void>('open_path', { path })
+
+/** Where a save would land (existing folder, canonical) and whether it replaces a file; rejects programs/scripts and links. */
+export const resolveSavePath = (path: string) => invoke<{ path: string; exists: boolean }>('resolve_save_path', { path })
+/** Save UTF-8 text; Rust re-checks the path and refuses to replace a file unless `overwrite`. */
+export const saveFile = (path: string, content: string, overwrite: boolean) => invoke<void>('save_file', { path, content, overwrite })

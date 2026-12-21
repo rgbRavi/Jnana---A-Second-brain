@@ -46,4 +46,5 @@ export function pathInside(target: string, entry: string): boolean {
 registerPermission({ id: 'jnana.runWithoutAsking', label: 'Run without asking', scoped: false, describe: () => 'start without asking' })
 registerPermission({ id: 'jnana.openApp', label: 'Open an app', scoped: true, targetLabel: 'app', describe: (l) => `open ${l}` })
 registerPermission({ id: 'jnana.openPath', label: 'Open a file or folder', scoped: true, targetLabel: 'folder', describe: (l) => `open ${l}`, matches: pathInside })
+registerPermission({ id: 'jnana.saveFile', label: 'Save files', scoped: true, targetLabel: 'folder', describe: (l) => `save ${l}`, matches: pathInside })
 registerPermission({ id: 'jnana.startAgent', label: 'Start other agents', scoped: true, targetLabel: 'agent', describe: (l) => `start ${l}` })

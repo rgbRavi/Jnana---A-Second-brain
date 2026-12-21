@@ -258,6 +258,94 @@ pub fn open_path(app: tauri::AppHandle, path: String) -> Result<(), String> {
         .map_err(|_| "Couldn't open that file or folder.".to_string())
 }
 
+#[derive(Serialize, Debug, PartialEq)]
+pub struct SavePath {
+    pub path: String,
+    pub exists: bool,
+}
+
+const NO_SAVE: &str = "Jnana doesn't save programs or scripts.";
+const MAX_SAVE: usize = 1024 * 1024;
+
+/// A name Windows would quietly rewrite or treat as a device/stream: `x.exe.` and `x.exe ` are
+/// saved as `x.exe`, `a.txt:s` writes a hidden stream, `CON`/`nul.txt` are devices.
+fn unsafe_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_lowercase();
+    let device = matches!(stem.as_str(), "con" | "prn" | "aux" | "nul" | "conin$" | "conout$")
+        || (stem.len() == 4
+            && (stem.starts_with("com") || stem.starts_with("lpt"))
+            && stem.as_bytes()[3].is_ascii_digit());
+    name.is_empty() || name == "." || name == ".." || name.ends_with('.') || name.ends_with(' ')
+        || name.chars().any(|c| c == ':' || c.is_control() || r#"<>"|?*"#.contains(c))
+        || device
+}
+
+/// Where an agent may save a file: an existing local folder (canonicalised, so `..` and links in
+/// the folder are resolved) plus a plain file name that isn't a program, script or link.
+fn check_save(path: &str) -> Result<SavePath, String> {
+    let path = path.trim();
+    if network_or_device(path) {
+        return Err(NOT_LOCAL.into());
+    }
+    if path.is_empty() || !Path::new(path).is_absolute() {
+        return Err("Give the full path to the file.".into());
+    }
+    let name = path.rsplit(['/', '\\']).next().unwrap_or("");
+    if unsafe_name(name) {
+        return Err("That isn't a file name Jnana can save.".into());
+    }
+    let dir = Path::new(&path[..path.len() - name.len()]);
+    let dir = dir
+        .canonicalize()
+        .ok()
+        .filter(|d| d.is_dir())
+        .ok_or_else(|| "That folder doesn't exist.".to_string())?;
+    let file = PathBuf::from(strip_verbatim(&dir)).join(name);
+    if banned_ext(&file) {
+        return Err(NO_SAVE.into());
+    }
+    let Ok(meta) = std::fs::symlink_metadata(&file) else {
+        return Ok(SavePath { path: file.to_string_lossy().into_owned(), exists: false });
+    };
+    // A link (or anything resolving elsewhere) would write outside the folder that was allowed.
+    let real = file.canonicalize().map(|c| strip_verbatim(&c)).unwrap_or_default();
+    if meta.file_type().is_symlink() || !real.eq_ignore_ascii_case(&file.to_string_lossy()) {
+        return Err("That file is a link; Jnana won't save through it.".into());
+    }
+    if !meta.is_file() {
+        return Err("That's a folder, not a file.".into());
+    }
+    if executable(&file) {
+        return Err(NO_SAVE.into());
+    }
+    Ok(SavePath { path: file.to_string_lossy().into_owned(), exists: true })
+}
+
+/// The canonical path an agent would save to, and whether a file is already there.
+#[tauri::command]
+pub fn resolve_save_path(path: String) -> Result<SavePath, String> {
+    check_save(&path)
+}
+
+/// Save UTF-8 text. Re-checks the path; replaces an existing file only when `overwrite`.
+#[tauri::command]
+pub fn save_file(path: String, content: String, overwrite: bool) -> Result<(), String> {
+    let target = check_save(&path)?;
+    if target.exists && !overwrite {
+        return Err("That file already exists.".into());
+    }
+    if content.len() > MAX_SAVE {
+        return Err("That file is too large to save (1 MB limit).".into());
+    }
+    std::fs::write(&target.path, content).map_err(|_| "Couldn't save that file.".to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&target.path, std::fs::Permissions::from_mode(0o644));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -426,6 +514,109 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].name, "Microsoft VS Code");
         assert!(out[0].path.ends_with("Code.exe") && !out[0].path.starts_with(r"\\?\"));
+    }
+
+    const NO_SAVE: &str = "Jnana doesn't save programs or scripts.";
+    fn at(d: &Path, rest: &str) -> String {
+        format!("{}{}{}", d.to_string_lossy(), std::path::MAIN_SEPARATOR, rest)
+    }
+
+    #[test]
+    fn save_refuses_programs_and_names_windows_would_rewrite() {
+        let d = tmp("save-ext");
+        for n in ["x.exe", "x.BAT", "x.ps1", "x.lnk", "x.{645FF040-5081-101B-9F08-00AA002F954E}"] {
+            assert_eq!(resolve_save_path(at(&d, n)), Err(NO_SAVE.into()), "{n}");
+        }
+        // Windows drops trailing dots and spaces (x.exe. → x.exe); `:` names a hidden stream
+        for n in ["x.exe.", "x.exe ", "a.txt:s.exe", "x.txt:s", "CON", "nul.txt", "Com1.cpp", ".", ".."] {
+            assert!(resolve_save_path(at(&d, n)).is_err(), "{n}");
+        }
+        assert!(resolve_save_path(at(&d, "")).is_err(), "no file name");
+        assert!(resolve_save_path("hello.cpp".into()).is_err());
+        assert!(resolve_save_path("".into()).is_err());
+        assert_eq!(resolve_save_path(at(&d, "hello.cpp")).unwrap().exists, false);
+    }
+
+    #[test]
+    fn save_refuses_network_paths_missing_folders_and_folders() {
+        for p in [r"\\server\share\a.cpp", "//server/share/a.cpp", r"\\?\C:\x\a.cpp"] {
+            assert_eq!(resolve_save_path(p.into()), Err(NOT_LOCAL.into()), "{p}");
+            assert_eq!(save_file(p.into(), "x".into(), true), Err(NOT_LOCAL.into()), "{p}");
+        }
+        let d = tmp("save-missing");
+        assert_eq!(resolve_save_path(at(&d, &format!("nope{}a.cpp", std::path::MAIN_SEPARATOR))), Err("That folder doesn't exist.".into()));
+        assert!(!d.join("nope").exists(), "no folder is created");
+        std::fs::create_dir_all(d.join("sub")).unwrap();
+        assert!(resolve_save_path(at(&d, "sub")).is_err(), "a folder isn't a file");
+        assert!(save_file(at(&d, "sub"), "x".into(), true).is_err());
+    }
+
+    #[test]
+    fn save_canonicalises_the_folder() {
+        let d = tmp("save-dots");
+        std::fs::create_dir_all(d.join("a")).unwrap();
+        let sep = std::path::MAIN_SEPARATOR;
+        let got = resolve_save_path(at(&d, &format!("a{sep}..{sep}b.cpp"))).unwrap();
+        let want = PathBuf::from(strip_verbatim(&d.canonicalize().unwrap())).join("b.cpp");
+        assert_eq!(got, SavePath { path: want.to_string_lossy().into_owned(), exists: false });
+    }
+
+    #[test]
+    fn save_writes_and_only_overwrites_when_told() {
+        let d = tmp("save-write");
+        let p = at(&d, "hello.cpp");
+        save_file(p.clone(), "int main() {}".into(), false).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "int main() {}");
+        assert_eq!(resolve_save_path(p.clone()).unwrap().exists, true);
+        assert_eq!(save_file(p.clone(), "again".into(), false), Err("That file already exists.".into()));
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "int main() {}");
+        save_file(p.clone(), "again".into(), true).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "again");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o111, 0);
+        }
+    }
+
+    #[test]
+    fn save_caps_the_size() {
+        let d = tmp("save-size");
+        let p = at(&d, "big.txt");
+        assert_eq!(save_file(p.clone(), "x".repeat(1024 * 1024 + 1), false), Err("That file is too large to save (1 MB limit).".into()));
+        assert!(!Path::new(&p).exists());
+        save_file(p, "x".repeat(1024 * 1024), false).unwrap();
+    }
+
+    #[test]
+    fn save_refuses_writing_through_a_link() {
+        let d = tmp("save-link");
+        std::fs::create_dir_all(d.join("notes")).unwrap();
+        let real = d.join("secret.txt");
+        touch(&real);
+        let link = d.join("notes").join("s.txt");
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&real, &link).is_ok();
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_file(&real, &link).is_ok(); // needs Developer Mode
+        if !made {
+            return;
+        }
+        let msg = "That file is a link; Jnana won't save through it.";
+        assert_eq!(resolve_save_path(link.to_string_lossy().into_owned()), Err(msg.into()));
+        assert_eq!(save_file(link.to_string_lossy().into_owned(), "y".into(), true), Err(msg.into()));
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "x");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_refuses_an_executable_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmp("save-exec");
+        let p = d.join("run");
+        touch(&p);
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(resolve_save_path(p.to_string_lossy().into_owned()), Err(NO_SAVE.into()));
     }
 
     #[cfg(windows)]

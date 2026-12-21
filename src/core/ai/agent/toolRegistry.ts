@@ -11,7 +11,8 @@ import type { WebToolState } from './webTools'
 import type { StagedNoteTarget } from './stagedNoteTool'
 import { BUILTIN_TOOLS } from './builtinTools'
 
-export interface Target { key: string; label: string }
+/** `confirm`: always ask the user (once only), even where this agent's rows say allow — e.g. replacing a file. */
+export interface Target { key: string; label: string; confirm?: boolean }
 export { ToolInputError }
 export interface PermissionNeed {
   id: string
@@ -31,7 +32,7 @@ export interface ToolEnv {
   /** the named agent running these tools */
   agentId?: string
   /** asked before a tool with declared permissions runs; absent = deny */
-  permit?: (req: { permissionId: string; target?: Target; action: string; canAlways?: boolean }) => Promise<'allow' | 'deny' | 'refuse'>
+  permit?: (req: { permissionId: string; target?: Target; action: string; canAlways?: boolean; forceAsk?: boolean }) => Promise<'allow' | 'deny' | 'refuse'>
   /** agent mode: hands a task to another agent (owned by runManager: depth, limit, ask, launch, wait) */
   startAgent?: (agentId: string, prompt: string, wait: boolean) => Promise<string>
   /** why starting `name` is refused right now (depth, start limit); checked before any permission card */
@@ -104,7 +105,8 @@ function guarded(tool: AgentTool, needs: PermissionNeed[], env: ToolEnv): AgentT
         }
         if (need.target && !target) continue
         const action = findPermission(need.id)?.describe(target?.label) ?? need.id
-        const verdict = env.permit ? await env.permit({ permissionId: need.id, target, action }) : 'deny'
+        const force = target?.confirm ? { forceAsk: true, canAlways: false } : {}
+        const verdict = env.permit ? await env.permit({ permissionId: need.id, target, action, ...force }) : 'deny'
         // A refusal never names a resolved target: a canonical path can reveal where a link points.
         if (verdict === 'refuse') return `Not allowed: ${target ? 'that' : action} is outside this agent's permissions.`
         if (verdict !== 'allow') return `The user declined: ${action}.`

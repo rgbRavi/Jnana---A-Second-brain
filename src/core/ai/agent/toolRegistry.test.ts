@@ -20,7 +20,7 @@ describe('toolRegistry', () => {
     expect(() => registerTool({ id: 'p.bad', name: 'has space', label: 'B', summary: 's', source: 'P', make: () => null })).toThrow('Invalid tool name: has space')
   })
   it('lists Jnana tools under their existing names, in order', () => {
-    expect(listTools().map((t) => t.name)).toEqual(['search_notes','read_note','recent_notes','graph_neighbors','create_note','append_to_note','set_note_tags','link_notes','web_search','read_page','open_app','open_path','start_agent'])
+    expect(listTools().map((t) => t.name)).toEqual(['search_notes','read_note','recent_notes','graph_neighbors','create_note','append_to_note','set_note_tags','link_notes','web_search','read_page','open_app','open_path','save_file','start_agent'])
   })
   it('chat mode builds exactly the native tools in native order', () => {
     expect(buildTools('all', { mode: 'chat', config }).map((t) => t.def.name)).toEqual(NATIVE_TOOLS.map((t) => t.def.name))
@@ -28,7 +28,7 @@ describe('toolRegistry', () => {
   })
   it('agent mode drops chat-only write tools and stages create_note', () => {
     const names = buildTools('all', { mode: 'agent', config, staged: target() }).map((t) => t.def.name)
-    expect(names).toEqual(['search_notes','read_note','recent_notes','graph_neighbors','create_note','open_app','open_path'])
+    expect(names).toEqual(['search_notes','read_note','recent_notes','graph_neighbors','create_note','open_app','open_path','save_file'])
     expect(buildTools(['create_note'], { mode: 'agent', config, staged: target() })[0].def.description).toMatch(/review folder/)
   })
   it('web tools only with env.web', () => {
@@ -104,8 +104,21 @@ describe('toolRegistry', () => {
     it('an unknown app goes back to the model without asking', async () => {
       const permit = vi.fn(async () => 'allow' as const)
       const [tool] = buildTools(['open_app'], agentEnv(permit))
-      expect(await tool.run({ app: 'nope' }, {} as never)).toBe('No app named "nope" — name one of the apps this agent may open.')
+      expect(await tool.run({ app: 'nope' }, {} as never)).toBe('No app named "nope". Apps this agent can open include: Microsoft VS Code.')
+      expect(await tool.run({ app: 'Visual Studio Code' }, {} as never)).toBe('No app named "Visual Studio Code". Apps this agent can open include: Microsoft VS Code.')
       expect(permit).not.toHaveBeenCalled()
+    })
+    it('a name that matches several apps lists them', async () => {
+      const { setPermissionRows } = await import('./agentPermissions')
+      await setPermissionRows('a1', 'jnana.openApp', [{ target: 'C:/P/Insiders/Code - Insiders.exe', label: 'VS Code Insiders', decision: 'ask', fingerprint: 'open_app' }])
+      try {
+        const permit = vi.fn(async () => 'allow' as const)
+        const [tool] = buildTools(['open_app'], agentEnv(permit))
+        expect(await tool.run({ app: 'code' }, {} as never)).toBe('"code" matches several apps: VS Code Insiders, Microsoft VS Code. Use the full name.')
+        expect(permit).not.toHaveBeenCalled()
+      } finally {
+        await setPermissionRows('a1', 'jnana.openApp', [])
+      }
     })
     it('open_path opens the canonical path; refusals reach the model', async () => {
       const permit = vi.fn(async () => 'allow' as const)
@@ -120,6 +133,71 @@ describe('toolRegistry', () => {
       const [tool] = buildTools(['open_path'], agentEnv(async () => 'deny'))
       expect(await tool.run({ path: 'C:/N/a.md' }, {} as never)).toBe('The user declined: open C:/N/a.md.')
       expect(vi.mocked(invoke).mock.calls.some(([c]) => c === 'open_path')).toBe(false)
+    })
+  })
+
+  describe('save_file', () => {
+    const P = 'C:/Code/hello.cpp'
+    let exists = false
+    beforeEach(() => {
+      exists = false
+      vi.mocked(invoke).mockReset()
+      vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+        if (cmd === 'resolve_save_path') {
+          if ((args as { path: string }).path.endsWith('.exe')) throw "Jnana doesn't save programs or scripts."
+          return { path: P, exists }
+        }
+        return undefined
+      })
+    })
+    const agentEnv = (permit: ToolEnv['permit']): ToolEnv => ({ mode: 'agent', agentId: 'a1', config, permit })
+    const saves = () => vi.mocked(invoke).mock.calls.filter(([c]) => c === 'save_file')
+
+    it('is agent-only, a write tool in More tools', () => {
+      expect(buildTools(['save_file'], { mode: 'chat', config })).toEqual([])
+      const [tool] = buildTools(['save_file'], agentEnv(undefined))
+      expect(tool.def.name).toBe('save_file')
+      expect(tool.def.description).toBe("Save text or code to a file on the user's computer (full path, e.g. C:\\Code\\hello.cpp). The folder must already exist. Can't save programs or scripts. Use open_app with target to open it afterwards.")
+      expect(agentToolCatalogue().find((t) => t.key === 'save_file')).toMatchObject({ label: 'Save a file', summary: 'Save text or code to a file in a folder you allow', core: false, writes: true, available: true })
+    })
+    it('a new file asks for jnana.saveFile on the canonical path, then saves', async () => {
+      const permit = vi.fn(async () => 'allow' as const)
+      const [tool] = buildTools(['save_file'], agentEnv(permit))
+      expect(await tool.run({ path: 'C:/Code/x/../hello.cpp', content: 'int main() {}' }, {} as never)).toBe(`Saved ${P}.`)
+      expect(permit).toHaveBeenCalledTimes(1)
+      const req = (permit.mock.calls[0] as unknown as [Record<string, unknown>])[0]
+      expect(req).toMatchObject({ permissionId: 'jnana.saveFile', target: { key: P, label: P }, action: `save ${P}` })
+      expect(req.forceAsk).toBeFalsy()
+      expect(saves()).toEqual([['save_file', { path: P, content: 'int main() {}', overwrite: false }]])
+    })
+    it('replacing a file always asks, once only, and says so', async () => {
+      exists = true
+      const permit = vi.fn(async () => 'allow' as const)
+      const [tool] = buildTools(['save_file'], agentEnv(permit))
+      expect(await tool.run({ path: P, content: 'v2' }, {} as never)).toBe(`Saved ${P}.`)
+      expect(permit).toHaveBeenCalledWith(expect.objectContaining({
+        permissionId: 'jnana.saveFile', forceAsk: true, canAlways: false,
+        target: expect.objectContaining({ key: P, label: `${P} (replaces the existing file)` }),
+      }))
+      expect(saves()).toEqual([['save_file', { path: P, content: 'v2', overwrite: true }]])
+    })
+    it('a Rust refusal goes back to the model without asking', async () => {
+      const permit = vi.fn(async () => 'allow' as const)
+      const [tool] = buildTools(['save_file'], agentEnv(permit))
+      expect(await tool.run({ path: 'C:/Code/run.exe', content: 'x' }, {} as never)).toBe("Jnana doesn't save programs or scripts.")
+      expect(permit).not.toHaveBeenCalled()
+      expect(saves()).toEqual([])
+    })
+    it('declined saves nothing; a failed write reports the error', async () => {
+      const [denied] = buildTools(['save_file'], agentEnv(async () => 'deny'))
+      expect(await denied.run({ path: P, content: 'x' }, {} as never)).toBe(`The user declined: save ${P}.`)
+      expect(saves()).toEqual([])
+      const [tool] = buildTools(['save_file'], agentEnv(async () => 'allow'))
+      vi.mocked(invoke).mockImplementation(async (cmd) => {
+        if (cmd === 'resolve_save_path') return { path: P, exists: false }
+        throw 'That file already exists.'
+      })
+      expect(await tool.run({ path: P, content: 'x' }, {} as never)).toBe('That file already exists.')
     })
   })
 

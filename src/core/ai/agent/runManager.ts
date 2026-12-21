@@ -217,9 +217,10 @@ function makePermit(id: string, current: Current, signal: AbortSignal, asked: Se
     const def = current()
     if (!def) return 'refuse'
     const verdict = decide(def, req.permissionId, req.target?.key, findPermission(req.permissionId)?.matches)
-    if (verdict === 'allow') return 'allow'
     if (verdict === 'refuse') return 'refuse'
-    const choice = await askUser(id, def, req, signal)
+    // A forced ask (replacing a file) never rides on an allow row, and can't become one.
+    if (verdict === 'allow' && !req.forceAsk) return 'allow'
+    const choice = await askUser(id, def, req.forceAsk ? { ...req, canAlways: false } : req, signal)
     if (choice === 'deny') return 'deny'
     const now = current() // edited while the card was open: the answer was about another definition
     if (!now) return 'refuse'

@@ -445,6 +445,8 @@ fn main() {
             resolve_app_path,
             open_app,
             open_path,
+            resolve_save_path,
+            save_file,
             list_vaults,
             save_vault,
             delete_vault,

@@ -324,6 +324,45 @@ describe('runManager', () => {
       expect(run(r.id).status).toBe('done')
     })
 
+    describe('a forced ask (replacing a file)', () => {
+      const forced = async () => {
+        m.runAgent.mockImplementation(async () => {
+          lastToolResult.v = await permitRef.v!({ permissionId: 'test.perm', action: 'save a.cpp', forceAsk: true, canAlways: false })
+          return { answer: 'ok', steps: [], proposals: [], reasoning: '' }
+        })
+        const r = await launchRun(KB, 'p', 'v', C)
+        await flush()
+        return r.id
+      }
+      const allowAlways = async () => {
+        await answer(await start(), 'always')
+        await flush()
+        return perms.permissionRows(KB, 'test.perm')
+      }
+
+      it('asks even where the rows say allow, and "always" acts as once', async () => {
+        const rows = await allowAlways()
+        expect(rows).toEqual([expect.objectContaining({ decision: 'allow' })])
+        const id = await forced()
+        expect(run(id).status).toBe('waiting')
+        expect(run(id).ask).toMatchObject({ action: 'save a.cpp', canAlways: false })
+        await answer(id, 'always')
+        await flush()
+        expect(lastToolResult.v).toBe('allow')
+        expect(perms.permissionRows(KB, 'test.perm')).toEqual(rows)
+      })
+
+      it('a refuse row still refuses without asking', async () => {
+        const [row] = await allowAlways()
+        await perms.setPermissionRows(KB, 'test.perm', [{ ...row, decision: 'refuse' }])
+        m.toast.mockClear()
+        const id = await forced()
+        expect(run(id).status).toBe('done')
+        expect(lastToolResult.v).toBe('refuse')
+        expect(m.toast).not.toHaveBeenCalled()
+      })
+    })
+
     it('tells the user with an info toast that has an Open chat action', async () => {
       await start()
       expect(m.toast).toHaveBeenCalledWith('Knowledge base creator is waiting for your OK', expect.objectContaining({ variant: 'info', action: expect.objectContaining({ label: 'Open chat' }) }))

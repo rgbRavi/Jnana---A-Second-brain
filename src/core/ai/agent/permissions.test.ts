@@ -6,8 +6,11 @@ import { findPermission, listPermissions } from './permissions'
 
 describe('permissions', () => {
   it('lists the built-ins', () => {
-    expect(listPermissions().map((p) => p.id)).toEqual(['jnana.runWithoutAsking', 'jnana.openApp', 'jnana.openPath', 'jnana.startAgent'])
+    expect(listPermissions().map((p) => p.id)).toEqual(['jnana.runWithoutAsking', 'jnana.openApp', 'jnana.openPath', 'jnana.saveFile', 'jnana.startAgent'])
     expect(findPermission('jnana.openApp')?.describe('Spotify')).toBe('open Spotify')
+    expect(findPermission('jnana.saveFile')).toMatchObject({ label: 'Save files', scoped: true, targetLabel: 'folder' })
+    expect(findPermission('jnana.saveFile')?.describe('C:/Code/a.cpp')).toBe('save C:/Code/a.cpp')
+    expect(findPermission('jnana.saveFile')?.matches?.('C:/Code/a.cpp', 'C:/Code')).toBe(true)
     expect(findPermission('jnana.runWithoutAsking')?.describe()).toBe('start without asking')
   })
   it('openPath matches same path or inside, separator-aware, case-insensitive on Windows', () => {

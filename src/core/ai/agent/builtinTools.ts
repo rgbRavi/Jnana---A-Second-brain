@@ -8,7 +8,7 @@ import { NATIVE_TOOLS, type AgentTool } from './tools'
 import { makeWebTools } from './webTools'
 import { makeStagedNoteTool } from './stagedNoteTool'
 import { ToolInputError } from './permissions'
-import { openApp, openPath, resolveApp, resolveOpenPath, type AppEntry } from '../../apps'
+import { closestApps, openApp, openPath, resolveApp, resolveOpenPath, resolveSavePath, saveFile, type AppEntry } from '../../apps'
 import type { ToolEnv, ToolPart } from './toolRegistry'
 
 const native = (name: string): AgentTool => NATIVE_TOOLS.find((t) => t.def.name === name)!
@@ -27,7 +27,7 @@ const chatOnly = (name: string) => (env: ToolEnv) => (env.mode === 'chat' ? nati
 const web = (i: number) => (env: ToolEnv) => (env.web ? makeWebTools(env.web.state, env.web.budgetTokens, env.limits)[i] : null)
 
 // What the permission check resolved, keyed by the call's args object, so run opens exactly what was allowed.
-const resolved = new WeakMap<Record<string, unknown>, { app?: AppEntry; path?: string; agentId?: string }>()
+const resolved = new WeakMap<Record<string, unknown>, { app?: AppEntry; path?: string; agentId?: string; save?: { path: string; exists: boolean } }>()
 const remember = (a: Record<string, unknown>) => {
   if (!resolved.has(a)) resolved.set(a, {})
   return resolved.get(a)!
@@ -46,13 +46,34 @@ async function canonicalTarget(a: Record<string, unknown>, k: string) {
   return { key: remember(a).path!, label: remember(a).path! }
 }
 
+async function saveTarget(a: Record<string, unknown>) {
+  let s: { path: string; exists: boolean }
+  try {
+    s = await resolveSavePath(str(a, 'path'))
+  } catch (e) {
+    throw new ToolInputError(errText(e))
+  }
+  remember(a).save = s
+  // Replacing a file asks every time, even in a folder set to Always allow.
+  return { key: s.path, label: s.exists ? `${s.path} (replaces the existing file)` : s.path, confirm: s.exists }
+}
+
 async function appTarget(a: Record<string, unknown>, env: ToolEnv) {
   const name = str(a, 'app')
   // Imported here: agentPermissions → toolRegistry → this module would be a load-order cycle.
   const { permissionRows } = await import('./agentPermissions')
   const named = env.agentId ? permissionRows(env.agentId, 'jnana.openApp').filter((r) => r.target !== '*') : []
   const app = await resolveApp(name, named)
-  if (!app) throw new ToolInputError(`No app named "${name}" — name one of the apps this agent may open.`)
+  if (!app) {
+    // Tell the model what it could have meant, so its retry names a real app.
+    const list = await closestApps(name, named)
+    const q = name.trim().toLowerCase()
+    const several = q ? list.filter((n) => n.toLowerCase().includes(q)) : []
+    if (several.length) throw new ToolInputError(`"${name}" matches several apps: ${several.join(', ')}. Use the full name.`)
+    throw new ToolInputError(list.length
+      ? `No app named "${name}". Apps this agent can open include: ${list.join(', ')}.`
+      : `No app named "${name}" — name one of the apps this agent may open.`)
+  }
   remember(a).app = app
   return { key: app.path, label: app.name }
 }
@@ -131,6 +152,28 @@ const openPathTool: AgentTool = {
   },
 }
 
+const saveFileTool: AgentTool = {
+  def: {
+    name: 'save_file',
+    description: "Save text or code to a file on the user's computer (full path, e.g. C:\\Code\\hello.cpp). The folder must already exist. Can't save programs or scripts. Use open_app with target to open it afterwards.",
+    parameters: obj({
+      path: { type: 'string', description: 'full path of the file to save' },
+      content: { type: 'string', description: 'the text to save' },
+    }, ['path', 'content']),
+  },
+  run: async (a) => {
+    const s = resolved.get(a)?.save
+    if (!s) return 'Give the full path to the file.'
+    try {
+      // Rust re-checks the path; overwrite only what the user was asked about.
+      await saveFile(s.path, String(a.content ?? ''), s.exists)
+      return `Saved ${s.path}.`
+    } catch (e) {
+      return errText(e)
+    }
+  },
+}
+
 export const BUILTIN_TOOLS: ToolPart[] = [
   part('search_notes', 'Search notes', 'Find notes by meaning or words', { core: true }),
   part('read_note', 'Read note', "Open a note's full text", { core: true }),
@@ -156,6 +199,11 @@ export const BUILTIN_TOOLS: ToolPart[] = [
   part('open_path', 'Open a file or folder', 'Open a file or folder with its usual app', {
     make: agentOnly(openPathTool),
     permissions: [{ id: 'jnana.openPath', target: (a) => canonicalTarget(a, 'path') }],
+  }),
+  part('save_file', 'Save a file', 'Save text or code to a file in a folder you allow', {
+    writes: true,
+    make: agentOnly(saveFileTool),
+    permissions: [{ id: 'jnana.saveFile', target: saveTarget }],
   }),
   part('start_agent', 'Start other agents', 'Hand a task to another agent, and wait for its answer or let it run alongside', {
     make: (env) => (env.mode === 'agent' && env.startAgent ? startAgentTool(env.startAgent) : null),

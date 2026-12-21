@@ -3,7 +3,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
-import { listApps, openApp, resolveApp } from './apps'
+import { closestApps, listApps, openApp, resolveApp, resolveSavePath, saveFile } from './apps'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 
@@ -35,6 +35,26 @@ describe('apps', () => {
 
   it('the same app found and named is not ambiguous', async () => {
     expect(await resolveApp('code', [{ target: code.path, label: 'Code editor' }])).toEqual({ name: 'Code editor', path: code.path })
+  })
+
+  it('closestApps: named first on ties, then contains, contained, shared words (exe stem too), then A–Z', async () => {
+    const obsidian = { target: 'C:/O/Obsidian.exe', label: 'Obsidian' }
+    // "code" is a word of the name and the exe stem; Edge shares nothing
+    expect(await closestApps('Visual Studio Code', [])).toEqual(['Microsoft VS Code', 'Microsoft Edge'])
+    expect(await closestApps('Visual Studio Code', [obsidian])).toEqual(['Microsoft VS Code', 'Obsidian', 'Microsoft Edge'])
+    expect(await closestApps('microsoft', [obsidian])).toEqual(['Microsoft Edge', 'Microsoft VS Code', 'Obsidian'])
+    expect(await closestApps('Microsoft VS Code Insiders', [])).toEqual(['Microsoft VS Code', 'Microsoft Edge'])
+    expect(await closestApps('x', [obsidian], 1)).toEqual(['Obsidian'])
+    // the same name named and found is listed once
+    expect(await closestApps('edge', [{ target: edge.path, label: 'Microsoft Edge' }])).toEqual(['Microsoft Edge', 'Microsoft VS Code'])
+  })
+
+  it('save wrappers pass their arguments through', async () => {
+    vi.mocked(invoke).mockResolvedValueOnce({ path: 'C:/C/a.cpp', exists: false })
+    expect(await resolveSavePath('C:/C/a.cpp')).toEqual({ path: 'C:/C/a.cpp', exists: false })
+    expect(invoke).toHaveBeenCalledWith('resolve_save_path', { path: 'C:/C/a.cpp' })
+    await saveFile('C:/C/a.cpp', 'int x;', true)
+    expect(invoke).toHaveBeenCalledWith('save_file', { path: 'C:/C/a.cpp', content: 'int x;', overwrite: true })
   })
 
   it('openApp sends a null arg when none', async () => {
