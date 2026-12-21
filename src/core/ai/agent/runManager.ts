@@ -15,7 +15,10 @@ import { toast } from '../../../lib/toast'
 import { buildPresetSystem, listPresets } from '../../aiWorkspace'
 import type { AiProviderKind } from '../../../types'
 import { loadAiConfig } from '../config'
-import { agentById, type AgentRun } from './agents'
+import { agentById, type AgentDefinition, type AgentRun, type AskRequest } from './agents'
+import { decide, permissionFingerprint, permissionRows, setPermissionRows } from './agentPermissions'
+import { findPermission } from './permissions'
+import type { ToolEnv } from './toolRegistry'
 import { backgroundTools } from './backgroundTools'
 import { runAgent } from './run'
 
@@ -26,6 +29,7 @@ let provider: AiProviderKind = 'openai'
 let inited = false
 let controllers = new Map<string, AbortController>()
 let saves = new Map<string, Promise<void>>()
+let asks = new Map<string, { id: string; settle: (c: 'once' | 'always' | 'deny') => void }>()
 const listeners = new Set<() => void>()
 
 export const subscribeRuns = (l: () => void): (() => void) => {
@@ -35,12 +39,12 @@ export const subscribeRuns = (l: () => void): (() => void) => {
 export const getRuns = (): AgentRun[] => runs
 export const isRunActive = (id: string | null | undefined): boolean => {
   const s = runs.find((r) => r.id === id)?.status
-  return s === 'queued' || s === 'running'
+  return s === 'queued' || s === 'running' || s === 'waiting'
 }
 
 export function __resetRunManagerForTests(): void {
   runs = []; queue = []; active = new Set(); provider = 'openai'; inited = false
-  controllers = new Map(); saves = new Map()
+  controllers = new Map(); saves = new Map(); asks = new Map()
 }
 
 const emit = () => listeners.forEach((l) => l())
@@ -120,7 +124,45 @@ export function cancelRun(id: string): void {
   if (run.status === 'queued') {
     queue = queue.filter((q) => q !== id)
     patch(id, { status: 'cancelled' })
-  } else if (run.status === 'running') controllers.get(id)?.abort()
+  } else if (run.status === 'running' || run.status === 'waiting') controllers.get(id)?.abort()
+}
+
+/** The user's answer to a waiting run's question. No pending ask (or a stale id) = no-op. */
+export async function answerAsk(runId: string, choice: 'once' | 'always' | 'deny'): Promise<void> {
+  asks.get(runId)?.settle(choice)
+}
+
+function makePermit(id: string, def: AgentDefinition, signal: AbortSignal): NonNullable<ToolEnv['permit']> {
+  return async (req) => {
+    const verdict = decide(def, req.permissionId, req.target?.key, findPermission(req.permissionId)?.matches)
+    if (verdict === 'allow') return 'allow'
+    if (verdict === 'refuse') return 'refuse'
+    if (signal.aborted) return 'deny'
+    const ask: AskRequest = { id: crypto.randomUUID(), permissionId: req.permissionId, target: req.target, action: req.action, canAlways: req.canAlways ?? true }
+    const choice = await new Promise<'once' | 'always' | 'deny'>((resolve) => {
+      const settle = (c: 'once' | 'always' | 'deny') => {
+        signal.removeEventListener('abort', onAbort)
+        if (asks.get(id)?.id === ask.id) asks.delete(id)
+        resolve(c)
+      }
+      const onAbort = () => settle('deny')
+      asks.set(id, { id: ask.id, settle })
+      signal.addEventListener('abort', onAbort)
+      patch(id, { status: 'waiting', ask })
+      const chatId = find(id)?.conversationId
+      toast.success(`${def.name} is waiting for your OK`, undefined,
+        chatId ? { label: 'Open chat', onClick: () => eventBus.emit('agent:openChat', { conversationId: chatId }) } : undefined)
+    })
+    patch(id, { ask: undefined, ...(signal.aborted ? {} : { status: 'running' as const }) })
+    if (choice === 'deny') return 'deny'
+    if (choice === 'always') {
+      const fp = permissionFingerprint(def, req.permissionId)
+      const key = req.target?.key ?? '*'
+      const kept = permissionRows(def.id, req.permissionId).filter((r) => r.fingerprint === fp && r.target !== key)
+      await setPermissionRows(def.id, req.permissionId, [...kept, { target: key, label: req.target?.label ?? '', decision: 'allow', fingerprint: fp }])
+    }
+    return 'allow'
+  }
 }
 
 export function cancelRunsForConversation(conversationId: string): void {
@@ -174,6 +216,7 @@ async function execute(id: string): Promise<void> {
         onCreated: () => { patch(id, { noteCount: (find(id)?.noteCount ?? 0) + 1 }) },
       },
       getAdvancedAiSettings().noteContextTokens,
+      makePermit(id, def, ctrl.signal),
     )
     const skills = (await listPresets('skill')).filter((s) => run.skillIds.includes(s.id))
     const system = [buildPresetSystem(undefined, skills), def.instructions].filter(Boolean).join('\n\n')

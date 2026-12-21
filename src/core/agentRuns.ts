@@ -65,10 +65,11 @@ export function expireReviewFolders(): Promise<number> {
   return invoke<number>('expire_review_folders')
 }
 
-type WireRun = Omit<AgentRun, 'steps' | 'transcript' | 'skillIds'> & { steps: string; transcript: string; skillIds?: string; conversationId?: string | null }
+type WireRun = Omit<AgentRun, 'steps' | 'transcript' | 'skillIds' | 'ask'> & { steps: string; transcript: string; skillIds?: string; conversationId?: string | null }
 
 export async function saveAgentRun(run: AgentRun): Promise<void> {
-  const wire: WireRun = { ...run, steps: JSON.stringify(run.steps), transcript: JSON.stringify(run.transcript), skillIds: JSON.stringify(run.skillIds) }
+  const { ask: _ask, ...rest } = run
+  const wire: WireRun = { ...rest, steps: JSON.stringify(run.steps), transcript: JSON.stringify(run.transcript), skillIds: JSON.stringify(run.skillIds) }
   await invoke<void>('save_agent_run', { run: wire })
 }
 

@@ -8,7 +8,7 @@ import type { AiConfig } from '../../../types'
 import { hasWebSearch } from '../config'
 import type { AgentDefinition } from './agents'
 import type { AgentTool } from './tools'
-import { buildTools } from './toolRegistry'
+import { buildTools, type ToolEnv } from './toolRegistry'
 import { makeStagedNoteTool, type StagedNoteTarget } from './stagedNoteTool'
 import { DEFAULT_WEB_LIMITS, WEB_AGENT_SYSTEM, createWebToolState } from './webTools'
 
@@ -19,6 +19,7 @@ export function backgroundTools(
   config: AiConfig,
   target: StagedNoteTarget,
   webBudgetTokens: number,
+  permit?: ToolEnv['permit'],
 ): { tools: AgentTool[]; systemExtra: string } {
   const web = def.tools.includes('web_search') && hasWebSearch(config)
   // ponytail: web_search implies read_page (today's behaviour); drop once agents always pick both.
@@ -28,6 +29,7 @@ export function backgroundTools(
     config,
     limits: def.limits,
     staged: target,
+    permit,
     web: web ? { state: createWebToolState([], 1), budgetTokens: webBudgetTokens } : undefined,
   })
   // Told up front, the model spreads its research across the topic instead of running dry halfway.

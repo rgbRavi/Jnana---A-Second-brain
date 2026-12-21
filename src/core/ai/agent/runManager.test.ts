@@ -20,6 +20,9 @@ const m = vi.hoisted(() => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }))
 vi.mock('./run', () => ({ runAgent: m.runAgent }))
+vi.mock('./backgroundTools', () => ({
+  backgroundTools: (_d: unknown, _c: unknown, _t: unknown, _w: unknown, permit: ToolEnv['permit']) => ({ tools: buildTools(['test.open'], { mode: 'agent', config: {} as never, permit }), systemExtra: '' }),
+}))
 vi.mock('../../chat', () => ({ saveConversation: m.saveConversation }))
 vi.mock('../../agentRuns', () => ({
   createReviewFolder: m.createReviewFolder,
@@ -35,15 +38,35 @@ vi.mock('../../notes', () => ({ getAllNotes: m.getAllNotes }))
 vi.mock('../../../lib/toast', () => ({ toast: m.toast }))
 vi.mock('../../../hooks/useAdvancedAiSettings', () => ({ getAdvancedAiSettings: () => m.settings }))
 vi.mock('../../aiWorkspace', async (orig) => ({ ...(await orig<object>()), listPresets: m.listPresets }))
+vi.mock('../../ipc', () => ({ invoke: vi.fn().mockResolvedValue(undefined) }))
 
-import { __resetRunManagerForTests, cancelRun, cancelRunsForConversation, getRuns, initRunManager, isRateLimited, launchRun, resumeRun, runsAtOnce } from './runManager'
+import { buildTools, registerTool, type ToolEnv } from './toolRegistry'
+import { registerPermission } from './permissions'
+import * as perms from './agentPermissions'
+import { __resetRunManagerForTests, answerAsk, cancelRun, cancelRunsForConversation, getRuns, initRunManager, isRateLimited, launchRun, resumeRun, runsAtOnce } from './runManager'
 
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
 const KB = 'builtin:knowledge-base'
 const C = { conversationId: 'c1' }
 
+const ran = vi.fn()
+let offs: Array<() => void> = []
+const lastToolResult = { v: '' }
+const callTool = async (opts: { tools: Array<{ run: (a: object, c: never) => Promise<string> }> }) => {
+  lastToolResult.v = await opts.tools[0].run({}, undefined as never)
+  return { answer: 'ok', steps: [], proposals: [], reasoning: '' }
+}
+
+afterEach(() => { offs.forEach((o) => o()); offs = [] })
+
 beforeEach(() => {
   vi.clearAllMocks()
+  void perms.setPermissionRows(KB, 'test.perm', [])
+  offs.push(
+    registerPermission({ id: 'test.perm', label: 'Open', scoped: false, describe: () => 'open VS Code' }),
+    registerTool({ id: 'test.open', label: 'Open', summary: '', source: 'Jnana', permissions: [{ id: 'test.perm' }],
+      make: () => ({ def: { name: 'test_open', description: '', parameters: { type: 'object', properties: {} } }, run: async () => { ran(); return 'opened' } }) as never }),
+  )
   __resetRunManagerForTests()
   m.settings.agentRunsAtOnce = 1
   m.listPresets.mockResolvedValue([])
@@ -239,5 +262,53 @@ describe('runManager', () => {
     await flush()
     const action = m.toast.success.mock.calls[0][2]
     expect(action.label).toBe('Open chat')
+  })
+
+  describe('asking for permission', () => {
+    const start = async () => {
+      m.runAgent.mockImplementation((_c: unknown, _p: unknown, _h: unknown, _n: unknown, opts: never) => callTool(opts))
+      const r = await launchRun(KB, 'p', 'v', C)
+      await flush()
+      return r.id
+    }
+    const run = (id: string) => getRuns().find((r) => r.id === id)!
+
+    it('waits, then runs the tool once on "once"', async () => {
+      const id = await start()
+      expect(run(id).status).toBe('waiting')
+      expect(run(id).ask?.action).toBe('open VS Code')
+      await answerAsk(id, 'once')
+      await flush()
+      expect(ran).toHaveBeenCalled()
+      expect(run(id).status).toBe('done')
+      expect(run(id).ask).toBeUndefined()
+      expect(perms.permissionRows(KB, 'test.perm')).toEqual([])
+    })
+
+    it('"always" writes an allow row and the next call does not ask', async () => {
+      const id = await start()
+      await answerAsk(id, 'always')
+      await flush()
+      expect(perms.permissionRows(KB, 'test.perm')).toEqual([expect.objectContaining({ target: '*', decision: 'allow' })])
+      const id2 = await start()
+      expect(run(id2).status).toBe('done')
+    })
+
+    it('"deny" returns the declined message', async () => {
+      const id = await start()
+      await answerAsk(id, 'deny')
+      await flush()
+      expect(lastToolResult.v).toBe('The user declined: open VS Code.')
+      expect(ran).not.toHaveBeenCalled()
+    })
+
+    it('cancelling a waiting run denies, clears the ask and never runs the tool', async () => {
+      const id = await start()
+      cancelRun(id)
+      await flush()
+      expect(run(id).status).toBe('cancelled')
+      expect(run(id).ask).toBeUndefined()
+      expect(ran).not.toHaveBeenCalled()
+    })
   })
 })

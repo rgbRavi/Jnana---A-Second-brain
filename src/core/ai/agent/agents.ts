@@ -6,6 +6,7 @@
 
 import type { AgentMessage } from '../provider'
 import { getAgents } from './agentStore'
+import type { Target } from './toolRegistry'
 
 export type RunStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted' | 'waiting'
 
@@ -16,6 +17,8 @@ export interface RunStep {
   /** Short chip text (what it searched/read/created). Args and results are deliberately not stored. */
   label?: string
 }
+
+export interface AskRequest { id: string; permissionId: string; target?: Target; action: string; canAlways: boolean }
 
 export interface AgentRun {
   id: string
@@ -35,6 +38,8 @@ export interface AgentRun {
   parentRunId: string | null
   /** True once a parent run is waiting on this run's answer. */
   waitedOn: boolean
+  /** The question a waiting run is blocked on; in memory only, never persisted. */
+  ask?: AskRequest
   stepCount: number
   noteCount: number
   createdAt: number
