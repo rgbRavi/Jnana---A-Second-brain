@@ -4,51 +4,14 @@
 // Tool set for background agent runs: read-only native tools, optional web tools,
 // and a create_note that writes into a review folder instead of staging a chat proposal.
 
-import type { AiConfig, Note } from '../../../types'
-import { createStagedNote } from '../../agentRuns'
+import type { AiConfig } from '../../../types'
 import { hasWebSearch } from '../config'
 import type { AgentDefinition } from './agents'
-import { FatalToolError, NATIVE_TOOLS, type AgentTool } from './tools'
+import { NATIVE_TOOLS, type AgentTool } from './tools'
+import { makeStagedNoteTool, type StagedNoteTarget } from './stagedNoteTool'
 import { DEFAULT_WEB_LIMITS, WEB_AGENT_SYSTEM, createWebToolState, makeWebTools } from './webTools'
 
-export type StagedNoteTarget = {
-  folderId: string
-  maxNotes: number
-  written: () => number
-  onCreated: (n: Note) => void
-}
-
-const asTags = (v: unknown): string[] =>
-  Array.isArray(v) ? v.map((x) => String(x)).filter(Boolean) : typeof v === 'string' && v.trim() ? v.split(/[,\n]/).map((s) => s.trim()).filter(Boolean) : []
-
-export function makeStagedNoteTool(target: StagedNoteTarget): AgentTool {
-  return {
-    def: {
-      name: 'create_note',
-      description: 'Write a new note into the review folder for the user to review.',
-      parameters: {
-        type: 'object',
-        properties: { title: { type: 'string' }, content: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } } },
-        required: ['title', 'content'],
-      },
-    },
-    run: async (args) => {
-      if (target.written() >= target.maxNotes) {
-        return `Note limit reached (${target.maxNotes}). Stop creating notes and give your final answer.`
-      }
-      const title = String(args.title ?? '').trim() || 'Untitled'
-      try {
-        const note = await createStagedNote(target.folderId, title, String(args.content ?? ''), asTags(args.tags))
-        target.onCreated(note)
-        return `Created "${title}" for review (${target.written()} of ${target.maxNotes}).`
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e)
-        if (msg.includes('no longer exists')) throw new FatalToolError(msg)
-        return `Not created: ${msg}`
-      }
-    },
-  }
-}
+export { makeStagedNoteTool, type StagedNoteTarget }
 
 export function backgroundTools(
   def: AgentDefinition,
