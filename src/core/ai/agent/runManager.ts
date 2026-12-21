@@ -17,9 +17,10 @@ import type { AiProviderKind } from '../../../types'
 import { loadAiConfig } from '../config'
 import { agentById, type AgentDefinition, type AgentRun, type AskRequest } from './agents'
 import { decide, permissionFingerprint, permissionRows, RUN_WITHOUT_ASKING, setPermissionRows } from './agentPermissions'
+import { agentFingerprint } from './agentDefinition'
 import { isGranted } from './agentStore'
 import { findPermission } from './permissions'
-import type { ToolEnv } from './toolRegistry'
+import { STOPPED, type ToolEnv } from './toolRegistry'
 import { backgroundTools } from './backgroundTools'
 import { runAgent } from './run'
 
@@ -91,11 +92,13 @@ async function cacheProvider(): Promise<void> {
   try { provider = (await loadAiConfig()).chatProvider } catch { /* keep the last known provider */ }
 }
 
-/** How deep a run sits in a hand-off chain: 1 for a run a person started. */
+/** How deep a run sits in a hand-off chain: 1 for a run a person started. Each run stores its depth
+ *  at launch (so discarding a parent can't lower it); the walk covers runs saved before that. */
 export function runDepth(runId: string): number {
-  let d = 0
-  for (let r = find(runId); r; r = r.parentRunId ? find(r.parentRunId) : undefined) d++
-  return d
+  let up = 0
+  let depth = 0
+  for (let r = find(runId); r; r = r.parentRunId ? find(r.parentRunId) : undefined) depth = Math.max(depth, up++ + (r.depth ?? 1))
+  return depth
 }
 
 const ENDED: AgentRun['status'][] = ['done', 'failed', 'cancelled', 'interrupted']
@@ -145,7 +148,8 @@ export async function launchRun(
   const now = Date.now()
   const run: AgentRun = {
     id: crypto.randomUUID(), agentId, vaultId, prompt, status: 'queued', steps: [], transcript: [],
-    answer: '', error: null, reviewFolderId: null, conversationId: opts.conversationId, skillIds: opts.skillIds ?? [], parentRunId: opts.parentRunId ?? null, waitedOn: opts.waitedOn ?? false, stepCount: 0, noteCount: 0, createdAt: now, updatedAt: now,
+    answer: '', error: null, reviewFolderId: null, conversationId: opts.conversationId, skillIds: opts.skillIds ?? [], parentRunId: opts.parentRunId ?? null, waitedOn: opts.waitedOn ?? false,
+    depth: opts.parentRunId ? runDepth(opts.parentRunId) + 1 : 1, stepCount: 0, noteCount: 0, createdAt: now, updatedAt: now,
   }
   runs = [run, ...runs]
   emit()
@@ -168,10 +172,11 @@ export function cancelRun(id: string): void {
   for (const c of runs) if (c.parentRunId === id && c.waitedOn) cancelRun(c.id)
 }
 
-/** The user's answer to a waiting run's question. No pending ask (or a stale id) = no-op. */
-export async function answerAsk(runId: string, choice: 'once' | 'always' | 'deny'): Promise<void> {
+/** The user's answer to question `askId` of a waiting run. No pending ask, or a different one = no-op. */
+export async function answerAsk(runId: string, askId: string, choice: 'once' | 'always' | 'deny'): Promise<void> {
   const a = asks.get(runId)
-  a?.settle(choice === 'always' && !a.canAlways ? 'once' : choice)
+  if (a?.id !== askId) return
+  a.settle(choice === 'always' && !a.canAlways ? 'once' : choice)
 }
 
 type PermitRequest = Parameters<NonNullable<ToolEnv['permit']>>[0]
@@ -202,20 +207,28 @@ async function askUser(id: string, def: AgentDefinition, req: PermitRequest, sig
 
 const askedKey = (permissionId: string, targetKey?: string) => `${permissionId}\u0000${targetKey ?? '*'}`
 
-/** `asked` (per run) records what the user just OK'd on a card, so one tool call never asks the same thing twice. */
-function makePermit(id: string, def: AgentDefinition, signal: AbortSignal, asked: Set<string>): NonNullable<ToolEnv['permit']> {
+/** The agent as saved right now, or undefined once it was deleted or its tools/limits changed since the run started. */
+type Current = () => AgentDefinition | undefined
+
+/** `asked` (per run) records what the user just OK'd on a card, so one tool call never asks the same thing twice.
+ *  Every check reads the agent as it is now: a run never asks, or writes rows, under an outdated definition. */
+function makePermit(id: string, current: Current, signal: AbortSignal, asked: Set<string>): NonNullable<ToolEnv['permit']> {
   return async (req) => {
+    const def = current()
+    if (!def) return 'refuse'
     const verdict = decide(def, req.permissionId, req.target?.key, findPermission(req.permissionId)?.matches)
     if (verdict === 'allow') return 'allow'
     if (verdict === 'refuse') return 'refuse'
     const choice = await askUser(id, def, req, signal)
     if (choice === 'deny') return 'deny'
+    const now = current() // edited while the card was open: the answer was about another definition
+    if (!now) return 'refuse'
     asked.add(askedKey(req.permissionId, req.target?.key))
     if (choice === 'always') {
-      const fp = permissionFingerprint(def, req.permissionId)
+      const fp = permissionFingerprint(now, req.permissionId)
       const key = req.target?.key ?? '*'
-      const kept = permissionRows(def.id, req.permissionId).filter((r) => r.fingerprint === fp && r.target !== key)
-      await setPermissionRows(def.id, req.permissionId, [...kept, { target: key, label: req.target?.label ?? '', decision: 'allow', fingerprint: fp }])
+      const kept = permissionRows(now.id, req.permissionId).filter((r) => r.fingerprint === fp && r.target !== key)
+      await setPermissionRows(now.id, req.permissionId, [...kept, { target: key, label: req.target?.label ?? '', decision: 'allow', fingerprint: fp }])
     }
     return 'allow'
   }
@@ -224,7 +237,7 @@ function makePermit(id: string, def: AgentDefinition, signal: AbortSignal, asked
 const MAX_DEPTH = 3
 
 /** `start_agent` for one run; the start counter lives in this closure, so it is per run. */
-function makeStartAgent(id: string, def: AgentDefinition, signal: AbortSignal, asked: Set<string>): Pick<ToolEnv, 'startAgent' | 'startAgentBlocked'> {
+function makeStartAgent(id: string, def: AgentDefinition, current: Current, signal: AbortSignal, asked: Set<string>): Pick<ToolEnv, 'startAgent' | 'startAgentBlocked'> {
   let starts = 0
   const blocked = (name: string): string | undefined => {
     if (runDepth(id) >= MAX_DEPTH) return `Can't start ${name}: agents can only hand off ${MAX_DEPTH} levels deep.`
@@ -246,6 +259,9 @@ function makeStartAgent(id: string, def: AgentDefinition, signal: AbortSignal, a
       const choice = await askUser(id, def, { permissionId: RUN_WITHOUT_ASKING, target: { key: target.id, label: name }, action: `start ${name}`, canAlways: false }, signal)
       if (choice === 'deny') return `The user declined: start ${name}.`
     }
+    // Checked last, right before launching: Stop and an edit both win over an answer given just before them.
+    if (signal.aborted) return STOPPED
+    if (!current()) return `Not allowed: start ${name} is outside this agent's permissions.`
     starts++
     const child = await launchRun(agentId, prompt, parent.vaultId, { conversationId: parent.conversationId, parentRunId: id, waitedOn: wait })
     if (!wait) return `Started ${name}; it runs alongside in this chat.`
@@ -299,6 +315,11 @@ async function execute(id: string): Promise<void> {
       patch(id, { reviewFolderId: folderId })
     }
     const asked = new Set<string>()
+    const startFp = agentFingerprint(def)
+    const current: Current = () => {
+      const now = agentById(def.id)
+      return now && agentFingerprint(now) === startFp ? now : undefined
+    }
     const { tools, systemExtra } = backgroundTools(
       def,
       config,
@@ -309,8 +330,9 @@ async function execute(id: string): Promise<void> {
         onCreated: () => { patch(id, { noteCount: (find(id)?.noteCount ?? 0) + 1 }) },
       },
       getAdvancedAiSettings().noteContextTokens,
-      makePermit(id, def, ctrl.signal, asked),
-      makeStartAgent(id, def, ctrl.signal, asked),
+      makePermit(id, current, ctrl.signal, asked),
+      makeStartAgent(id, def, current, ctrl.signal, asked),
+      ctrl.signal,
     )
     const skills = (await listPresets('skill')).filter((s) => run.skillIds.includes(s.id))
     const system = [buildPresetSystem(undefined, skills), def.instructions].filter(Boolean).join('\n\n')

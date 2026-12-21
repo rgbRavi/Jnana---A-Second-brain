@@ -21,8 +21,8 @@ const m = vi.hoisted(() => ({
 }))
 vi.mock('./run', () => ({ runAgent: m.runAgent }))
 vi.mock('./backgroundTools', () => ({
-  backgroundTools: (d: { id: string; tools: string[] }, _c: unknown, _t: unknown, _w: unknown, permit: ToolEnv['permit'], agents: Pick<ToolEnv, 'startAgent' | 'startAgentBlocked'>) => (permitRef.v = permit, {
-    tools: buildTools(d.tools.includes('start_agent') ? ['start_agent'] : ['test.open'], { mode: 'agent', agentId: d.id, config: {} as never, permit, ...agents }),
+  backgroundTools: (d: { id: string; tools: string[] }, _c: unknown, _t: unknown, _w: unknown, permit: ToolEnv['permit'], agents: Pick<ToolEnv, 'startAgent' | 'startAgentBlocked'>, signal?: AbortSignal) => (permitRef.v = permit, {
+    tools: buildTools(d.tools.includes('start_agent') ? ['start_agent'] : ['test.open'], { mode: 'agent', agentId: d.id, config: {} as never, permit, signal, ...agents }),
     systemExtra: '',
   }),
 }))
@@ -48,9 +48,11 @@ import { registerPermission } from './permissions'
 import * as perms from './agentPermissions'
 import { saveUserAgent, setGranted } from './agentStore'
 import type { AgentDefinition } from './agents'
-import { __resetRunManagerForTests, answerAsk, cancelRun, cancelRunsForConversation, getRuns, initRunManager, isRateLimited, launchRun, resumeRun, runDepth, runsAtOnce } from './runManager'
+import { __resetRunManagerForTests, answerAsk, cancelRun, cancelRunsForConversation, discardRun, getRuns, initRunManager, isRateLimited, launchRun, resumeRun, runDepth, runsAtOnce } from './runManager'
 
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
+/** Answers the question the run is waiting on right now. */
+const answer = (runId: string, choice: 'once' | 'always' | 'deny') => answerAsk(runId, getRuns().find((r) => r.id === runId)!.ask!.id, choice)
 const KB = 'builtin:knowledge-base'
 const C = { conversationId: 'c1' }
 
@@ -283,7 +285,7 @@ describe('runManager', () => {
       const id = await start()
       expect(run(id).status).toBe('waiting')
       expect(run(id).ask?.action).toBe('open VS Code')
-      await answerAsk(id, 'once')
+      await answer(id, 'once')
       await flush()
       expect(ran).toHaveBeenCalled()
       expect(run(id).status).toBe('done')
@@ -293,7 +295,7 @@ describe('runManager', () => {
 
     it('"always" writes an allow row and the next call does not ask', async () => {
       const id = await start()
-      await answerAsk(id, 'always')
+      await answer(id, 'always')
       await flush()
       expect(perms.permissionRows(KB, 'test.perm')).toEqual([expect.objectContaining({ target: '*', decision: 'allow' })])
       const id2 = await start()
@@ -302,7 +304,7 @@ describe('runManager', () => {
 
     it('"deny" returns the declined message', async () => {
       const id = await start()
-      await answerAsk(id, 'deny')
+      await answer(id, 'deny')
       await flush()
       expect(lastToolResult.v).toBe('The user declined: open VS Code.')
       expect(ran).not.toHaveBeenCalled()
@@ -316,7 +318,7 @@ describe('runManager', () => {
       const r = await launchRun(KB, 'p', 'v', C)
       await flush()
       expect(run(r.id).ask?.canAlways).toBe(false)
-      await answerAsk(r.id, 'always')
+      await answer(r.id, 'always')
       await flush()
       expect(perms.permissionRows(KB, 'test.perm')).toEqual([])
       expect(run(r.id).status).toBe('done')
@@ -325,6 +327,74 @@ describe('runManager', () => {
     it('tells the user with an info toast that has an Open chat action', async () => {
       await start()
       expect(m.toast).toHaveBeenCalledWith('Knowledge base creator is waiting for your OK', expect.objectContaining({ variant: 'info', action: expect.objectContaining({ label: 'Open chat' }) }))
+    })
+
+    it('an answer meant for an earlier question is ignored', async () => {
+      const id = await start()
+      await answerAsk(id, 'stale-ask', 'once')
+      await flush()
+      expect(run(id).status).toBe('waiting')
+      expect(run(id).ask).toBeDefined()
+      expect(ran).not.toHaveBeenCalled()
+      await answer(id, 'once')
+      await flush()
+      expect(ran).toHaveBeenCalled()
+    })
+
+    describe('with the agent as it is now', () => {
+      const U: AgentDefinition = {
+        id: 'user:U', version: 1, source: 'user', name: 'Opener', icon: 'Bot', description: '', instructions: 'OPENER',
+        tools: ['test.open'], scope: 'optional', output: 'answer', runs: ['chat', 'background'], limits: { maxSteps: 10 },
+      }
+      beforeEach(async () => { await saveUserAgent(U) })
+
+      it('editing its tools mid-run refuses the next permissioned call without asking', async () => {
+        m.runAgent.mockImplementation(async (_c: unknown, _p: unknown, _h: unknown, _n: unknown, opts: never) => {
+          await saveUserAgent({ ...U, tools: ['test.open', 'search_notes'] })
+          return callTool(opts)
+        })
+        const r = await launchRun(U.id, 'p', 'v', C)
+        await vi.waitFor(() => expect(run(r.id).status).toBe('done'))
+        expect(lastToolResult.v).toBe("Not allowed: open VS Code is outside this agent's permissions.")
+        expect(ran).not.toHaveBeenCalled()
+        expect(m.toast).not.toHaveBeenCalled()
+      })
+
+      it('an edit while the question is open: "always" writes nothing and the call is refused', async () => {
+        m.runAgent.mockImplementation((_c: unknown, _p: unknown, _h: unknown, _n: unknown, opts: never) => callTool(opts))
+        const r = await launchRun(U.id, 'p', 'v', C)
+        await vi.waitFor(() => expect(run(r.id).status).toBe('waiting'))
+        await saveUserAgent({ ...U, limits: { maxSteps: 11 } })
+        await answer(r.id, 'always')
+        await vi.waitFor(() => expect(run(r.id).status).toBe('done'))
+        expect(lastToolResult.v).toBe("Not allowed: open VS Code is outside this agent's permissions.")
+        expect(perms.permissionRows(U.id, 'test.perm')).toEqual([])
+        expect(ran).not.toHaveBeenCalled()
+      })
+
+      it('"always" keeps a refuse-all row and turns only the asked entry into allow', async () => {
+        const fp = perms.permissionFingerprint(U, 'test.perm')
+        await perms.setPermissionRows(U.id, 'test.perm', [
+          { target: '*', label: '', decision: 'refuse', fingerprint: fp },
+          { target: 'x', label: 'X', decision: 'ask', fingerprint: fp },
+          { target: 'y', label: 'Y', decision: 'allow', fingerprint: fp },
+        ])
+        let verdict = ''
+        m.runAgent.mockImplementation(async () => {
+          verdict = await permitRef.v!({ permissionId: 'test.perm', target: { key: 'x', label: 'X' }, action: 'open X' })
+          return { answer: 'ok', steps: [], proposals: [], reasoning: '' }
+        })
+        const r = await launchRun(U.id, 'p', 'v', C)
+        await vi.waitFor(() => expect(run(r.id).status).toBe('waiting'))
+        await answer(r.id, 'always')
+        await vi.waitFor(() => expect(run(r.id).status).toBe('done'))
+        expect(verdict).toBe('allow')
+        expect(perms.permissionRows(U.id, 'test.perm')).toEqual([
+          { target: '*', label: '', decision: 'refuse', fingerprint: fp },
+          { target: 'y', label: 'Y', decision: 'allow', fingerprint: fp },
+          { target: 'x', label: 'X', decision: 'allow', fingerprint: fp },
+        ])
+      })
     })
 
     it('cancelling a waiting run denies, clears the ask and never runs the tool', async () => {
@@ -402,6 +472,29 @@ describe('runManager', () => {
       expect(m.toast).not.toHaveBeenCalled()
     })
 
+    it('depth survives discarding a parent', async () => {
+      m.settings.agentRunsAtOnce = 3
+      const root = await launchRun(S.id, 'hang', 'v', C)
+      const a = await launchRun(S.id, 'hang', 'v', { ...C, parentRunId: root.id })
+      await discardRun(root.id)
+      const b = await launchRun(R.id, 'go', 'v', { ...C, parentRunId: a.id })
+      expect(run(a.id).depth).toBe(2)
+      expect(runDepth(b.id)).toBe(3)
+      await vi.waitFor(() => expect(results[0]).toBe("Can't start Summarizer: agents can only hand off 3 levels deep."))
+      expect(child(b.id)).toBeUndefined()
+    })
+
+    it('stop wins over an answer given just before it: nothing is started', async () => {
+      calls = [{ agent: 'Drafter', prompt: 'draft' }]
+      const p = await launchRun(R.id, 'go', 'v', C)
+      await vi.waitFor(() => expect(run(p.id).status).toBe('waiting'))
+      void answer(p.id, 'once') // settles at once; Stop lands before the start goes ahead
+      cancelRun(p.id)
+      await vi.waitFor(() => expect(run(p.id).status).toBe('cancelled'))
+      expect(results[0]).toBe('The run was stopped.')
+      expect(child(p.id)).toBeUndefined()
+    })
+
     it('stops at the start limit', async () => {
       await saveUserAgent({ ...R, limits: { maxSteps: 10, maxAgentStarts: 1 } })
       calls = [{ agent: 'Summarizer', prompt: 'a', wait: false }, { agent: 'Summarizer', prompt: 'b', wait: false }]
@@ -415,7 +508,7 @@ describe('runManager', () => {
       calls = [{ agent: 'Summarizer', prompt: 'a', wait: false }, { agent: 'Summarizer', prompt: 'b', wait: false }]
       const p = await launchRun(R.id, 'go', 'v', C)
       await vi.waitFor(() => expect(run(p.id).status).toBe('waiting'))
-      await answerAsk(p.id, 'once')
+      await answer(p.id, 'once')
       await vi.waitFor(() => expect(results[1]).toBe('Agent start limit reached (1).'))
       expect(m.toast).toHaveBeenCalledTimes(1)
     })
@@ -426,7 +519,7 @@ describe('runManager', () => {
       const p = await launchRun(R.id, 'go', 'v', C)
       await vi.waitFor(() => expect(run(p.id).status).toBe('waiting'))
       expect(run(p.id).ask).toMatchObject({ permissionId: 'jnana.startAgent', action: 'start Drafter', canAlways: true })
-      await answerAsk(p.id, 'once')
+      await answer(p.id, 'once')
       await vi.waitFor(() => expect(run(p.id).status).toBe('done'))
       expect(results[0]).toMatch(/^Drafter answered:/)
       expect(m.toast).toHaveBeenCalledTimes(1)
@@ -452,7 +545,7 @@ describe('runManager', () => {
       await vi.waitFor(() => expect(run(p.id).status).toBe('waiting'))
       expect(run(p.id).ask).toMatchObject({ action: 'start Drafter', canAlways: false, permissionId: 'jnana.runWithoutAsking' })
       expect(child(p.id)).toBeUndefined()
-      await answerAsk(p.id, 'always')
+      await answer(p.id, 'always')
       await vi.waitFor(() => expect(run(p.id).status).toBe('done'))
       expect(results[0]).toMatch(/^Drafter answered:/)
       expect(perms.permissionRows(D.id, 'jnana.runWithoutAsking')).toEqual([])
@@ -463,7 +556,7 @@ describe('runManager', () => {
       calls = [{ agent: 'Drafter', prompt: 'draft' }]
       const p = await launchRun(R.id, 'go', 'v', C)
       await vi.waitFor(() => expect(run(p.id).status).toBe('waiting'))
-      await answerAsk(p.id, 'deny')
+      await answer(p.id, 'deny')
       await vi.waitFor(() => expect(results[0]).toBe('The user declined: start Drafter.'))
       expect(child(p.id)).toBeUndefined()
     })

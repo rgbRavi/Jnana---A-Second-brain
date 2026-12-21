@@ -57,7 +57,8 @@ const toForm = (d?: AgentDefinition): Form => ({
 
 type Choice = 'ask' | 'allow'
 interface Entry { target: string; label: string; decision: Choice }
-/** One permission as edited: any target asks, any target is allowed, or only the named entries. */
+/** One permission as edited: any target asks, any target is allowed, or only the named entries.
+ *  Named entries apply in 'ask' and 'list' (each its own Ask/Allow); under 'allow' they're redundant. */
 interface PermState { mode: 'ask' | 'allow' | 'list'; entries: Entry[]; fp: string }
 type PermForm = Record<string, PermState>
 
@@ -67,14 +68,15 @@ const permsOf = (d: AgentDefinition | undefined, fpOf: (id: string) => string): 
     const live = d?.id ? permissionRows(d.id, p.id).filter((r) => r.fingerprint === fp) : []
     const all = live.find((r) => r.target === '*')?.decision
     const entries = live.filter((r) => r.target !== '*').map((r) => ({ target: r.target, label: r.label, decision: r.decision === 'allow' ? 'allow' as const : 'ask' as const }))
-    const mode = p.scoped && (entries.length > 0 || all === 'refuse') ? 'list' : all === 'allow' ? 'allow' : 'ask'
+    // The mode lives only in the `*` row; entries (e.g. from an Always click) never change it.
+    const mode = all === 'refuse' ? 'list' : all === 'allow' ? 'allow' : 'ask'
     return [p.id, { mode, entries, fp: fpOf(p.id) }]
   }))
 
 const rowsOf = (s: PermState, fingerprint: string): PermissionRow[] => {
-  if (s.mode === 'ask') return []
   const any = (decision: PermissionRow['decision']): PermissionRow => ({ target: '*', label: '', decision, fingerprint })
-  return s.mode === 'allow' ? [any('allow')] : [any('refuse'), ...s.entries.map((e) => ({ ...e, fingerprint }))]
+  const entries = s.entries.map((e) => ({ ...e, fingerprint }))
+  return s.mode === 'allow' ? [any('allow')] : s.mode === 'list' ? [any('refuse'), ...entries] : entries
 }
 
 const fileName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p
@@ -428,7 +430,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
                         { value: 'list', label: 'Only the ones listed' },
                       ]}
                     />
-                    {st.mode === 'list' && (
+                    {p.scoped && st.mode !== 'allow' && (
                       <div className={styles.entries}>
                         {st.entries.map((e) => (
                           <div key={e.target} className={styles.entry}>

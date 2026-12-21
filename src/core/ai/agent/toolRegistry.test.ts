@@ -137,8 +137,19 @@ describe('toolRegistry', () => {
       run.mockClear()
       expect(await call(t, async () => 'allow')).toBe('ran')
       expect(await call(t, async () => 'deny')).toBe('The user declined: open Spotify.')
-      expect(await call(t, async () => 'refuse')).toBe("Not allowed: open Spotify is outside this agent's permissions.")
+      // a refusal never echoes the resolved target (a canonical path can reveal where a link points)
+      expect(await call(t, async () => 'refuse')).toBe("Not allowed: that is outside this agent's permissions.")
       expect(run).toHaveBeenCalledTimes(1)
+    })
+    it('a run stopped while the permit was pending never acts', async () => {
+      run.mockClear()
+      const ctrl = new AbortController()
+      const off = registerTool({ id: 'p.stop', label: 'O', summary: 's', source: 'P', permissions: [{ id: 'jnana.openApp' }], make: () => ({ def: { name: 'p_stop', description: '', parameters: { type: 'object', properties: {} } } as never, run }) })
+      try {
+        const [tool] = buildTools(['p.stop'], { mode: 'agent', config, signal: ctrl.signal, permit: async () => { ctrl.abort(); return 'allow' } })
+        expect(await tool.run({}, {} as never)).toBe('The run was stopped.')
+      } finally { off() }
+      expect(run).not.toHaveBeenCalled()
     })
     it('denies without a permit hook', async () => {
       expect(await call(t)).toBe('The user declined: open Spotify.')

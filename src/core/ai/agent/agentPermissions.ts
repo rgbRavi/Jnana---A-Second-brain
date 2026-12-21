@@ -53,7 +53,9 @@ export function decide(
   const live = permissionRows(def.id, permissionId).filter((r) => r.fingerprint === fp)
   const all = live.find((r) => r.target === '*')?.decision ?? 'ask'
   if (target === undefined) return all
-  return live.find((r) => r.target !== '*' && matches(target, r.target))?.decision ?? all
+  // The most specific entry wins: `C:/Work/Secrets: ask` beats `C:/Work: allow` for a file in Secrets.
+  const named = live.filter((r) => r.target !== '*' && matches(target, r.target))
+  return named.sort((a, b) => b.target.length - a.target.length)[0]?.decision ?? all
 }
 
 export async function setPermissionRows(agentId: string, permissionId: string, next: PermissionRow[]): Promise<void> {

@@ -30,7 +30,7 @@ import { AgentRunMessage } from './AgentRunMessage'
 const agent = { id: 'a1', name: 'Knowledge base creator', icon: 'Bot', limits: { maxSteps: 10, maxNotes: 3 } }
 const run = (p: Partial<AgentRun>): AgentRun => ({
   id: 'r1', agentId: 'a1', vaultId: 'v', prompt: 'p', status: 'done', steps: [], transcript: [], answer: '', error: null,
-  reviewFolderId: null, conversationId: 'c1', skillIds: [], parentRunId: null, waitedOn: false, stepCount: 0, noteCount: 0, createdAt: 1, updatedAt: 1, ...p,
+  reviewFolderId: null, conversationId: 'c1', skillIds: [], parentRunId: null, waitedOn: false, depth: 1, stepCount: 0, noteCount: 0, createdAt: 1, updatedAt: 1, ...p,
 })
 
 beforeEach(() => {
@@ -107,7 +107,7 @@ describe('AgentRunMessage', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Allow once' }))
       fireEvent.click(screen.getByRole('button', { name: 'Always allow' }))
       fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
-      expect(m.answerAsk.mock.calls).toEqual([['r1', 'once'], ['r1', 'always'], ['r1', 'deny']])
+      expect(m.answerAsk.mock.calls).toEqual([['r1', 'k', 'once'], ['r1', 'k', 'always'], ['r1', 'k', 'deny']])
     })
 
     it('has no Always allow when it cannot be remembered', () => {

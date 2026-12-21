@@ -36,7 +36,11 @@ export interface ToolEnv {
   startAgent?: (agentId: string, prompt: string, wait: boolean) => Promise<string>
   /** why starting `name` is refused right now (depth, start limit); checked before any permission card */
   startAgentBlocked?: (name: string) => string | undefined
+  /** the run's stop signal: once aborted, a permissioned tool never acts */
+  signal?: AbortSignal
 }
+
+export const STOPPED = 'The run was stopped.'
 
 export interface ToolPart {
   id: string
@@ -101,9 +105,11 @@ function guarded(tool: AgentTool, needs: PermissionNeed[], env: ToolEnv): AgentT
         if (need.target && !target) continue
         const action = findPermission(need.id)?.describe(target?.label) ?? need.id
         const verdict = env.permit ? await env.permit({ permissionId: need.id, target, action }) : 'deny'
-        if (verdict === 'refuse') return `Not allowed: ${action} is outside this agent's permissions.`
+        // A refusal never names a resolved target: a canonical path can reveal where a link points.
+        if (verdict === 'refuse') return `Not allowed: ${target ? 'that' : action} is outside this agent's permissions.`
         if (verdict !== 'allow') return `The user declined: ${action}.`
       }
+      if (env.signal?.aborted) return STOPPED // Stop pressed while a permission was pending
       return tool.run(args, ctx)
     },
   }

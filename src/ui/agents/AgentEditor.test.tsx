@@ -95,6 +95,35 @@ describe('AgentEditor', () => {
     ]))
   })
 
+  it('rows from an Always click read as Any — ask each time with the entry listed, and save back unchanged', async () => {
+    saveUserAgent.mockImplementation(async (d: unknown) => d)
+    stored['jnana.openApp'] = [{ target: 'C:/Code.exe', label: 'VS Code', decision: 'allow', fingerprint: 'open_app' }]
+    render(<AgentEditorHost />)
+    act(() => openAgentEditor({ ...mine, tools: ['open_app'] } as never))
+    await screen.findByRole('dialog')
+    expect(screen.getByRole('combobox', { name: /^Open an app/ })).toHaveTextContent('Any app — ask each time')
+    expect(screen.getByRole('combobox', { name: /^VS Code decision/ })).toHaveTextContent('Allow')
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(setPermissionRows).toHaveBeenCalledWith('user:1', 'jnana.openApp', [
+      { target: 'C:/Code.exe', label: 'VS Code', decision: 'allow', fingerprint: 'open_app' },
+    ]))
+  })
+
+  it('Any — always allow hides named entries and saves just the allow row', async () => {
+    saveUserAgent.mockImplementation(async (d: unknown) => d)
+    stored['jnana.openApp'] = [{ target: 'C:/Code.exe', label: 'VS Code', decision: 'ask', fingerprint: 'open_app' }]
+    render(<AgentEditorHost />)
+    act(() => openAgentEditor({ ...mine, tools: ['open_app'] } as never))
+    await screen.findByRole('dialog')
+    choose(/^Open an app/, 'Any app — always allow')
+    expect(screen.queryByRole('combobox', { name: /^VS Code decision/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(setPermissionRows).toHaveBeenCalledWith('user:1', 'jnana.openApp', [
+      expect.objectContaining({ target: '*', decision: 'allow' }),
+    ]))
+  })
+
   it('changing the limits resets Run without asking until it is allowed again', async () => {
     saveUserAgent.mockImplementation(async (d: unknown) => d)
     const { agentFingerprint } = await vi.importActual<typeof import('../../core/ai/agent/agentDefinition')>('../../core/ai/agent/agentDefinition')

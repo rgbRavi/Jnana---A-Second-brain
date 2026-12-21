@@ -39,6 +39,12 @@ describe('agent files', () => {
   it('reports invalid JSON', () => {
     expect(parseAgentFile('{oops')).toEqual({ ok: false, errors: ["This file isn't an agent definition (not valid JSON)."] })
   })
+  it('an imported file never carries an id, so it always makes a new agent', () => {
+    const text = JSON.stringify({ ...JSON.parse(exportAgentFile(KNOWLEDGE_BASE_CREATOR)), id: 'user:victim', source: 'builtin' })
+    const r = parseAgentFile(text)
+    expect(r.ok && r.def.id).toBe('')
+    expect(r.ok && r.def.source).toBe('user')
+  })
   it('round-trips a built-in', () => {
     const r = parseAgentFile(exportAgentFile(KNOWLEDGE_BASE_CREATOR))
     expect(r.ok).toBe(true)

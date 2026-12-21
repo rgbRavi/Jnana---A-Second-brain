@@ -24,6 +24,10 @@ const BANNED_EXT: &[&str] = &[
     "appinstaller", "xll", "gadget", "workflow", "scpt", "scptd", "applescript",
     // code another program loads (`dotnet x.dll`, `rundll32 x.dll`)
     "dll", "ocx", "sys", "drv", "class",
+    // script hosts, shortcuts and remote/settings files that run or reach out when opened,
+    // and disk images that mount (their contents then autoplay or sit one click away)
+    "ahk", "au3", "terminal", "fileloc", "webloc", "inetloc", "msu", "ppkg", "rdp", "library-ms",
+    "searchconnector-ms", "theme", "themepack", "iso", "img", "vhd", "vhdx",
 ];
 
 /// Shells, interpreters and launchers: never listed as apps, and launched with no argument.
@@ -38,6 +42,7 @@ const INTERPRETERS: &[&str] = &[
     "installutil", "regasm", "regsvcs", "conhost", "wt", "windowsterminal", "terminal", "iterm",
     "hh", "forfiles", "schtasks", "wmic", "certutil", "bitsadmin", "mmc", "control", "sudo",
     "env", "xargs", "open", "start", "dotnet", "electron", "msbuild", "mongosh",
+    "autohotkey", "autohotkeyu", "autohotkeya", "autoit3", "autoit",
 ];
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -58,9 +63,22 @@ fn strip_verbatim(p: &Path) -> String {
     }
 }
 
+const NOT_LOCAL: &str = "Jnana only opens files and folders on this computer's drives.";
+
+/// `\\server\share`, `\\?\…`, `\\.\…` (either slash): network and device paths. Refused before
+/// anything touches them — resolving a network path already connects (and can send credentials).
+fn network_or_device(path: &str) -> bool {
+    let mut c = path.chars();
+    matches!((c.next(), c.next()), (Some('\\' | '/'), Some('\\' | '/')))
+}
+
 fn canonical(path: &str) -> Result<PathBuf, String> {
-    let p = Path::new(path.trim());
-    if path.trim().is_empty() || !p.is_absolute() {
+    let path = path.trim();
+    if network_or_device(path) {
+        return Err(NOT_LOCAL.into());
+    }
+    let p = Path::new(path);
+    if path.is_empty() || !p.is_absolute() {
         return Err("Give the full path to the file or folder.".into());
     }
     let c = p.canonicalize().map_err(|_| "That file or folder doesn't exist.".to_string())?;
@@ -104,7 +122,7 @@ fn is_interpreter(exe: &Path) -> bool {
 
 /// The app to launch: an existing program (Windows `.exe`, macOS `.app` bundle, Linux a file).
 fn check_app(path: &str) -> Result<PathBuf, String> {
-    let exe = canonical(path).map_err(|_| "That app isn't on this computer.".to_string())?;
+    let exe = canonical(path).map_err(|e| if e == NOT_LOCAL { e } else { "That app isn't on this computer.".to_string() })?;
     let ext = exe.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let ok = if cfg!(windows) {
         exe.is_file() && ext == "exe"
@@ -267,6 +285,32 @@ mod tests {
     }
 
     #[test]
+    fn launch_refuses_newer_code_running_types() {
+        let d = tmp("ext2");
+        for n in ["x.ahk", "x.au3", "x.terminal", "x.fileloc", "x.webloc", "x.inetloc", "x.msu", "x.ppkg", "x.rdp",
+            "x.library-ms", "x.searchConnector-ms", "x.theme", "x.themepack", "x.iso", "x.img", "x.vhd", "x.VHDX"] {
+            assert_eq!(check_openable(&touch(&d.join(n))), Err(NO.into()), "{n}");
+        }
+    }
+
+    #[test]
+    fn launch_refuses_network_and_device_paths_before_touching_them() {
+        for p in [r"\\server\share\a.md", r"\\?\C:\x\a.md", r"\\?\UNC\server\share\a.md", r"\\.\PhysicalDrive0",
+            "//server/share/a.md", r"\/server\share", r"  \\server\share"] {
+            assert_eq!(check_openable(p), Err(NOT_LOCAL.into()), "{p}");
+            assert_eq!(resolve_open_path(p.into()), Err(NOT_LOCAL.into()), "{p}");
+            assert_eq!(check_app(p), Err(NOT_LOCAL.into()), "{p}");
+            assert_eq!(resolve_app_path(p.into()), Err(NOT_LOCAL.into()), "{p}");
+        }
+        #[cfg(not(target_os = "macos"))] // a macOS app is a .app folder
+        {
+            let d = tmp("unc-arg");
+            let app = touch(&d.join("Code.exe"));
+            assert_eq!(check_launch(&app, Some(r"\\server\share\a.md")).unwrap_err(), NOT_LOCAL);
+        }
+    }
+
+    #[test]
     fn launch_refuses_missing_and_relative_paths() {
         let d = tmp("missing");
         assert_eq!(check_openable(&d.join("nope.md").to_string_lossy()), Err("That file or folder doesn't exist.".into()));
@@ -347,7 +391,8 @@ mod tests {
 
     #[test]
     fn launch_spots_interpreters() {
-        for n in ["powershell.exe", "PowerShell.EXE", "cmd.exe", "git-bash.exe", "python3.12.exe", "pythonw.exe", "pwsh", "Terminal.app", "node", "dotnet.exe", "rundll32.exe"] {
+        for n in ["powershell.exe", "PowerShell.EXE", "cmd.exe", "git-bash.exe", "python3.12.exe", "pythonw.exe", "pwsh", "Terminal.app", "node", "dotnet.exe", "rundll32.exe",
+            "AutoHotkey.exe", "AutoHotkey64.exe", "AutoHotkeyU64.exe", "AutoIt3.exe", "AutoIt3_x64.exe"] {
             assert!(is_interpreter(Path::new(n)), "{n}");
         }
         for n in ["Code.exe", "Obsidian.exe", "flash.exe", "Spotify.app", "shotcut.exe"] {

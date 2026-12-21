@@ -59,7 +59,9 @@ export function parseAgentFile(text: string): DefinitionResult {
   } catch {
     return { ok: false, errors: ["This file isn't an agent definition (not valid JSON)."] }
   }
-  return validateAgentDefinition(raw)
+  const r = validateAgentDefinition(raw)
+  // An import always makes a new agent: a file naming an id must never overwrite (or take the permissions of) an existing one.
+  return r.ok ? { ok: true, def: { ...r.def, id: '' } } : r
 }
 
 /** What a standing approval covers: tools and limits. Editing either voids the grant. */

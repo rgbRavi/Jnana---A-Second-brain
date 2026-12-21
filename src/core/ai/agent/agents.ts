@@ -38,6 +38,8 @@ export interface AgentRun {
   parentRunId: string | null
   /** True once a parent run is waiting on this run's answer. */
   waitedOn: boolean
+  /** Hand-off depth, stored at launch: 1 when a person started it, else the parent's + 1. */
+  depth: number
   /** The question a waiting run is blocked on; in memory only, never persisted. */
   ask?: AskRequest
   stepCount: number

@@ -8,6 +8,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { decide, loadPermissions, permissionFingerprint, setPermissionRows } from './agentPermissions'
 import { isGranted, setGranted } from './agentStore'
 import { registerTool } from './toolRegistry'
+import { findPermission } from './permissions'
 import type { AgentDefinition } from './agents'
 
 const mock = vi.mocked(invoke)
@@ -40,6 +41,22 @@ describe('agent permissions', () => {
     ])
     expect(decide(d, 'jnana.openApp', 'C:/code.exe')).toBe('allow')
     expect(decide(d, 'jnana.openApp', 'C:/notepad.exe')).toBe('refuse')
+  })
+
+  it('the most specific named entry wins, in either order', async () => {
+    const d = { ...def, tools: ['open_path'] }
+    const fp = permissionFingerprint(d, 'jnana.openPath')
+    const work = { target: 'C:/Work', label: 'Work', decision: 'allow' as const, fingerprint: fp }
+    const secrets = { target: 'C:/Work/Secrets', label: 'Secrets', decision: 'ask' as const, fingerprint: fp }
+    const m = findPermission('jnana.openPath')!.matches
+    for (const rows of [[work, secrets], [secrets, work]]) {
+      await setPermissionRows(d.id, 'jnana.openPath', rows)
+      expect(decide(d, 'jnana.openPath', 'C:/Work/Secrets/pw.txt', m)).toBe('ask')
+      expect(decide(d, 'jnana.openPath', 'C:/Work/notes.md', m)).toBe('allow')
+    }
+    await setPermissionRows(d.id, 'jnana.openPath', [{ ...work, decision: 'ask' }, { ...secrets, decision: 'allow' }])
+    expect(decide(d, 'jnana.openPath', 'C:/Work/Secrets/pw.txt', m)).toBe('allow')
+    expect(decide(d, 'jnana.openPath', 'C:/Work/notes.md', m)).toBe('ask')
   })
 
   it('stale rows are ignored', async () => {

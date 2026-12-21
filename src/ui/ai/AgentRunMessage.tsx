@@ -96,7 +96,8 @@ export function AgentRunMessage({ runId }: { runId: string }) {
     if (ok) await attempt(() => discardRun(run.id), 'discard the run')
   }
 
-  const answer = (choice: 'once' | 'always' | 'deny') => attempt(() => answerAsk(run.id, choice), 'send your answer')
+  const askId = run.ask?.id ?? ''
+  const answer = (choice: 'once' | 'always' | 'deny') => attempt(() => answerAsk(run.id, askId, choice), 'send your answer')
 
   return (
     <div className={styles.root}>

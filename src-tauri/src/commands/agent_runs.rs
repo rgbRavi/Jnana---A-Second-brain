@@ -128,6 +128,13 @@ pub struct AgentRunRow {
     /// True once a parent run is waiting on this run's answer (v27).
     #[serde(default)]
     pub waited_on: bool,
+    /// Hand-off depth, 1 for a run a person started (v28).
+    #[serde(default = "one")]
+    pub depth: i64,
+}
+
+fn one() -> i64 {
+    1
 }
 
 pub fn empty_json_array() -> String {

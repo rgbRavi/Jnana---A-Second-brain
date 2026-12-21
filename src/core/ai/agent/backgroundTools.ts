@@ -21,6 +21,7 @@ export function backgroundTools(
   webBudgetTokens: number,
   permit?: ToolEnv['permit'],
   agents?: Pick<ToolEnv, 'startAgent' | 'startAgentBlocked'>,
+  signal?: AbortSignal,
 ): { tools: AgentTool[]; systemExtra: string } {
   const web = def.tools.includes('web_search') && hasWebSearch(config)
   // ponytail: web_search implies read_page (today's behaviour); drop once agents always pick both.
@@ -32,6 +33,7 @@ export function backgroundTools(
     limits: def.limits,
     staged: target,
     permit,
+    signal,
     ...agents,
     web: web ? { state: createWebToolState([], 1), budgetTokens: webBudgetTokens } : undefined,
   })
