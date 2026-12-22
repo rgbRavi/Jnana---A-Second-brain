@@ -56,6 +56,10 @@ async function confirmMotionRisk(name: string): Promise<boolean> {
   return choice !== null
 }
 
+/** A main-thread plugin's tools can't be made to go through review. */
+export const MAIN_THREAD_AI_NOTE =
+  "Its agent tools run with the same access as the app, so Jnana can't hold them to your review step."
+
 /**
  * Install-consent prompt — the trust gate before third-party code is loaded.
  *
@@ -83,11 +87,7 @@ export async function confirmPluginInstall(manifest: PluginManifestPreview): Pro
       `only what it asks for below, answered by Jnana.`
     : `It runs as part of Jnana, with the same access to your notes, files and settings as the app ` +
       `itself. Jnana can't sandbox this kind of plugin, so only install ones you trust.`
-  // A main-thread plugin's tools can't be made to go through review.
-  const aiNote =
-    perms.includes('ai') && !sandboxed
-      ? "\n\nIts agent tools run with the same access as the app, so Jnana can't hold them to your review step."
-      : ''
+  const aiNote = perms.includes('ai') && !sandboxed ? `\n\n${MAIN_THREAD_AI_NOTE}` : ''
   // A package that calls itself a theme has no business reading notes or reaching
   // the internet. `type` is only a label, so it cannot *stop* that — but the
   // person approving the install should have the mismatch pointed out rather than

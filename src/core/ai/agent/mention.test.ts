@@ -52,3 +52,22 @@ describe('parseAgentMention', () => {
     expect(parseAgentMention('@A B go', [a, ab])?.agent).toBe(ab)
   })
 })
+
+describe("parseAgentMention: a plugin's longer name", () => {
+  const from = (name: string, source: AgentDefinition['source']) => ({ ...ag(name), source })
+
+  it("never beats a shorter built-in or user name", () => {
+    for (const source of ['user', 'builtin'] as const) {
+      const mine = from('Digest', source)
+      const theirs = from('Digest my', 'plugin:com.acme')
+      for (const agents of [[mine, theirs], [theirs, mine]]) {
+        expect(parseAgentMention('@Digest my notes', agents)).toEqual({ agent: mine, prompt: 'my notes' })
+      }
+    }
+  })
+  it('still wins among plugins, or alone', () => {
+    const a = from('Digest', 'plugin:a'), b = from('Digest my', 'plugin:b')
+    expect(parseAgentMention('@Digest my notes', [a, b])?.agent).toBe(b)
+    expect(parseAgentMention('@Digest my notes', [b])?.agent).toBe(b)
+  })
+})

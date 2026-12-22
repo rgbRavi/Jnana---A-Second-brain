@@ -72,3 +72,21 @@ describe('ctx.ai', () => {
     expect(findPermission('a.throws.go')).toBeUndefined()
   })
 })
+
+describe('unload order', () => {
+  it('takes the agent parts back before destroy(), and logs a destroy() that throws', () => {
+    let during: unknown = 'not run'
+    pluginRegistry.register(
+      {
+        id: 'a.throws', name: 'T', version: '1.0.0', init: (c) => add(c),
+        destroy: () => { during = findTool('a.throws.hello'); throw new Error('bad destroy') },
+      },
+      { grantedPermissions: ['ai'] },
+    )
+    expect(() => pluginRegistry.unregister('a.throws')).not.toThrow()
+    expect(during).toBeUndefined()
+    expect(pluginRegistry.isRegistered('a.throws')).toBe(false)
+    expect(findPermission('a.throws.go')).toBeUndefined()
+    expect(pluginLog).toHaveBeenCalledWith('error', 'destroy() failed: bad destroy', 'a.throws')
+  })
+})

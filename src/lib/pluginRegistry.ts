@@ -98,6 +98,8 @@ const WORKER_BLOCKED_EVENTS = new Set([
   'note:saved', 'note:opened', 'note:deleted',
   'link:created', 'link:removed',
   'annotation:created', 'annotation:updated', 'annotation:deleted',
+  // Only `guard` says this: from a worker it would switch off any plugin it names.
+  'plugin:runaway',
 ])
 
 
@@ -205,10 +207,18 @@ class PluginRegistry {
     const plugin = this.plugins.get(id)
     if (!plugin) return
 
+    // Agent parts first: calls in flight are answered, so `destroy()` can still write.
+    this.pluginAgentParts.get(id)?.()
+    this.pluginAgentParts.delete(id)
+
     // Clean up inline plugin
     const bus = this.buses.get(id)
     if (bus) {
-      plugin.destroy?.()
+      try {
+        plugin.destroy?.()
+      } catch (err) {
+        pluginLog('error', `destroy() failed: ${err instanceof Error ? err.message : String(err)}`, id)
+      }
       bus.dispose()
       this.buses.delete(id)
     }
@@ -233,8 +243,6 @@ class PluginRegistry {
     unregisterPluginActions(id)
     clearPluginAppearance(id)
     disposeMotion(id)
-    this.pluginAgentParts.get(id)?.()
-    this.pluginAgentParts.delete(id)
     resetPluginBudget(id)
     clearPluginActivity(id)
     pluginLog('info', 'Unloaded', id)
@@ -628,7 +636,12 @@ class PluginRegistry {
       // From here the plugin is unregistered: anything it still says is ignored, or
       // a dying worker could register contributions nothing would tear down again.
       worker.onmessage = (event: { data: WorkerToHost }) => {
-        if (event.data?.k === 'bye') kill()
+        const m = event.data
+        if (m?.k === 'bye') kill()
+        // The one other thing still heard: the bootstrap reporting that destroy() threw.
+        else if (m?.k === 'log' && m.level === 'error' && chargePluginCall(meta.id)) {
+          pluginLog('error', `destroy() failed: ${String(m.message).slice(0, 1000)}`, meta.id)
+        }
       }
       worker.postMessage({ k: 'destroy' })
       setTimeout(kill, DESTROY_GRACE_MS)

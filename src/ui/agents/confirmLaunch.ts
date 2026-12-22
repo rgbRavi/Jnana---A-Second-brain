@@ -3,6 +3,7 @@
 
 import { DEFAULT_WEB_LIMITS } from '../../core/ai/agent/webTools'
 import { estimateRunTokens, type AgentDefinition } from '../../core/ai/agent/agents'
+import { findTool } from '../../core/ai/agent/toolRegistry'
 import { showConfirmDialog } from '../../lib/dialog'
 
 /** The cost-and-safety confirmation before any named-agent run starts. */
@@ -16,9 +17,15 @@ export function confirmAgentLaunch(def: AgentDefinition): Promise<boolean> {
   }
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]
   const k = Math.round(estimateRunTokens(def) / 1000)
+  // A plugin that isn't sandboxed can't be held to review, so don't promise it for any plugin tool.
+  const pluginTools = def.tools.some((t) => findTool(t)?.id.startsWith('jnana.') === false)
+  const review = pluginTools
+    ? 'New notes go to a review folder, but plugin tools can change things without review.'
+    : 'New notes go to a review folder; nothing changes in your vault until you approve it.'
+  const from = def.source?.startsWith('plugin:') ? ' This agent comes from a plugin.' : ''
   return showConfirmDialog({
     title: `Run ${def.name}?`,
-    message: `Up to ${list} — roughly ${k}k tokens on your model. New notes go to a review folder; nothing changes in your vault until you approve it.`,
+    message: `Up to ${list} — roughly ${k}k tokens on your model. ${review}${from}`,
     confirmLabel: 'Start',
   })
 }

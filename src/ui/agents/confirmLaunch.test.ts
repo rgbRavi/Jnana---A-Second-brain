@@ -8,6 +8,7 @@ vi.mock('../../lib/dialog', () => ({ showConfirmDialog: (...a: unknown[]) => sho
 
 import { confirmAgentLaunch } from './confirmLaunch'
 import { KNOWLEDGE_BASE_CREATOR } from '../../core/ai/agent/agents'
+import { registerTool } from '../../core/ai/agent/toolRegistry'
 
 const msg = () => showConfirmDialog.mock.calls[showConfirmDialog.mock.calls.length - 1][0].message as string
 
@@ -19,6 +20,13 @@ describe('confirmAgentLaunch', () => {
   it('keeps the short text without web tools', async () => {
     await confirmAgentLaunch({ ...KNOWLEDGE_BASE_CREATOR, tools: ['search_notes'] })
     expect(msg()).toContain('Up to 40 steps and 12 notes — roughly')
+  })
+  it("doesn't promise review for plugin tools, and says an agent is a plugin's", async () => {
+    const off = registerTool({ id: 'com.p.t', label: 'T', summary: '', source: 'P', make: () => null })
+    await confirmAgentLaunch({ ...KNOWLEDGE_BASE_CREATOR, source: 'plugin:com.p', tools: ['com.p.t'] })
+    expect(msg()).toContain('plugin tools can change things without review. This agent comes from a plugin.')
+    expect(msg()).not.toContain('until you approve')
+    off()
   })
   it('falls back to defaults', async () => {
     await confirmAgentLaunch({ ...KNOWLEDGE_BASE_CREATOR, limits: { maxSteps: 10 } })

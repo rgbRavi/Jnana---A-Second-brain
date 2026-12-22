@@ -273,8 +273,9 @@ through Rust to only the host you configured.
   cleanly skips motion plugins for that session. Two built-in effects — crumple-to-bin on delete and
   a letter flying to Notes on save — are off by default (Settings → Plugins)
 - **Plugins can extend the AI** — with the `ai` permission, a plugin can add tools and agents (and
-  their permissions and outputs); what its tools make waits for your review, and an agent whose tool
-  isn't available refuses to run and names it
+  their permissions and outputs); drafts its tools hand to Jnana wait for your review (only a
+  sandboxed plugin can be held to that), and an agent whose tool isn't available refuses to run and
+  names it
   ([sample](examples/sample-agent-plugin/))
 - **A real sandbox** — a plugin can declare `"runtime": "worker"` and run in a Web Worker with no
   DOM, no file access and no network of its own: every capability is answered by Jnana, and one it

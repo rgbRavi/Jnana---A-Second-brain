@@ -425,6 +425,25 @@ describe('worker plugin runtime', () => {
     vi.useRealTimers()
   })
 
+  it('logs what destroy() throws, after the plugin is gone', () => {
+    const w = new FakeWorker()
+    pluginRegistry.registerWorker(meta(), w)
+    pluginRegistry.unregister('com.test.worker')
+    w.say({ k: 'log', level: 'error', message: 'bad destroy' })
+    expect(getPluginLog().some((l) => l.message.includes('destroy() failed: bad destroy'))).toBe(true)
+    w.say({ k: 'bye' })
+  })
+
+  it('cannot switch off another plugin by emitting plugin:runaway', () => {
+    pluginRegistry.register({ id: 'com.test.other', name: 'O', version: '1.0.0' })
+    const w = new FakeWorker()
+    pluginRegistry.registerWorker(meta(), w)
+    w.say({ k: 'emit', event: 'plugin:runaway', payload: { pluginId: 'com.test.other' } })
+    expect(pluginRegistry.isRegistered('com.test.other')).toBe(true)
+    pluginRegistry.unregister('com.test.other')
+    pluginRegistry.unregister('com.test.worker')
+  })
+
   it('asks for destroy before terminating, and stops forwarding after', () => {
     const w = new FakeWorker()
     const dispose = vi.fn()

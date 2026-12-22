@@ -457,7 +457,8 @@ declare namespace Jnana {
     /** A `type: 'object'` JSON schema, up to 8,000 characters as JSON. */
     parameters: Record<string, unknown>
     /** Your own registered permissions. `targetArg`: the argument naming what the call
-     *  acts on; a call without it (or over 200 characters) is refused. */
+     *  acts on, required for a permission with a `targetLabel`. A call without it, over 200
+     *  characters, holding control characters, or equal to `*` is refused. */
     permissions?: { id: string; targetArg?: string }[]
     /** One call may take 5 minutes. A result over 16,000 characters is cut. */
     run(args: Record<string, unknown>, run: PluginAgentRun): MaybePromise<string>
@@ -474,7 +475,10 @@ declare namespace Jnana {
     targetLabel?: string
   }
 
-  /** `validate`, `preview` and `approve` are used by item outputs only, and each may take 10 seconds. */
+  /** `validate`, `preview` and `approve` are used by item outputs only, and each may take 10 seconds.
+   *  A slower `approve` is reported as "took too long" but may still finish afterwards, so a retry
+   *  can apply it twice: make it safe to repeat. A markdown preview shows images and embeds as
+   *  text. Draft titles are at most 200 characters. */
   interface PluginAgentOutput {
     id: string
     /** Up to 40 characters. */
@@ -509,7 +513,11 @@ declare namespace Jnana {
     limits?: { maxSteps?: number; maxNotes?: number; maxSearches?: number; maxReads?: number }
   }
 
-  /** Requires the `ai` permission. Plugin ids starting `jnana.` are refused it. */
+  /** Requires the `ai` permission. Plugin ids starting `jnana.` are refused it.
+   *  A refused registration is logged. In the sandbox its id can't be reused until the plugin
+   *  reloads: a corrected part registered under it would still run the first functions.
+   *  Text the user reads may not hold control characters or line breaks. A plugin name over 40
+   *  characters, or "Jnana", is shown as the plugin id. */
   interface PluginAiApi {
     registerTool(tool: PluginAgentTool): void
     registerPermission(p: PluginAgentPermission): void

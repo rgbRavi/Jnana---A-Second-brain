@@ -16,14 +16,17 @@ export function matchAgents(query: string, agents: AgentDefinition[]): AgentDefi
   return agents.filter((a) => { const n = a.name.toLowerCase(); return n.startsWith(q) || n.split(/\s+/).some((w) => w.startsWith(q)) }).slice(0, 6)
 }
 
-/** `@<full name>` + whitespace/end at the start of the message; the longest name wins. */
+const fromPlugin = (a: AgentDefinition) => !!a.source?.startsWith('plugin:')
+
+/** `@<full name>` + whitespace/end at the start of the message; a user's or built-in agent beats a
+ *  plugin's, then the longest name wins. */
 export function parseAgentMention(text: string, agents: AgentDefinition[]): { agent: AgentDefinition; prompt: string } | null {
   const lower = text.toLowerCase()
   let best: AgentDefinition | null = null
   for (const a of agents) {
     const head = `@${a.name.toLowerCase()}`
     if (!lower.startsWith(head) || (text.length > head.length && !/\s/.test(text[head.length]))) continue
-    if (!best || a.name.length > best.name.length) best = a
+    if (!best || (fromPlugin(a) === fromPlugin(best) ? a.name.length > best.name.length : fromPlugin(best))) best = a
   }
   return best ? { agent: best, prompt: text.slice(best.name.length + 1).trim() } : null
 }

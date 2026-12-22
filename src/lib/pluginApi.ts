@@ -234,11 +234,6 @@ export interface PluginLogApi {
   error(message: string, data?: unknown): void
 }
 
-/**
- * The sandboxed context handed to an inline plugin's `init(ctx)`. Everything a
- * first-party plugin needs without reaching into `core/` directly: the event bus,
- * scoped storage, a scoped notes API, and note-type registration.
- */
 /** What a plugin tool is handed for one call from an agent run. */
 export interface PluginAgentRun {
   vaultId: string
@@ -265,7 +260,8 @@ export interface PluginAgentTool {
   summary: string
   description: string
   parameters: Record<string, unknown>
-  /** This plugin's own permissions. `targetArg`: the argument naming what the call acts on. */
+  /** This plugin's own permissions. `targetArg`: the argument naming what the call acts on;
+   *  required for a permission with a `targetLabel`. */
   permissions?: { id: string; targetArg?: string }[]
   /** Built-in plugins only: the exact model-facing name. */
   name?: string
@@ -319,6 +315,11 @@ export interface PluginAiApi {
   registerAgent(agent: PluginAgentDefinition): void
 }
 
+/**
+ * The sandboxed context handed to an inline plugin's `init(ctx)`. Everything a
+ * first-party plugin needs without reaching into `core/` directly: the event bus,
+ * scoped storage, a scoped notes API, and note-type registration.
+ */
 export interface PluginContext {
   /** The plugin's own id (its storage/query scope). */
   pluginId: string

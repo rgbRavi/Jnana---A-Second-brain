@@ -12,6 +12,7 @@ import { SettingToggle } from '../SettingControls'
 import { showConfirmDialog } from '../../../lib/dialog'
 import { toast } from '../../../lib/toast'
 import { log } from '../../../lib/logger'
+import { MAIN_THREAD_AI_NOTE } from './consent'
 import Styles from './PluginsPanel.module.css'
 
 const LABELS: Record<string, string> = {
@@ -59,9 +60,10 @@ export function PluginPermissions({
       } else {
         const preview = await previewPluginGrant(plugin.id, [permission])
         const hosts = permission === 'network' && preview.hosts?.length ? `\n\nIt would reach: ${preview.hosts.join(', ')}` : ''
+        const review = permission === 'ai' && plugin.runtime !== 'worker' ? `\n\n${MAIN_THREAD_AI_NOTE}` : ''
         const ok = await showConfirmDialog({
           title: `Let ${plugin.name} ${phrase(permission)}?`,
-          message: `You took this permission away earlier. Giving it back applies immediately.${hosts}`,
+          message: `This plugin doesn't have this permission now. Allowing it applies immediately.${hosts}${review}`,
           confirmLabel: 'Allow',
           danger: true,
         })
