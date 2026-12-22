@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { stepLabel } from './stepLabel'
+import { registerTool } from './toolRegistry'
 
 const s = (tool: string, args: Record<string, unknown> = {}, result = '') => stepLabel({ tool, args, result })
 
@@ -25,5 +26,18 @@ describe('stepLabel', () => {
     expect(s('rate_limit')).toBe('Waiting — rate limited')
     expect(stepLabel({ tool: 'save_file', args: { path: 'x' }, result: 'Saved C:\\Code\\hello.cpp.' })).toBe('Saved hello.cpp')
     expect(stepLabel({ tool: 'save_file', args: {}, result: 'That file already exists.' })).toBe('save_file')
+  })
+  it('labels a plugin tool’s step with its label', () => {
+    const off = registerTool({ id: 'com.acme.weather.forecast', label: 'Forecast', summary: 's', source: 'Weather', make: () => null })
+    try {
+      expect(s('com_acme_weather_forecast')).toBe('Forecast')
+      expect(s('com_acme_weather_forecast', { query: 'Pune' })).toBe('Forecast: Pune')
+    } finally { off() }
+  })
+  it('leaves a built-in plugin’s jnana tool as it was', () => {
+    const off = registerTool({ id: 'jnana.create_quiz', name: 'create_quiz', label: 'Create quiz', summary: 's', source: 'Quiz', make: () => null })
+    try {
+      expect(s('create_quiz', { title: 'Cells' })).toBe('create_quiz: Cells')
+    } finally { off() }
   })
 })

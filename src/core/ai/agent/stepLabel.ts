@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { plural } from '../../../lib/plural'
+import { findTool } from './toolRegistry'
 
 const host = (url: string): string => {
   try { return new URL(url).host } catch { return url.slice(0, 60) }
@@ -29,5 +30,8 @@ export function stepLabel(step: { tool: string; args?: Record<string, unknown>; 
   }
   if (tool === 'save_file' && result.startsWith('Saved ')) return `Saved ${result.slice(6).replace(/\.$/, '').split(/[\\/]/).pop()}`
   const hint = String(a.query ?? a.note ?? a.title ?? a.from ?? '')
-  return hint ? `${tool}: ${hint.slice(0, 48)}` : tool
+  // A plugin's model-facing name (com_acme_weather_forecast) means nothing to the user.
+  const part = findTool(tool)
+  const name = part && !part.id.startsWith('jnana.') ? part.label : tool
+  return hint ? `${name}: ${hint.slice(0, 48)}` : name
 }

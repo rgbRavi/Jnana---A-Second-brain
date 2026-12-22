@@ -322,3 +322,9 @@
   background: var(--surface-hover);
   color: var(--text-1);
 }
+
+.lock {
+  display: inline-flex;
+  margin-left: var(--space-xs);
+  color: var(--text-3);
+}

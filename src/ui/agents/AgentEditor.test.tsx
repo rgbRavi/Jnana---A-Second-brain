@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, act, cleanup, within } from '@testing-library/react'
 
 const saveUserAgent = vi.fn()
 const setPermissionRows = vi.fn()
@@ -29,10 +29,16 @@ vi.mock('../../core/ai/config', () => ({ loadAiConfig: () => Promise.resolve(aiC
 const toastError = vi.fn()
 vi.mock('../../lib/toast', () => ({ toast: { error: (...a: unknown[]) => toastError(...a) } }))
 const showConfirmDialog = vi.fn()
-vi.mock('../../lib/dialog', () => ({ showConfirmDialog: (...a: unknown[]) => showConfirmDialog(...a), getDialog: () => null }))
+const showPromptDialog = vi.fn()
+vi.mock('../../lib/dialog', () => ({
+  showConfirmDialog: (...a: unknown[]) => showConfirmDialog(...a),
+  showPromptDialog: (...a: unknown[]) => showPromptDialog(...a),
+  getDialog: () => null,
+}))
 
 import { registerOutput } from '../../core/ai/agent/outputRegistry'
 import { registerTool } from '../../core/ai/agent/toolRegistry'
+import { registerPermission } from '../../core/ai/agent/permissions'
 import { AgentEditorHost } from './AgentEditor'
 import { openAgentEditor, closeAgentEditor } from './agentEditorStore'
 
@@ -47,6 +53,7 @@ describe('AgentEditor', () => {
     saveUserAgent.mockReset()
     draftAgent.mockReset()
     showConfirmDialog.mockReset()
+    showPromptDialog.mockReset()
     setPermissionRows.mockReset()
     stored = {}
     pickApp.mockReset()
@@ -425,5 +432,116 @@ describe('AgentEditor', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(showConfirmDialog).not.toHaveBeenCalled()
+  })
+
+  describe('plugin parts', () => {
+    const offs: Array<() => void> = []
+    const tool = (id: string, label: string, extra: object = {}) =>
+      offs.push(registerTool({ id, label, summary: 's', source: 'Weather', make: () => null, ...extra }))
+    const permission = (id: string, targetLabel?: string) =>
+      offs.push(registerPermission({ id, label: 'Check weather', scoped: !!targetLabel, targetLabel, describe: () => 'check' }))
+    afterEach(() => offs.splice(0).forEach((off) => off()))
+
+    it('badges a plugin’s tool and output rows with its name, not Jnana’s own', async () => {
+      tool('com.acme.forecast', 'Forecast')
+      tool('com.acme.report', 'Report tool')
+      offs.push(registerOutput({ id: 'com.acme.reports', label: 'Reports', summary: 's', icon: 'Bot', tool: 'com.acme.report', storage: { note: null }, source: 'Weather' }))
+      await setup()
+      expect(screen.getByRole('switch', { name: /^Forecast/ })).toHaveAccessibleName('ForecastWeather')
+      expect(screen.getByRole('switch', { name: /^Reports/ })).toHaveAccessibleName('ReportsWeather')
+      expect(screen.getByRole('switch', { name: /^Search notes/ })).toHaveAccessibleName('Search notes')
+      expect(screen.getByRole('switch', { name: /^Notes/ })).toHaveAccessibleName('Notes')
+    })
+
+    it('shows a lock on a tool that needs a permission', async () => {
+      permission('com.acme.check')
+      tool('com.acme.forecast', 'Forecast', { permissions: [{ id: 'com.acme.check' }] })
+      tool('com.acme.plain', 'Plain')
+      await setup()
+      const lock = within(screen.getByText('Forecast').closest('label')!).getByRole('img', { name: 'Needs a permission' })
+      expect(lock).toHaveAttribute('title', 'Needs a permission')
+      expect(within(screen.getByText('Plain').closest('label')!).queryByRole('img')).toBeNull()
+    })
+
+    it('keeps an unregistered output on as Not available, saves it unchanged, and removes it when switched off', async () => {
+      saveUserAgent.mockImplementation(async (d: unknown) => d)
+      const def = { ...mine, tools: ['com.acme.gone'], outputs: ['com.acme.lost'] }
+      const open = async () => {
+        render(<AgentEditorHost />)
+        act(() => openAgentEditor(def as never))
+        await screen.findByRole('dialog')
+      }
+      await open()
+      expect(screen.getByRole('switch', { name: /^com\.acme\.lost.*Not available/ })).toBeChecked()
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(saveUserAgent).toHaveBeenLastCalledWith(expect.objectContaining({ tools: ['com.acme.gone'], outputs: ['com.acme.lost'] })))
+      cleanup()
+      await open()
+      fireEvent.click(screen.getByRole('switch', { name: /^com\.acme\.lost/ }))
+      expect(screen.queryByRole('switch', { name: /^com\.acme\.lost/ })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(saveUserAgent).toHaveBeenLastCalledWith(expect.objectContaining({ outputs: [] })))
+    })
+
+    const openWeather = async (targetLabel?: string) => {
+      permission('com.acme.check', targetLabel)
+      tool('com.acme.forecast', 'Forecast', { permissions: [{ id: 'com.acme.check' }] })
+      await openWith(['com.acme.forecast'])
+    }
+
+    it('asks for a plugin’s target in a text prompt', async () => {
+      saveUserAgent.mockImplementation(async (d: unknown) => d)
+      await openWeather('city')
+      const addCity = () => fireEvent.click(screen.getByRole('button', { name: 'Add city…' }))
+      for (const answer of [null, '   ']) {
+        showPromptDialog.mockResolvedValueOnce(answer)
+        await act(async () => addCity())
+        expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull()
+      }
+      showPromptDialog.mockResolvedValueOnce(' Pune ')
+      await act(async () => addCity())
+      expect(showPromptDialog).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Add city' }))
+      expect(screen.getByRole('combobox', { name: /^Pune decision/ })).toHaveTextContent('Allow')
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(setPermissionRows).toHaveBeenCalledWith('user:1', 'com.acme.check', [
+        expect.objectContaining({ target: 'Pune', label: 'Pune', decision: 'allow' }),
+      ]))
+    })
+
+    it('never turns a typed * into the allow-any row', async () => {
+      await openWeather('city')
+      showPromptDialog.mockResolvedValueOnce('*')
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add city…' })))
+      expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull()
+      expect(toastError).toHaveBeenCalled()
+    })
+
+    it.each(['app', 'agent'])('a plugin target called %s still gets the text prompt', async (label) => {
+      await openWeather(label)
+      showPromptDialog.mockResolvedValue(null)
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: `Add ${label}…` })))
+      expect(showPromptDialog).toHaveBeenCalled()
+      expect(pickApp).not.toHaveBeenCalled()
+    })
+
+    it('offers only two choices for an unscoped plugin permission', async () => {
+      await openWeather()
+      fireEvent.click(screen.getByRole('combobox', { name: /^Check weather/ }))
+      expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Ask each time', 'Always allow'])
+    })
+
+    it('keeps the stored answer of a permission that registers while the editor is open', async () => {
+      saveUserAgent.mockImplementation(async (d: unknown) => d)
+      stored['com.acme.check'] = [{ target: '*', label: '', decision: 'allow', fingerprint: 'com.acme.forecast' }]
+      tool('com.acme.forecast', 'Forecast', { permissions: [{ id: 'com.acme.check' }] })
+      await openWith(['com.acme.forecast'])
+      permission('com.acme.check')
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed' } })
+      expect(screen.getByRole('combobox', { name: /^Check weather/ })).toHaveTextContent('Always allow')
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(setPermissionRows).toHaveBeenCalledWith('user:1', 'com.acme.check', [
+        expect.objectContaining({ target: '*', decision: 'allow' }),
+      ]))
+    })
   })
 })

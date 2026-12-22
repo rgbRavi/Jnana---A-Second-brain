@@ -2,11 +2,11 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
-import { ChevronRight, Sparkles, X } from 'lucide-react'
+import { ChevronRight, Lock, Sparkles, X } from 'lucide-react'
 import { agentToolCatalogue, findTool, type CatalogueEntry } from '../../core/ai/agent/toolRegistry'
 import { validateAgentDefinition } from '../../core/ai/agent/agentDefinition'
 import { DEFAULT_MAX_FILE_MB } from '../../core/ai/agent/builtinTools'
-import { listOutputs, outputForTool } from '../../core/ai/agent/outputRegistry'
+import { findOutput, listOutputs, outputForTool } from '../../core/ai/agent/outputRegistry'
 import { draftAgent } from '../../core/ai/agent/draftAgent'
 import { getAgents, saveUserAgent } from '../../core/ai/agent/agentStore'
 import { permissionFingerprint, permissionRows, RUN_WITHOUT_ASKING, setPermissionRows, type PermissionRow } from '../../core/ai/agent/agentPermissions'
@@ -16,7 +16,7 @@ import type { AgentDefinition } from '../../core/ai/agent/agents'
 import { loadAiConfig } from '../../core/ai/config'
 import type { AiConfig } from '../../types'
 import { useEscapeKey } from '../../hooks/useEscapeKey'
-import { showConfirmDialog } from '../../lib/dialog'
+import { showConfirmDialog, showPromptDialog } from '../../lib/dialog'
 import { toast } from '../../lib/toast'
 import { SettingSelect, SettingSlider, SettingToggle } from '../settings/SettingControls'
 import { AGENT_ICON_NAMES } from './agentIcon'
@@ -86,6 +86,12 @@ const rowsOf = (s: PermState, fingerprint: string): PermissionRow[] => {
 const fileName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
+const pluginBadge = (source?: string) => source && source !== 'Jnana' && <span className={styles.badge}>{source}</span>
+const lockFor = (tool: string) => !!findTool(tool)?.permissions?.length && (
+  <span className={styles.lock} role="img" title="Needs a permission" aria-label="Needs a permission"><Lock size={11} aria-hidden /></span>
+)
+const missingHint = (outputId: string) => (outputId === 'jnana.quiz' ? 'Turn on the Quiz plugin to use this.' : 'Not available right now.')
+
 const coreKeys = () => new Set(agentToolCatalogue().filter((t) => t.core).map((t) => t.key))
 
 const hasOutput = (f: Form, id: string) => f.outputs.includes(id)
@@ -125,7 +131,11 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
   const fpFor = (f: Form, id: string) => permissionFingerprint({ ...def, tools: f.tools, limits: limitsOf(f) } as AgentDefinition, id)
   const [initialPerms] = useState(() => JSON.stringify(permsOf(def, (id) => fpFor(form, id))))
   const [perms, setPerms] = useState<PermForm>(() => permsOf(def, (id) => fpFor(form, id)))
-  const eff = (id: string): PermState => (perms[id].fp === fpFor(form, id) ? perms[id] : { mode: 'ask', entries: [], fp: fpFor(form, id) })
+  const eff = (id: string): PermState => {
+    // A plugin permission can register while the editor is open: read its stored answer then.
+    const cur = perms[id] ?? permsOf(def, (x) => fpFor(form, x))[id]
+    return cur.fp === fpFor(form, id) ? cur : { mode: 'ask', entries: [], fp: fpFor(form, id) }
+  }
   const granted = eff(RUN_WITHOUT_ASKING).mode === 'allow'
   const setPerm = (id: string, next: Partial<PermState>) => setPerms((p) => ({ ...p, [id]: { ...eff(id), ...next, fp: fpFor(form, id) } }))
   const addEntry = (id: string, e: Omit<Entry, 'decision'>) => {
@@ -133,14 +143,20 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
     if (cur.some((x) => x.target.toLowerCase() === e.target.toLowerCase())) return
     setPerm(id, { entries: [...cur, { ...e, decision: 'allow' }] })
   }
-  const add = async (id: string, kind: 'app' | 'folder') => {
+  // By id, not target label: a plugin may call its own target 'app' or 'folder'.
+  const add = async (id: string, what: string) => {
     try {
-      if (kind === 'app') {
+      if (id === 'jnana.openApp') {
         const a = await pickApp()
         if (a) addEntry(id, { target: a.path, label: a.name })
-      } else {
+      } else if (id === 'jnana.openPath' || id === 'jnana.saveFile') {
         const f = await pickFolder()
         if (f) addEntry(id, { target: f, label: fileName(f) })
+      } else {
+        const v = (await showPromptDialog({ title: `Add ${what}` }))?.trim()
+        // `*` is how the any-target answer is stored.
+        if (v === '*') toast.error(`"*" can't be listed. Choose "Any ${what} — always allow" instead.`)
+        else if (v) addEntry(id, { target: v, label: v })
       }
     } catch (e) {
       toast.error(errText(e))
@@ -236,7 +252,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
           checked={checked}
           disabled={!t.available && !checked}
           onChange={(v) => toggleTool(t.key, v)}
-          label={<>{t.label}{t.writes && <span className={styles.badge}>writes</span>}</>}
+          label={<>{t.label}{lockFor(t.key)}{pluginBadge(t.source)}{t.writes && <span className={styles.badge}>writes</span>}</>}
         />
         <span className={styles.toolDesc}>{t.summary}</span>
       </div>
@@ -247,7 +263,9 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
     outputs: on ? [...new Set([...f.outputs, o.id])] : f.outputs.filter((x) => x !== o.id),
     tools: on ? [...new Set([...f.tools, o.tool])] : f.tools.filter((t) => t !== o.tool),
   }))
-  const outputLabels = listOutputs().filter((o) => hasOutput(form, o.id)).map((o) => o.label)
+  // Ids whose plugin is off: shown so they can be seen and switched off, otherwise saved as they are.
+  const unknownOutputs = form.outputs.filter((o) => !findOutput(o))
+  const outputLabels = [...listOutputs().filter((o) => hasOutput(form, o.id)).map((o) => o.label), ...unknownOutputs]
   const toggleTool = (name: string, on: boolean) =>
     set('tools', on ? [...form.tools, name] : form.tools.filter((t) => t !== name))
   const aiOff = !config?.enabled
@@ -323,12 +341,22 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
                 const missing = !findTool(o.tool)
                 return (
                   <div key={o.id} className={styles.tool}>
-                    <SettingToggle checked={on} disabled={missing && !on} onChange={(v) => toggleOutput(o, v)} label={o.label} />
+                    <SettingToggle checked={on} disabled={missing && !on} onChange={(v) => toggleOutput(o, v)} label={<>{o.label}{lockFor(o.tool)}{pluginBadge(o.source)}</>} />
                     <span className={styles.toolDesc}>{o.summary}</span>
-                    {missing && <span className={styles.toolDesc}>{o.id === 'jnana.quiz' ? 'Turn on the Quiz plugin to use this.' : 'Not available right now.'}</span>}
+                    {missing && <span className={styles.toolDesc}>{missingHint(o.id)}</span>}
                   </div>
                 )
               })}
+              {unknownOutputs.map((outputId) => (
+                <div key={outputId} className={styles.tool}>
+                  <SettingToggle
+                    checked
+                    onChange={() => set('outputs', form.outputs.filter((x) => x !== outputId))}
+                    label={<>{outputId}<span className={styles.badge}>Not available</span></>}
+                  />
+                  <span className={styles.toolDesc}>{missingHint(outputId)}</span>
+                </div>
+              ))}
               <span className={styles.hint}>It can always answer in the chat.</span>
             </div>
           </details>
@@ -455,11 +483,13 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
                       ariaLabel={p.label}
                       value={st.mode}
                       onChange={(v) => setPerm(p.id, { mode: v as PermState['mode'] })}
-                      options={[
-                        { value: 'ask', label: `Any ${what} — ask each time` },
-                        { value: 'allow', label: `Any ${what} — always allow` },
-                        { value: 'list', label: 'Only the ones listed' },
-                      ]}
+                      options={p.scoped
+                        ? [
+                            { value: 'ask', label: `Any ${what} — ask each time` },
+                            { value: 'allow', label: `Any ${what} — always allow` },
+                            { value: 'list', label: 'Only the ones listed' },
+                          ]
+                        : [{ value: 'ask', label: 'Ask each time' }, { value: 'allow', label: 'Always allow' }]}
                     />
                     {p.scoped && st.mode !== 'allow' && (
                       <div className={styles.entries}>
@@ -481,7 +511,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
                             ><X size={13} aria-hidden /></button>
                           </div>
                         ))}
-                        {what === 'agent' ? (
+                        {p.id === 'jnana.startAgent' ? (
                           <SettingSelect
                             ariaLabel="Add agent"
                             value=""
@@ -489,7 +519,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
                             options={[{ value: '', label: 'Add agent…' }, ...others.map((a) => ({ value: a.id, label: a.name }))]}
                           />
                         ) : (
-                          <button type="button" className={styles.textButton} onClick={() => void add(p.id, what === 'app' ? 'app' : 'folder')}>Add {what}…</button>
+                          <button type="button" className={styles.textButton} onClick={() => void add(p.id, what)}>Add {what}…</button>
                         )}
                       </div>
                     )}
