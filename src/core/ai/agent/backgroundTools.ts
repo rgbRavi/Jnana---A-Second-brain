@@ -32,6 +32,7 @@ export function backgroundTools(
     agentId: def.id,
     config,
     limits: def.limits,
+    used: new Map(),
     staged: target,
     permit,
     signal,

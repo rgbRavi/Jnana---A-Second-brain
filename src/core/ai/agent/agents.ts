@@ -70,7 +70,8 @@ export interface AgentDefinition {
   /** output part ids (outputRegistry); [] = answer only */
   outputs: string[]
   runs: ('chat' | 'background')[]
-  limits: { maxSteps: number; maxNotes?: number; maxSearches?: number; maxReads?: number; maxAgentStarts?: number; maxFileMB?: number }
+  /** keyed by limit part id (limits.ts) */
+  limits: { maxSteps: number } & Record<string, number | undefined>
   model?: string
   template?: string
 }

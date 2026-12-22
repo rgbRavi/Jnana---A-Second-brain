@@ -9,6 +9,7 @@ vi.mock('../../lib/dialog', () => ({ showConfirmDialog: (...a: unknown[]) => sho
 import { confirmAgentLaunch } from './confirmLaunch'
 import { KNOWLEDGE_BASE_CREATOR } from '../../core/ai/agent/agents'
 import { registerTool } from '../../core/ai/agent/toolRegistry'
+import { registerLimit } from '../../core/ai/agent/limits'
 
 const msg = () => showConfirmDialog.mock.calls[showConfirmDialog.mock.calls.length - 1][0].message as string
 
@@ -31,5 +32,13 @@ describe('confirmAgentLaunch', () => {
   it('falls back to defaults', async () => {
     await confirmAgentLaunch({ ...KNOWLEDGE_BASE_CREATOR, limits: { maxSteps: 10 } })
     expect(msg()).toContain('Up to 10 steps, 5 web searches and 10 page reads — roughly')
+  })
+  it('appends the plugin limits of its tools', async () => {
+    const off = registerLimit({ id: 'com.p.calls', label: 'Calls', min: 1, max: 5, default: 2, format: (n) => `${n} calls` })
+    const tool = registerTool({ id: 'com.p.l', label: 'L', summary: '', source: 'P', limits: ['com.p.calls'], make: () => null })
+    await confirmAgentLaunch({ ...KNOWLEDGE_BASE_CREATOR, tools: ['com.p.l'], limits: { maxSteps: 10, 'com.p.calls': 4 } })
+    expect(msg()).toContain('Up to 10 steps and 4 calls — roughly')
+    tool()
+    off()
   })
 })

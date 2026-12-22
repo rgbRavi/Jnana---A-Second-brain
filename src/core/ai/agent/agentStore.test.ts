@@ -7,6 +7,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 import { invoke } from '@tauri-apps/api/core'
 import { loadAgents, getAgents, saveUserAgent, duplicateAgent, isGranted, setGranted, deleteUserAgent, registerPluginAgent, subscribeAgents } from './agentStore'
 import { KNOWLEDGE_BASE_CREATOR, agentById, type AgentDefinition } from './agents'
+import { registerLimit } from './limits'
 
 const mock = vi.mocked(invoke)
 let grants: any[] = []
@@ -92,5 +93,15 @@ describe('agent store', () => {
     const a = await saveUserAgent(mk('D'))
     await deleteUserAgent(a.id)
     expect(getAgents().find((x) => x.id === a.id)).toBeUndefined()
+  })
+})
+
+describe('a saved limit outside a plugin\'s narrowed range', () => {
+  it('is clamped on load instead of failing the agent', async () => {
+    const off = registerLimit({ id: 'com.acme.calls', label: 'Calls', min: 1, max: 5, default: 2, format: (n) => `${n} calls` })
+    rows = [{ id: 'user:c', definition: JSON.stringify({ ...mk('C'), limits: { maxSteps: 10, 'com.acme.calls': 9 } }), createdAt: 1, updatedAt: 1 }]
+    await loadAgents()
+    expect(agentById('user:c')?.limits).toEqual({ maxSteps: 10, 'com.acme.calls': 5 })
+    off()
   })
 })

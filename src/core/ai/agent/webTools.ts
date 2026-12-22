@@ -59,7 +59,7 @@ const obj = (properties: Record<string, unknown>, required: string[] = []) => ({
 export function makeWebTools(
   state: WebToolState,
   budgetTokens: number,
-  limits?: { maxSearches?: number; maxReads?: number },
+  limits?: Record<string, number | undefined>,
 ): AgentTool[] {
   const maxSearches = limits?.maxSearches ?? DEFAULT_WEB_LIMITS.maxSearches
   const maxReads = limits?.maxReads ?? DEFAULT_WEB_LIMITS.maxReads

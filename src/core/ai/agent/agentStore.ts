@@ -8,6 +8,7 @@ import { invoke } from '../../ipc'
 import { log } from '../../../lib/logger'
 import { BUILTIN_AGENTS, type AgentDefinition } from './agents'
 import { validateAgentDefinition } from './agentDefinition'
+import { limitValue, listLimits } from './limits'
 import { RUN_WITHOUT_ASKING, decide, pruneStalePermissions, forgetAgentPermissions, loadPermissions, setPermissionRows, permissionFingerprint } from './agentPermissions'
 
 interface AgentRow { id: string; definition: string; createdAt: number; updatedAt: number }
@@ -45,6 +46,13 @@ export function registerPluginAgent(def: AgentDefinition): () => void {
   }
 }
 
+/** A plugin may have narrowed its limit's range since the agent was saved; that must not fail the agent. */
+function clampPluginLimits(raw: unknown) {
+  const limits = (raw as { limits?: Record<string, number> } | null)?.limits
+  if (!limits) return
+  for (const { id } of listLimits()) if (id.includes('.') && Number.isInteger(limits[id])) limits[id] = limitValue(limits, id)
+}
+
 export async function loadAgents(): Promise<void> {
   const [rows] = await Promise.all([invoke<AgentRow[]>('list_agents'), loadPermissions()])
   const next: AgentDefinition[] = []
@@ -52,6 +60,7 @@ export async function loadAgents(): Promise<void> {
   for (const row of rows) {
     let parsed: unknown
     try { parsed = JSON.parse(row.definition) } catch { parsed = null }
+    clampPluginLimits(parsed)
     const v = validateAgentDefinition(parsed)
     if (!v.ok) {
       log.warn('Skipped an invalid agent definition', { id: row.id, errors: v.errors })

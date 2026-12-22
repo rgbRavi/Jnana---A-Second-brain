@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest'
 import { validateAgentDefinition, parseAgentFile, exportAgentFile, agentFingerprint } from './agentDefinition'
 import { agentToolCatalogue } from './toolRegistry'
 import { KNOWLEDGE_BASE_CREATOR } from './agents'
+import { registerLimit } from './limits'
 
 const base = { name: 'Tutor', instructions: 'Teach.', tools: ['search_notes'], limits: { maxSteps: 10 } }
 
@@ -179,5 +180,50 @@ describe('agentFingerprint and instructions', () => {
   })
   it('is unchanged for a user agent', () => {
     expect(agentFingerprint({ ...def, source: 'user', instructions: 'new' })).toBe('[["a","b"],5,null,null,null]')
+  })
+})
+
+describe('limit parts', () => {
+  const v = (limits: Record<string, unknown>) => validateAgentDefinition({ ...base, limits, output: 'answer' })
+  const d = () => {
+    const r = validateAgentDefinition({ ...base, output: 'answer' })
+    if (!r.ok) throw new Error('invalid')
+    return r.def
+  }
+  it.each([
+    ['maxSteps', 101, 'Max steps must be a whole number from 1 to 100.'],
+    ['maxNotes', 51, 'Max notes must be a whole number from 1 to 50.'],
+    ['maxSearches', 51, 'Max web searches must be a whole number from 1 to 50.'],
+    ['maxReads', 101, 'Max page reads must be a whole number from 1 to 100.'],
+    ['maxAgentStarts', 11, 'Max agents started must be a whole number from 1 to 10.'],
+    ['maxFileMB', 51, 'Max file size must be a whole number from 1 to 50 MB.'],
+  ])('keeps the error text of %s', (id, value, text) => {
+    expect(v({ maxSteps: 10, [id]: value })).toEqual({ ok: false, errors: [text] })
+  })
+  it('keeps today\'s fingerprints', () => {
+    expect(agentFingerprint(KNOWLEDGE_BASE_CREATOR)).toBe('[["create_note","read_note","read_page","search_notes","web_search"],40,12,15,25]')
+    expect(agentFingerprint({ ...KNOWLEDGE_BASE_CREATOR, limits: { ...KNOWLEDGE_BASE_CREATOR.limits, maxAgentStarts: 4, maxFileMB: 9 } }))
+      .toBe('[["create_note","read_note","read_page","search_notes","web_search"],40,12,15,25,4,{"maxFileMB":9}]')
+  })
+  it('keeps the integer limit of a plugin that is off, and drops anything else unknown', () => {
+    const r = v({ maxSteps: 5, 'com.acme.calls': 7 })
+    expect(r.ok && r.def.limits).toEqual({ maxSteps: 5, 'com.acme.calls': 7 })
+    for (const limits of [{ 'com.acme.calls': 'x' }, { 'com.acme.calls': 1.5 }, { bogus: 3 }]) {
+      const bad = v({ maxSteps: 5, ...limits })
+      expect(bad.ok && bad.def.limits).toEqual({ maxSteps: 5 })
+    }
+  })
+  it('checks a registered plugin limit against its range', () => {
+    const off = registerLimit({ id: 'com.acme.calls', label: 'Calls', min: 1, max: 5, default: 2, format: (n) => `${n} calls` })
+    expect(v({ maxSteps: 5, 'com.acme.calls': 7 })).toEqual({ ok: false, errors: ['Calls must be a whole number from 1 to 5.'] })
+    off()
+  })
+  it('puts plugin limits and automatic starts in the fingerprint, sorted', () => {
+    const def = d()
+    const fp = (extra: Record<string, number>) => agentFingerprint({ ...def, limits: { ...def.limits, ...extra } })
+    expect(fp({ 'com.acme.calls': 7 })).not.toBe(agentFingerprint(def))
+    expect(fp({ maxAutoStarts: 2 })).not.toBe(agentFingerprint(def))
+    expect(fp({ 'b.x': 1, 'a.x': 2 })).toBe(fp({ 'a.x': 2, 'b.x': 1 }))
+    expect(fp({ 'com.acme.calls': 7 }).endsWith('{"limits":[["com.acme.calls",7]]}]')).toBe(true)
   })
 })

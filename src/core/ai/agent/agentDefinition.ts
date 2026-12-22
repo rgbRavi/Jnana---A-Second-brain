@@ -5,6 +5,7 @@
 // file format, grant fingerprint.
 
 import type { AgentDefinition } from './agents'
+import { findLimit, listLimits } from './limits'
 import { findOutput, listOutputs } from './outputRegistry'
 
 export type DefinitionResult = { ok: true; def: AgentDefinition } | { ok: false; errors: string[] }
@@ -33,12 +34,11 @@ export function validateAgentDefinition(raw: unknown): DefinitionResult {
   if (typeof r.instructions !== 'string' || !r.instructions.trim()) errors.push('Instructions are required.')
   if (!Array.isArray(r.tools) || !r.tools.every((t: unknown) => typeof t === 'string')) errors.push('Tools must be a list of tool names.')
   const lim = r.limits && typeof r.limits === 'object' ? r.limits : {}
-  if (!isInt(lim.maxSteps, 1, 100)) errors.push('Max steps must be a whole number from 1 to 100.')
-  if (lim.maxNotes !== undefined && !isInt(lim.maxNotes, 1, 50)) errors.push('Max notes must be a whole number from 1 to 50.')
-  if (lim.maxSearches !== undefined && !isInt(lim.maxSearches, 1, 50)) errors.push('Max web searches must be a whole number from 1 to 50.')
-  if (lim.maxReads !== undefined && !isInt(lim.maxReads, 1, 100)) errors.push('Max page reads must be a whole number from 1 to 100.')
-  if (lim.maxAgentStarts !== undefined && !isInt(lim.maxAgentStarts, 1, 10)) errors.push('Max agents started must be a whole number from 1 to 10.')
-  if (lim.maxFileMB !== undefined && !isInt(lim.maxFileMB, 1, 50)) errors.push('Max file size must be a whole number from 1 to 50 MB.')
+  for (const p of listLimits()) {
+    const v = lim[p.id]
+    if (v === undefined && p.id !== 'maxSteps') continue
+    if (!isInt(v, p.min, p.max)) errors.push(p.error ?? `${p.label} must be a whole number from ${p.min} to ${p.max}.`)
+  }
   if (r.outputs !== undefined) {
     if (!Array.isArray(r.outputs) || !r.outputs.every((o: unknown) => typeof o === 'string')) errors.push('Outputs must be a list of output ids.')
   } else if (r.output === 'changes' || r.output === 'files') errors.push("Changes and files outputs aren't available yet.")
@@ -59,7 +59,9 @@ export function validateAgentDefinition(raw: unknown): DefinitionResult {
     runs: ['chat', 'background'],
     limits: { maxSteps: lim.maxSteps },
   }
-  for (const k of ['maxNotes', 'maxSearches', 'maxReads', 'maxAgentStarts', 'maxFileMB'] as const) if (lim[k] !== undefined) def.limits[k] = lim[k]
+  for (const { id } of listLimits()) if (lim[id] !== undefined) def.limits[id] = lim[id]
+  // A plugin's limit (dotted id) outlives its plugin being off.
+  for (const [k, v] of Object.entries(lim)) if (k.includes('.') && !findLimit(k) && Number.isInteger(v)) def.limits[k] = v as number
   if (typeof r.model === 'string' && r.model) def.model = r.model
   if (typeof r.template === 'string' && r.template) def.template = r.template
   return { ok: true, def }
@@ -82,6 +84,12 @@ export function parseAgentFile(text: string): DefinitionResult {
   return r.ok ? { ok: true, def: { ...r.def, id: '' } } : r
 }
 
+/** Limits newer than the fingerprint's fixed slots: plugin ones and automatic starts, sorted by id. */
+const addedLimits = (limits: AgentDefinition['limits']) =>
+  Object.entries(limits)
+    .filter(([k, v]) => (k.includes('.') || k === 'maxAutoStarts') && v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+
 /** What a standing approval covers: tools and limits, and a plugin agent's instructions. Changing any voids the grant. */
 // maxAgentStarts and maxFileMB are appended only when set, so grants saved before them keep their fingerprint.
 export const agentFingerprint = (def: AgentDefinition): string =>
@@ -89,4 +97,6 @@ export const agentFingerprint = (def: AgentDefinition): string =>
     ...(def.limits.maxAgentStarts !== undefined ? [def.limits.maxAgentStarts] : []),
     ...(def.limits.maxFileMB !== undefined ? [{ maxFileMB: def.limits.maxFileMB }] : []),
     // A plugin update can rewrite its agent without the user seeing it.
-    ...(def.source?.startsWith('plugin:') ? [{ instructions: def.instructions }] : [])])
+    ...(def.source?.startsWith('plugin:') ? [{ instructions: def.instructions }] : []),
+    // New parts share one last object, present only when one of them is non-empty.
+    ...(addedLimits(def.limits).length ? [{ limits: addedLimits(def.limits) }] : [])])

@@ -3,9 +3,9 @@
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronRight, Lock, Sparkles, X } from 'lucide-react'
-import { agentToolCatalogue, findTool, type CatalogueEntry } from '../../core/ai/agent/toolRegistry'
+import { agentToolCatalogue, findTool, limitsFor, type CatalogueEntry } from '../../core/ai/agent/toolRegistry'
+import { findLimit, limitValue, listLimits } from '../../core/ai/agent/limits'
 import { validateAgentDefinition } from '../../core/ai/agent/agentDefinition'
-import { DEFAULT_MAX_FILE_MB } from '../../core/ai/agent/builtinTools'
 import { findOutput, listOutputs, outputForTool } from '../../core/ai/agent/outputRegistry'
 import { draftAgent } from '../../core/ai/agent/draftAgent'
 import { getAgents, saveUserAgent } from '../../core/ai/agent/agentStore'
@@ -31,18 +31,9 @@ interface Form {
   instructions: string
   tools: string[]
   outputs: string[]
-  maxSteps: number
-  maxNotes: number
-  maxSearches: number
-  maxReads: number
-  maxAgentStarts: number
-  maxFileMB: number
+  /** keyed by limit part id */
+  limits: Record<string, number>
 }
-
-const DEFAULT_MAX_NOTES = 12
-const DEFAULT_MAX_SEARCHES = 5
-const DEFAULT_MAX_READS = 10
-const DEFAULT_MAX_AGENT_STARTS = 3
 
 const toForm = (d?: AgentDefinition): Form => ({
   name: d?.name ?? '',
@@ -51,12 +42,8 @@ const toForm = (d?: AgentDefinition): Form => ({
   instructions: d?.instructions ?? '',
   tools: d?.tools ?? agentToolCatalogue().filter((t) => t.core && t.available && !outputForTool(t.key)).map((t) => t.key),
   outputs: d?.outputs ?? [],
-  maxSteps: d?.limits.maxSteps ?? 20,
-  maxNotes: d?.limits.maxNotes ?? DEFAULT_MAX_NOTES,
-  maxSearches: d?.limits.maxSearches ?? DEFAULT_MAX_SEARCHES,
-  maxReads: d?.limits.maxReads ?? DEFAULT_MAX_READS,
-  maxAgentStarts: d?.limits.maxAgentStarts ?? DEFAULT_MAX_AGENT_STARTS,
-  maxFileMB: d?.limits.maxFileMB ?? DEFAULT_MAX_FILE_MB,
+  // Every registered limit gets its (clamped) value; a plugin that is off keeps what was saved.
+  limits: { ...(d?.limits as Record<string, number>), ...Object.fromEntries(listLimits().map((l) => [l.id, limitValue(d?.limits, l.id)])) },
 })
 
 type Choice = 'ask' | 'allow'
@@ -96,16 +83,15 @@ const missingHint = (outputId: string) => (outputId === 'jnana.quiz' ? 'Turn on 
 const coreKeys = () => new Set(agentToolCatalogue().filter((t) => t.core).map((t) => t.key))
 
 const hasOutput = (f: Form, id: string) => f.outputs.includes(id)
-const writesNotes = (f: Form) => hasOutput(f, 'jnana.note')
 
-const limitsOf = (f: Form): AgentDefinition['limits'] => ({
-  maxSteps: f.maxSteps,
-  ...(writesNotes(f) && { maxNotes: f.maxNotes }),
-  ...(f.tools.includes('web_search') && { maxSearches: f.maxSearches }),
-  ...(f.tools.includes('read_page') && { maxReads: f.maxReads }),
-  ...(f.tools.includes('start_agent') && { maxAgentStarts: f.maxAgentStarts }),
-  ...(hasOutput(f, 'jnana.file') && { maxFileMB: f.maxFileMB }),
-})
+/** Saved limits of plugins that are off: not shown, and saved as they are. */
+const unknownLimits = (limits: Record<string, number>) =>
+  Object.fromEntries(Object.entries(limits).filter(([k]) => k.includes('.') && !findLimit(k)))
+
+const limitsOf = (f: Form) => ({
+  ...unknownLimits(f.limits),
+  ...Object.fromEntries(limitsFor(f).map((l) => [l.id, limitValue(f.limits, l.id)])),
+}) as AgentDefinition['limits']
 
 /** Renders the agent editor modal. Mount once near the root (next to DialogHost). */
 export function AgentEditorHost() {
@@ -199,7 +185,8 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
         : undefined
       const r = await draftAgent(describe.trim(), config, current)
       if (r.ok) {
-        setForm(toForm(r.def))
+        const next = toForm(r.def)
+        setForm((f) => ({ ...next, limits: { ...unknownLimits(f.limits), ...next.limits } }))
         if (r.def.tools.some((k) => !coreKeys().has(k))) setMoreOpen(true)
         setDescribe('')
       }
@@ -270,14 +257,8 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
   const toggleTool = (name: string, on: boolean) =>
     set('tools', on ? [...form.tools, name] : form.tools.filter((t) => t !== name))
   const aiOff = !config?.enabled
-  const limitSummary = [
-    `${form.maxSteps} steps`,
-    writesNotes(form) && `${form.maxNotes} notes`,
-    form.tools.includes('web_search') && `${form.maxSearches} searches`,
-    form.tools.includes('read_page') && `${form.maxReads} reads`,
-    form.tools.includes('start_agent') && `${form.maxAgentStarts} agents`,
-    hasOutput(form, 'jnana.file') && `${form.maxFileMB} MB files`,
-  ].filter(Boolean).join(' · ')
+  const limits = limitsFor(form)
+  const limitSummary = limits.map((l) => l.format(limitValue(form.limits, l.id))).join(' · ')
 
   return (
     <div className={styles.overlay} role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) void requestClose() }}>
@@ -402,58 +383,18 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
               Limits<span className={styles.summaryNote}>{limitSummary}</span>
             </summary>
             <div className={styles.sectionBody}>
-              <div className={styles.field}>
-                <span className={styles.label} id={`${id}-steps`}>Max steps</span>
-                <div className={styles.sliderRow}>
-                  <SettingSlider labelledBy={`${id}-steps`} min={1} max={100} value={form.maxSteps} onChange={(v) => set('maxSteps', v)} />
-                  <span className={styles.sliderValue}>{form.maxSteps}</span>
-                </div>
-              </div>
-              {writesNotes(form) && (
-                <div className={styles.field}>
-                  <span className={styles.label} id={`${id}-notes`}>Max notes</span>
-                  <div className={styles.sliderRow}>
-                    <SettingSlider labelledBy={`${id}-notes`} min={1} max={50} value={form.maxNotes} onChange={(v) => set('maxNotes', v)} />
-                    <span className={styles.sliderValue}>{form.maxNotes}</span>
+              {limits.map((l) => {
+                const value = limitValue(form.limits, l.id)
+                return (
+                  <div key={l.id} className={styles.field}>
+                    <span className={styles.label} id={`${id}-${l.id}`}>{l.label}</span>
+                    <div className={styles.sliderRow}>
+                      <SettingSlider labelledBy={`${id}-${l.id}`} min={l.min} max={l.max} value={value} onChange={(v) => set('limits', { ...form.limits, [l.id]: v })} />
+                      <span className={styles.sliderValue}>{l.id === 'maxFileMB' ? `${value} MB` : value}</span>
+                    </div>
                   </div>
-                </div>
-              )}
-              {form.tools.includes('web_search') && (
-                <div className={styles.field}>
-                  <span className={styles.label} id={`${id}-searches`}>Max web searches</span>
-                  <div className={styles.sliderRow}>
-                    <SettingSlider labelledBy={`${id}-searches`} min={1} max={50} value={form.maxSearches} onChange={(v) => set('maxSearches', v)} />
-                    <span className={styles.sliderValue}>{form.maxSearches}</span>
-                  </div>
-                </div>
-              )}
-              {form.tools.includes('read_page') && (
-                <div className={styles.field}>
-                  <span className={styles.label} id={`${id}-reads`}>Max page reads</span>
-                  <div className={styles.sliderRow}>
-                    <SettingSlider labelledBy={`${id}-reads`} min={1} max={100} value={form.maxReads} onChange={(v) => set('maxReads', v)} />
-                    <span className={styles.sliderValue}>{form.maxReads}</span>
-                  </div>
-                </div>
-              )}
-              {form.tools.includes('start_agent') && (
-                <div className={styles.field}>
-                  <span className={styles.label} id={`${id}-starts`}>Max agents started</span>
-                  <div className={styles.sliderRow}>
-                    <SettingSlider labelledBy={`${id}-starts`} min={1} max={10} value={form.maxAgentStarts} onChange={(v) => set('maxAgentStarts', v)} />
-                    <span className={styles.sliderValue}>{form.maxAgentStarts}</span>
-                  </div>
-                </div>
-              )}
-              {hasOutput(form, 'jnana.file') && (
-                <div className={styles.field}>
-                  <span className={styles.label} id={`${id}-filemb`}>Max file size</span>
-                  <div className={styles.sliderRow}>
-                    <SettingSlider labelledBy={`${id}-filemb`} min={1} max={50} value={form.maxFileMB} onChange={(v) => set('maxFileMB', v)} />
-                    <span className={styles.sliderValue}>{`${form.maxFileMB} MB`}</span>
-                  </div>
-                </div>
-              )}
+                )
+              })}
             </div>
           </details>
 

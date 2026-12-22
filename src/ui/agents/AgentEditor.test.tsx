@@ -38,6 +38,7 @@ vi.mock('../../lib/dialog', () => ({
 
 import { registerOutput } from '../../core/ai/agent/outputRegistry'
 import { registerTool } from '../../core/ai/agent/toolRegistry'
+import { registerLimit } from '../../core/ai/agent/limits'
 import { registerPermission } from '../../core/ai/agent/permissions'
 import { AgentEditorHost } from './AgentEditor'
 import { openAgentEditor, closeAgentEditor } from './agentEditorStore'
@@ -299,6 +300,56 @@ describe('AgentEditor', () => {
     expect(screen.getByText(/5 MB files/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(saveUserAgent).toHaveBeenCalledWith(expect.objectContaining({ limits: { maxSteps: 10, maxFileMB: 5 } })))
+  })
+
+  describe('plugin limits', () => {
+    const limit = { id: 'com.acme.calls', label: 'Max calls', min: 1, max: 5, default: 2, format: (n: number) => `${n} calls` }
+    const register = () => {
+      const offs = [registerLimit(limit), registerTool({ id: 'com.acme.t', label: 'Acme tool', summary: '', source: 'Acme', limits: [limit.id], make: () => null })]
+      return () => offs.forEach((off) => off())
+    }
+    const open = async (def: unknown) => {
+      render(<AgentEditorHost />)
+      act(() => openAgentEditor(def as never))
+      await screen.findByRole('dialog')
+    }
+    const save = async (limits: Record<string, number>) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(saveUserAgent).toHaveBeenCalledWith(expect.objectContaining({ limits })))
+    }
+
+    it("shows a tool's plugin limit only while the tool is on", async () => {
+      const off = register()
+      saveUserAgent.mockImplementation(async (d: unknown) => d)
+      await openMine()
+      expect(screen.queryByText('Max calls')).toBeNull()
+      fireEvent.click(screen.getByRole('switch', { name: /^Acme tool/ }))
+      expect(screen.getByText('Max calls')).toBeTruthy()
+      expect(screen.getByText(/10 steps · 2 calls/)).toBeTruthy()
+      fireEvent.click(screen.getByRole('switch', { name: /^Acme tool/ }))
+      expect(screen.queryByText('Max calls')).toBeNull()
+      await save({ maxSteps: 10 })
+      off()
+    })
+
+    it('keeps a saved limit whose plugin is off, also after a draft', async () => {
+      saveUserAgent.mockImplementation(async (d: unknown) => d)
+      draftAgent.mockResolvedValue({ ok: true, def: { ...mine, limits: { maxSteps: 12 } } })
+      await open({ ...mine, limits: { maxSteps: 10, 'com.acme.calls': 7 } })
+      fireEvent.change(screen.getByLabelText('Revise with AI'), { target: { value: 'change it' } })
+      await waitFor(() => expect((screen.getByRole('button', { name: 'Revise' }) as HTMLButtonElement).disabled).toBe(false))
+      fireEvent.click(screen.getByRole('button', { name: 'Revise' }))
+      await screen.findByText(/12 steps/)
+      await save({ maxSteps: 12, 'com.acme.calls': 7 })
+    })
+
+    it('saves a limit clamped into a range its plugin narrowed', async () => {
+      const off = register()
+      saveUserAgent.mockImplementation(async (d: unknown) => d)
+      await open({ ...mine, tools: ['com.acme.t'], limits: { maxSteps: 10, 'com.acme.calls': 9 } })
+      await save({ maxSteps: 10, 'com.acme.calls': 5 })
+      off()
+    })
   })
 
   it('focuses the Name field on open', async () => {

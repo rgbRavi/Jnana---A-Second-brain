@@ -7,6 +7,7 @@ import type { AiConfig } from '../../../types'
 import type { SavedFile } from '../../apps'
 import type { AgentDefinition } from './agents'
 import type { AgentTool } from './tools'
+import { listLimits, type LimitPart } from './limits'
 import { findPermission, ToolInputError } from './permissions'
 import type { WebToolState } from './webTools'
 import type { StagedNoteTarget } from './stagedNoteTool'
@@ -28,6 +29,8 @@ export interface ToolEnv {
   mode: 'chat' | 'agent'
   config: AiConfig
   limits?: AgentDefinition['limits']
+  /** uses counted per limit id in this run (takeBudget) */
+  used?: Map<string, number>
   /** absent = no web tools */
   web?: { state: WebToolState; budgetTokens: number }
   /** agent-mode create_note target */
@@ -69,6 +72,8 @@ export interface ToolPart {
   agentUse?: boolean
   unavailableHint?: string
   permissions?: PermissionNeed[]
+  /** ids of the limits (limits.ts) that apply when this tool is on */
+  limits?: string[]
   make(env: ToolEnv): AgentTool | null
 }
 
@@ -101,6 +106,12 @@ export const findTool = (nameOrId: string): RegisteredTool | undefined =>
   registry.find((t) => t.id === nameOrId) ?? registry.find((t) => t.name === nameOrId)
 
 export const toolKey = (t: RegisteredTool): string => (t.id.startsWith('jnana.') ? t.name : t.id)
+
+/** The limits an agent has: max steps, its tools' limits and, with triggers, automatic starts a day. */
+export function limitsFor(a: { tools: string[]; triggers?: string[] }): LimitPart[] {
+  const ids = new Set(['maxSteps', ...a.tools.flatMap((k) => findTool(k)?.limits ?? []), ...(a.triggers?.length ? ['maxAutoStarts'] : [])])
+  return listLimits().filter((l) => ids.has(l.id))
+}
 
 function guarded(tool: AgentTool, needs: PermissionNeed[], env: ToolEnv): AgentTool {
   return {

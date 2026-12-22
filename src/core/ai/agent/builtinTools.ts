@@ -193,13 +193,14 @@ export const BUILTIN_TOOLS: ToolPart[] = [
   part('create_note', 'Create note', 'Write a new note for review', {
     core: true,
     writes: true,
+    limits: ['maxNotes'],
     make: (env) => (env.mode === 'chat' ? native('create_note') : env.staged ? makeStagedNoteTool(env.staged) : null),
   }),
   part('append_to_note', 'Add to a note', 'Append text to an existing note', { writes: true, agentUse: false, unavailableHint: HINT, make: chatOnly('append_to_note') }),
   part('set_note_tags', 'Set tags', "Change a note's tags", { writes: true, agentUse: false, unavailableHint: HINT, make: chatOnly('set_note_tags') }),
   part('link_notes', 'Link notes', 'Add a link between two notes', { writes: true, agentUse: false, unavailableHint: HINT, make: chatOnly('link_notes') }),
-  part('web_search', 'Web search', 'Search the web', { core: true, make: web(0) }),
-  part('read_page', 'Read web page', 'Read a page from search results or a link', { core: true, make: web(1) }),
+  part('web_search', 'Web search', 'Search the web', { core: true, make: web(0), limits: ['maxSearches'] }),
+  part('read_page', 'Read web page', 'Read a page from search results or a link', { core: true, make: web(1), limits: ['maxReads'] }),
   part('open_app', 'Open an app', 'Open an app on your computer, optionally with a file or folder', {
     make: agentOnly(openAppTool),
     permissions: [
@@ -213,10 +214,12 @@ export const BUILTIN_TOOLS: ToolPart[] = [
   }),
   part('save_file', 'Save a file', 'Save text or code to a file in a folder you allow', {
     writes: true,
+    limits: ['maxFileMB'],
     make: (env) => (env.mode === 'chat' ? null : saveFileTool(env)),
     permissions: [{ id: 'jnana.saveFile', target: saveTarget }],
   }),
   part('start_agent', 'Start other agents', 'Hand a task to another agent, and wait for its answer or let it run alongside', {
+    limits: ['maxAgentStarts'],
     make: (env) => (env.mode === 'agent' && env.startAgent ? startAgentTool(env.startAgent) : null),
     permissions: [{ id: 'jnana.startAgent', target: agentTarget }],
   }),

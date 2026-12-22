@@ -3,7 +3,8 @@
 
 import { DEFAULT_WEB_LIMITS } from '../../core/ai/agent/webTools'
 import { estimateRunTokens, type AgentDefinition } from '../../core/ai/agent/agents'
-import { findTool } from '../../core/ai/agent/toolRegistry'
+import { limitValue } from '../../core/ai/agent/limits'
+import { findTool, limitsFor } from '../../core/ai/agent/toolRegistry'
 import { showConfirmDialog } from '../../lib/dialog'
 
 /** The cost-and-safety confirmation before any named-agent run starts. */
@@ -15,6 +16,7 @@ export function confirmAgentLaunch(def: AgentDefinition): Promise<boolean> {
     parts.push(`${def.limits.maxSearches ?? DEFAULT_WEB_LIMITS.maxSearches} web searches`)
     parts.push(`${def.limits.maxReads ?? DEFAULT_WEB_LIMITS.maxReads} page reads`)
   }
+  for (const l of limitsFor(def)) if (l.id.includes('.')) parts.push(l.format(limitValue(def.limits, l.id)))
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]
   const k = Math.round(estimateRunTokens(def) / 1000)
   // A plugin that isn't sandboxed can't be held to review, so don't promise it for any plugin tool.
