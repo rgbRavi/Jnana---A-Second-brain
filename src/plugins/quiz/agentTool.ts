@@ -10,6 +10,7 @@ import { FatalToolError, type AgentTool } from '../../core/ai/agent/tools'
 import { generateQuiz } from '../../core/ai/quiz'
 import { emptyAttempt, scoringOf } from '../../core/ai/quizGrade'
 import { generateOpenQuiz } from '../../core/ai/quizOpen'
+import { normUrl } from '../../core/ai/webContext'
 import { getQuizSettings } from '../../hooks/useQuizSettings'
 import { serializeAttempt } from './quizNote'
 
@@ -20,13 +21,14 @@ const makeTool = (kind: string) => (env: ToolEnv): AgentTool | null => {
   return {
     def: {
       name: 'create_quiz',
-      description: 'Make a quiz for the user to review. It is only kept once they approve it.',
+      description: 'Make a quiz for the user to review. It is only kept once they approve it. from "web" builds the quiz from pages you already read with read_page — pass their URLs in links (up to 5).',
       parameters: {
         type: 'object',
         properties: {
           topic: { type: 'string' },
           count: { type: 'integer', minimum: 1, maximum: 20, description: 'number of questions' },
-          from: { type: 'string', enum: ['notes', 'knowledge'], description: "'notes' (default) quizzes the user's notes; 'knowledge' uses general knowledge" },
+          from: { type: 'string', enum: ['notes', 'knowledge', 'web'], description: "'notes' (default) quizzes the user's notes; 'knowledge' uses general knowledge; 'web' uses pages you read" },
+          links: { type: 'array', items: { type: 'string' }, maxItems: 5, description: "URLs of pages read with read_page (only with from 'web')" },
         },
         required: ['topic'],
       },
@@ -38,9 +40,19 @@ const makeTool = (kind: string) => (env: ToolEnv): AgentTool | null => {
       if (!topic) return 'No quiz made: a quiz needs a topic.'
       const n = Number(a.count)
       const settings = { ...getQuizSettings(), ...(n >= 1 && n <= 20 ? { count: Math.floor(n) } : {}) }
+      let links: string[] = []
+      if (a.from === 'web') {
+        if (!env.web) return "No quiz made: web search isn't set up for this agent."
+        // urlN holds the requested and final url of every page read_page read in this run.
+        const read = env.web.state.urlN
+        links = (Array.isArray(a.links) ? a.links : [])
+          .filter((l): l is string => typeof l === 'string' && read.has(normUrl(l) ?? ''))
+          .slice(0, 5)
+        if (links.length === 0) return 'No quiz made: read the pages with read_page first, then pass their links.'
+      }
       try {
-        const { questions, reason, meta } = a.from === 'knowledge'
-          ? await generateOpenQuiz({ origin: 'ai', topic, links: [] }, ctx.config, settings, env.vaultId)
+        const { questions, reason, meta } = a.from === 'knowledge' || a.from === 'web'
+          ? await generateOpenQuiz({ origin: a.from === 'web' ? 'web' : 'ai', topic, links }, ctx.config, settings, env.vaultId)
           : await generateQuiz({ mode: 'topic', query: topic }, ctx.config, ctx.notes, settings, env.vaultId)
         if (questions.length === 0) return `No quiz made: ${reason ?? 'nothing to ask about'}.`
         let title = `Quiz — ${topic}`
@@ -51,7 +63,8 @@ const makeTool = (kind: string) => (env: ToolEnv): AgentTool | null => {
             await createStagedNote(folderId, title, content, [], kind)
             break
           } catch (e) {
-            if (i > 5 || !(e instanceof Error) || !e.message.includes('already exists')) throw e
+            // Tauri invoke rejects with a plain string.
+            if (i > 5 || !(e instanceof Error ? e.message : String(e)).includes('already exists')) throw e
             title = `Quiz — ${topic} (${i})`
           }
         }

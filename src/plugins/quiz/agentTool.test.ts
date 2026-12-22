@@ -61,6 +61,31 @@ describe('create_quiz', () => {
     expect(r).toContain('Quiz — X (2)')
     expect(vi.mocked(createStagedNote).mock.calls[1][1]).toBe('Quiz — X (2)')
   })
+  const webEnv = (read: string[]) =>
+    env({ web: { state: { urlN: new Map(read.map((u, i) => [u, i + 1])) }, budgetTokens: 1000 } } as never)
+  it('builds from the web using only links this run read', async () => {
+    vi.mocked(generateOpenQuiz).mockResolvedValue({ questions: [q(1)] } as never)
+    const t = findTool('create_quiz')!.make(webEnv(['https://a.com/pyq']))!
+    await t.run({ topic: 'GATE', from: 'web', links: ['https://A.com/pyq', 'https://b.com/unread'] }, ctx)
+    expect(vi.mocked(generateOpenQuiz).mock.calls[0][0]).toEqual({ origin: 'web', topic: 'GATE', links: ['https://A.com/pyq'] })
+  })
+  it('refuses web when no link was read', async () => {
+    const t = findTool('create_quiz')!.make(webEnv([]))!
+    const r = await t.run({ topic: 'GATE', from: 'web', links: ['https://b.com/unread'] }, ctx)
+    expect(r).toBe('No quiz made: read the pages with read_page first, then pass their links.')
+    expect(generateOpenQuiz).not.toHaveBeenCalled()
+  })
+  it('refuses web without web tools', async () => {
+    const r = await findTool('create_quiz')!.make(env())!.run({ topic: 'GATE', from: 'web' }, ctx)
+    expect(r).toBe("No quiz made: web search isn't set up for this agent.")
+    expect(generateOpenQuiz).not.toHaveBeenCalled()
+  })
+  it('retries a taken title rejected as a string', async () => {
+    vi.mocked(generateQuiz).mockResolvedValue({ questions: [q(1)] } as never)
+    vi.mocked(createStagedNote).mockRejectedValueOnce('A note titled "Quiz — X" already exists. Pick another.')
+    const r = await findTool('create_quiz')!.make(env())!.run({ topic: 'X' }, ctx)
+    expect(r).toContain('Quiz — X (2)')
+  })
   it('throws fatal when the folder is gone', async () => {
     vi.mocked(generateQuiz).mockResolvedValue({ questions: [q(1)] } as never)
     vi.mocked(createStagedNote).mockRejectedValueOnce(new Error('Review folder no longer exists'))
