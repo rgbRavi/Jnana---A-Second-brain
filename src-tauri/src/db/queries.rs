@@ -921,6 +921,15 @@ pub fn delete_staged_item(conn: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Trash staged notes whose review folder is gone: nothing lists them, so they'd stay hidden forever.
+pub fn trash_orphaned_staged_notes(conn: &Connection, now: i64) -> Result<usize> {
+    conn.execute(
+        "UPDATE notes SET deleted_at = ?1, staged_at = NULL
+         WHERE staged_at IS NOT NULL AND deleted_at IS NULL AND folder_id IS NULL",
+        params![now],
+    )
+}
+
 pub fn expired_review_folder_ids(conn: &Connection, now: i64) -> Result<Vec<String>> {
     let mut stmt = conn.prepare(
         "SELECT id FROM folders WHERE review_expires_at IS NOT NULL AND review_expires_at < ?1",
@@ -1188,16 +1197,20 @@ pub fn count_vaults(conn: &Connection) -> Result<i64> {
 /// Delete a vault, first reassigning every note it holds to `reassign_to` and
 /// unfiling them (their old folders live in the deleted vault and cascade away).
 /// Never destroys notes — Jnana's philosophy. The caller guarantees at least one
-/// other vault exists to receive them.
+/// other vault exists to receive them. Folders waiting for review move along with
+/// what's in them, so nothing unapproved goes live or gets lost.
 pub fn delete_vault(conn: &Connection, id: &str, reassign_to: &str) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
-    // staged_items has no FK to folders, so the cascade below won't reach them.
     tx.execute(
-        "DELETE FROM staged_items WHERE folder_id IN (SELECT id FROM folders WHERE vault_id = ?1)",
-        params![id],
+        "UPDATE folders SET vault_id = ?2, parent_id = NULL
+         WHERE vault_id = ?1 AND review_expires_at IS NOT NULL",
+        params![id, reassign_to],
     )?;
     tx.execute(
-        "UPDATE notes SET vault_id = ?2, folder_id = NULL WHERE vault_id = ?1",
+        "UPDATE notes SET vault_id = ?2,
+                folder_id = (SELECT f.id FROM folders f
+                             WHERE f.id = notes.folder_id AND f.review_expires_at IS NOT NULL)
+         WHERE vault_id = ?1",
         params![id, reassign_to],
     )?;
     // Folders in this vault cascade via the FK when the vault row goes.
@@ -2047,12 +2060,44 @@ mod tests {
     }
 
     #[test]
-    fn deleting_a_vault_removes_its_staged_items() {
-        let conn = review_fixture();
+    fn deleting_a_vault_keeps_its_review_folders_waiting_in_the_other_vault() {
+        let mut conn = review_fixture();
         create_staged_item(&conn, "i1", "f", "jnana.skill", "S", "{}", 2).unwrap();
+        create_staged_note(&conn, "n1", "f", "A", "", "[]", None, 1).unwrap();
+        conn.execute_batch(
+            "INSERT INTO folders (id, name, position, vault_id, created_at, updated_at) VALUES ('plain', 'P', 1, 'v2', 1, 1);
+             UPDATE folders SET parent_id = 'plain' WHERE id = 'f';
+             INSERT INTO notes (id, title, content, tags, created_at, updated_at, folder_id, vault_id)
+             VALUES ('live', 'L', '', '[]', 1, 1, 'plain', 'v2');",
+        )
+        .unwrap();
         delete_vault(&conn, "v2", "vault-default").unwrap();
-        let left: i64 = conn.query_row("SELECT COUNT(*) FROM staged_items", [], |r| r.get(0)).unwrap();
-        assert_eq!(left, 0);
+
+        let folders = list_folders(&conn).unwrap();
+        assert!(folders.iter().all(|f| f.id != "plain"));
+        let f = folders.iter().find(|f| f.id == "f").unwrap();
+        assert_eq!((f.vault_id.as_str(), f.parent_id.as_deref()), ("vault-default", None));
+        assert!(f.review_expires_at.is_some());
+        assert_eq!(list_staged_items(&conn, "f").unwrap().len(), 1);
+        // The ordinary note is unfiled; the staged one still waits, hidden from the notes list.
+        let live = fetch_note(&conn, "live").unwrap();
+        assert_eq!((live.vault_id.as_deref(), live.folder_id), (Some("vault-default"), None));
+        assert!(fetch_all_notes(&conn).unwrap().iter().all(|n| n.id != "n1"));
+        let approved = approve_review_folder(&mut conn, "f").unwrap();
+        assert_eq!(approved[0].vault_id.as_deref(), Some("vault-default"));
+        assert!(fetch_all_notes(&conn).unwrap().iter().any(|n| n.id == "n1"));
+    }
+
+    #[test]
+    fn staged_notes_without_a_folder_go_to_trash() {
+        let conn = review_fixture();
+        create_staged_note(&conn, "lost", "f", "A", "", "[]", None, 1).unwrap();
+        create_staged_note(&conn, "waiting", "f", "B", "", "[]", None, 1).unwrap();
+        conn.execute("UPDATE notes SET folder_id = NULL WHERE id = 'lost'", []).unwrap();
+        assert_eq!(trash_orphaned_staged_notes(&conn, 9).unwrap(), 1);
+        let trashed = fetch_trashed_notes(&conn, "v2").unwrap();
+        assert_eq!(trashed.len(), 1);
+        assert_eq!(list_staged_notes(&conn, "f").unwrap().len(), 1);
     }
 
     #[test]

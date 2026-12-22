@@ -119,6 +119,7 @@ pub fn discard_review_folder(state: State<'_, DbState>, folder_id: String) -> Re
 }
 
 /// Startup sweep: discard review folders past their TTL. Returns how many were removed.
+/// Also trashes staged notes that lost their folder (deleting a vault used to do that).
 #[command]
 pub fn expire_review_folders(state: State<'_, DbState>) -> Result<usize, String> {
     let mut conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
@@ -131,6 +132,8 @@ pub fn expire_review_folders(state: State<'_, DbState>) -> Result<usize, String>
             .map_err(|e| format!("Failed to discard review folder: {}", e))?;
         count += 1;
     }
+    queries::trash_orphaned_staged_notes(&conn, now)
+        .map_err(|e| format!("Failed to recover staged notes: {}", e))?;
     Ok(count)
 }
 
