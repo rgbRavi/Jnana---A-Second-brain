@@ -13,6 +13,7 @@ const PERMISSION_LABELS: Record<string, string> = {
   media: 'Read and add attachments (images, PDFs, audio)',
   network: 'Contact the internet',
   motion: 'Animate anything in Jnana — a buggy one can make the app glitch or freeze',
+  ai: "Add tools and agents to Jnana's AI — its tools see what your agents send them",
 }
 
 /** `network` is only ever as wide as the hosts the manifest names, so the prompt
@@ -82,6 +83,11 @@ export async function confirmPluginInstall(manifest: PluginManifestPreview): Pro
       `only what it asks for below, answered by Jnana.`
     : `It runs as part of Jnana, with the same access to your notes, files and settings as the app ` +
       `itself. Jnana can't sandbox this kind of plugin, so only install ones you trust.`
+  // A main-thread plugin's tools can't be made to go through review.
+  const aiNote =
+    perms.includes('ai') && !sandboxed
+      ? "\n\nIts agent tools run with the same access as the app, so Jnana can't hold them to your review step."
+      : ''
   // A package that calls itself a theme has no business reading notes or reaching
   // the internet. `type` is only a label, so it cannot *stop* that — but the
   // person approving the install should have the mismatch pointed out rather than
@@ -104,7 +110,7 @@ export async function confirmPluginInstall(manifest: PluginManifestPreview): Pro
     title: `Install ${manifest.name}?`,
     message:
       `${manifest.name} v${manifest.version}${manifest.author ? ` by ${manifest.author}` : ''}\n\n` +
-      `${trust}\n\n${permLines}${typeNote}${logNote}${source}`,
+      `${trust}\n\n${permLines}${aiNote}${typeNote}${logNote}${source}`,
     confirmLabel: 'Install',
     danger: !sandboxed,
   })

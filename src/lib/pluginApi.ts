@@ -238,6 +238,54 @@ export interface PluginLogApi {
  * first-party plugin needs without reaching into `core/` directly: the event bus,
  * scoped storage, a scoped notes API, and note-type registration.
  */
+/** What a plugin tool is handed for one call from an agent run. */
+export interface PluginAgentRun {
+  vaultId: string
+  /** Pages the agent read this run; one entry per known address of a page. Absent when the run has no web tools. */
+  pages?: { n: number; url: string }[]
+  /** Notes in the run's vault. Only with the `notes` permission. */
+  notes?: Pick<PluginNotesApi, 'getAll' | 'getById' | 'search'>
+  /** Aborted when the user stops the run. */
+  signal: AbortSignal
+  /** Leave something in the review folder. */
+  emit(outputId: string, draft: PluginAgentDraft): Promise<{ title: string }>
+}
+
+export interface PluginAgentDraft {
+  title: string
+  content?: string
+  tags?: string[]
+  payload?: unknown
+}
+
+export interface PluginAgentTool {
+  id: string
+  label: string
+  summary: string
+  description: string
+  parameters: Record<string, unknown>
+  /** This plugin's own permissions. `targetArg`: the argument naming what the call acts on. */
+  permissions?: { id: string; targetArg?: string }[]
+  /** Built-in plugins only: the exact model-facing name. */
+  name?: string
+  run(args: Record<string, unknown>, run: PluginAgentRun): Promise<string> | string
+}
+
+export interface PluginAgentPermission {
+  id: string
+  label: string
+  /** Completes "wants to …". `{target}` is replaced by the target. */
+  action: string
+  /** What a target is, e.g. 'city'. Present = the user can allow single targets. */
+  targetLabel?: string
+}
+
+/** Add parts to Jnana's agents. A refused part is logged, never thrown. */
+export interface PluginAiApi {
+  registerTool(tool: PluginAgentTool): void
+  registerPermission(p: PluginAgentPermission): void
+}
+
 export interface PluginContext {
   /** The plugin's own id (its storage/query scope). */
   pluginId: string
@@ -258,6 +306,9 @@ export interface PluginContext {
    *  first-party plugins); never in the worker runtime — it has no DOM. Everything
    *  made through it is torn down when the plugin unloads. */
   motion?: MotionApi
+  /** Agent tools and permissions. Present only with the `ai` permission (always
+   *  for trusted first-party plugins). */
+  ai?: PluginAiApi
   /** Write-only logging (always present; no permission needed). */
   log: PluginLogApi
   /** Register a custom note type (custom view + editor over a note). */

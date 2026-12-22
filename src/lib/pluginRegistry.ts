@@ -41,6 +41,7 @@ import { makePluginStorage } from '../core/plugins/storage'
 import { makePluginNotesApi } from '../core/plugins/notesApi'
 import { makePluginNet } from '../core/plugins/net'
 import { makePluginMediaApi } from '../core/plugins/mediaApi'
+import { makePluginAgentParts } from '../core/plugins/agentParts'
 import { createMotionApi, disposeMotion } from './motion/runtime'
 import {
   findPluginAction,
@@ -122,6 +123,8 @@ class PluginRegistry {
   private workerForwardCleanups = new Map<string, Array<() => void>>()
   // note types each inline plugin registered, so unregister can tear them down
   private pluginNoteTypes = new Map<string, string[]>()
+  // takes back what each plugin added through ctx.ai
+  private pluginAgentParts = new Map<string, () => void>()
   // widget / command / panel / fence ids each plugin contributed, for teardown
   private pluginContribs = new Map<
     string,
@@ -209,6 +212,8 @@ class PluginRegistry {
     unregisterPluginActions(id)
     clearPluginAppearance(id)
     disposeMotion(id)
+    this.pluginAgentParts.get(id)?.()
+    this.pluginAgentParts.delete(id)
     resetPluginBudget(id)
     clearPluginActivity(id)
     pluginLog('info', 'Unloaded', id)
@@ -575,6 +580,20 @@ class PluginRegistry {
     // Motion reaches into the live UI, so it is its own grant — `notes` doesn't
     // imply it, and a built-in gets it because it ships with the app.
     const canAnimate = trusted || granted.has('motion')
+    // Plugins add to the agents only with `ai`. `jnana.` ids are Jnana's own.
+    const wantsAi = trusted || granted.has('ai')
+    const reserved = !trusted && (plugin.id === 'jnana' || plugin.id.startsWith('jnana.'))
+    if (wantsAi && reserved) pluginLog('warn', 'ctx.ai refused: ids starting with "jnana." are reserved', plugin.id)
+    const agentParts =
+      wantsAi && !reserved
+        ? makePluginAgentParts({
+            pluginId: plugin.id,
+            name: plugin.name,
+            trusted,
+            canReadNotes,
+            ownsNoteKind: (kind) => registeredKinds.includes(kind),
+          })
+        : undefined
     const contribWidgets: string[] = []
     const contribCommands: string[] = []
     const contribRailPanels: string[] = []
@@ -594,6 +613,7 @@ class PluginRegistry {
         net: canUseNetwork ? makePluginNet(plugin.id) : undefined,
         media: canUseMedia ? makePluginMediaApi(plugin.id) : undefined,
         motion: canAnimate ? createMotionApi(plugin.id, { builtin: trusted }) : undefined,
+        ai: agentParts?.api,
         log: makeCtxLog(plugin.id),
         registerNoteType: (def) => {
           if (!chargePluginCall(plugin.id)) return
@@ -676,6 +696,7 @@ class PluginRegistry {
       })
     } catch (err) {
       disposeMotion(plugin.id)
+      agentParts?.dispose()
       // Never registered, so `unregister` can't reach these later.
       unregisterPluginActions(plugin.id)
       unregisterDashboardCards(plugin.id)
@@ -683,6 +704,7 @@ class PluginRegistry {
       throw err
     }
     this.buses.set(plugin.id, bus)
+    if (agentParts) this.pluginAgentParts.set(plugin.id, agentParts.dispose)
     this.pluginNoteTypes.set(plugin.id, registeredKinds)
     this.pluginContribs.set(plugin.id, {
       widgets: contribWidgets,

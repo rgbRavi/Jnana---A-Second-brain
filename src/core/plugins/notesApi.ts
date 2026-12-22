@@ -7,6 +7,14 @@ import { getActiveVaultId, noteInVault } from '../../lib/activeVault'
 import { pluginLog } from '../../lib/pluginLog'
 import { getAllNotes, getNote, saveNote, createNote } from '../notes'
 import { guard } from './guard'
+import { refuseWriteInAgentCall } from './agentCalls'
+
+/** Title or content contains the query, ignoring case; a blank query matches nothing. */
+export function matchNotes(notes: Note[], query: string): Note[] {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return []
+  return notes.filter((n) => n.title.toLowerCase().includes(needle) || n.content.toLowerCase().includes(needle))
+}
 
 /**
  * The scoped notes API handed to plugins.
@@ -47,19 +55,15 @@ export function makePluginNotesApi(pluginId: string): PluginNotesApi {
 
     search(query: string): Promise<Note[]> {
       return guard(pluginId, 'reads', async () => {
-        const needle = query.trim().toLowerCase()
-        if (!needle) return []
+        if (!query.trim()) return []
         const vaultId = getActiveVaultId()
-        return (await getAllNotes()).filter(
-          (n) =>
-            noteInVault(n, vaultId) &&
-            (n.title.toLowerCase().includes(needle) || n.content.toLowerCase().includes(needle)),
-        )
+        return matchNotes((await getAllNotes()).filter((n) => noteInVault(n, vaultId)), query)
       })
     },
 
     create(title: string, content = ''): Promise<Note> {
       return guard(pluginId, 'writes', async () => {
+        refuseWriteInAgentCall(pluginId)
         const note: Note = { ...createNote(title || 'Untitled'), content, vaultId: getActiveVaultId() }
         const saved = await saveNote(note)
         pluginLog('info', `Created note "${saved.title}"`, pluginId)
@@ -69,6 +73,7 @@ export function makePluginNotesApi(pluginId: string): PluginNotesApi {
 
     saveContent(noteId: string, content: string): Promise<void> {
       return guard(pluginId, 'writes', async () => {
+        refuseWriteInAgentCall(pluginId)
         const note = await inScope(noteId)
         if (!note) {
           throw new Error('That note is not in the active vault.')
