@@ -91,8 +91,15 @@ describe('not granted: a card', () => {
     expect(cards()).toHaveLength(1)
     expect(cards()[0]).toMatchObject({ message: 'Coach can start now: You finish a quiz.', duration: 0 })
     await press()
-    expect(m.confirm).toHaveBeenCalledWith(coach)
+    expect(m.confirm).toHaveBeenCalledWith(coach, undefined, 'v1')
     expect(m.launchRun).toHaveBeenCalledTimes(1)
+  })
+
+  it("the confirmation is told what happened only when the event brings text, and the event's vault", async () => {
+    await fire('2/3')
+    app.setActiveVaultId('v2')
+    await press()
+    expect(m.confirm).toHaveBeenCalledWith(coach, 'You finish a quiz', 'v1')
   })
 
   it('Cancel starts nothing', async () => {
@@ -172,6 +179,17 @@ describe('granted: starts at once', () => {
     expect(t.action!.label).toBe('Open chat')
     t.action!.onClick()
     expect(open).toHaveBeenCalledWith({ conversationId: savedChat().id })
+  })
+
+  it('passes on the agent it was allowed for; a start the user confirmed does not', async () => {
+    const { agentFingerprint } = await import('../../core/ai/agent/agentDefinition')
+    await fire()
+    expect(m.launchRun.mock.calls[0][3]).toEqual({ conversationId: savedChat().id, expectFingerprint: agentFingerprint(coach) })
+    m.status.clear()
+    await app.setGranted(coach, false)
+    await fire()
+    await press()
+    expect(m.launchRun.mock.calls[1][3]).not.toHaveProperty('expectFingerprint')
   })
 
   it('goes back to the card once an edit changes the fingerprint', async () => {

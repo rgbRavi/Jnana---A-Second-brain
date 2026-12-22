@@ -6,9 +6,10 @@
 // keeps a trigger from spending the user's AI credit unnoticed. Never log a trigger's text.
 
 import type { StoredConversation } from '../../types'
+import { agentFingerprint } from '../../core/ai/agent/agentDefinition'
 import { agentById, type AgentDefinition } from '../../core/ai/agent/agents'
 import { getAgents, isGranted } from '../../core/ai/agent/agentStore'
-import { referenceBlock } from '../../core/ai/agent/contextRegistry'
+import { partName, referenceBlock } from '../../core/ai/agent/contextRegistry'
 import { limitValue } from '../../core/ai/agent/limits'
 import { cancelRun, isRunActive, launchRun } from '../../core/ai/agent/runManager'
 import { onTrigger, type TriggerPart } from '../../core/ai/agent/triggerRegistry'
@@ -28,6 +29,8 @@ const errorName = (e: unknown) => (e instanceof Error ? e.name : typeof e)
 // ── One at a time: per agent, a start being decided, its card, or its last automatic run ──
 const deciding = new Set<string>()
 const cards = new Map<string, number>()
+// ponytail: in memory, so a run interrupted by closing the app and resumed isn't known and a second one can start
+// beside it (the daily limit still holds); record the id on resume, via the chat's `trigger` source, if that matters
 const autoRuns = new Map<string, string>()
 
 const isBusy = (agentId: string) =>
@@ -68,8 +71,9 @@ function listening(agentId: string, triggerId: string): AgentDefinition | undefi
   return def?.triggers?.includes(triggerId) ? def : undefined
 }
 
-/** Starts the run, then saves the chat that shows it. */
-async function start(def: AgentDefinition, part: TriggerPart, text: string, vaultId: string): Promise<void> {
+/** Starts the run, then saves the chat that shows it. `unasked`: nobody confirmed it, so only the agent as
+ *  it is now may run. */
+async function start(def: AgentDefinition, part: TriggerPart, text: string, vaultId: string, unasked = false): Promise<void> {
   const conversationId = crypto.randomUUID()
   const title = `Started automatically: ${part.label}`
   const prompt = [
@@ -79,7 +83,7 @@ async function start(def: AgentDefinition, part: TriggerPart, text: string, vaul
   ].join('\n\n')
   let runId: string | undefined
   try {
-    runId = (await launchRun(def.id, prompt, vaultId, { conversationId })).id
+    runId = (await launchRun(def.id, prompt, vaultId, { conversationId, ...(unasked && { expectFingerprint: agentFingerprint(def) }) })).id
     autoRuns.set(def.id, runId)
     const messages: FreeMessage[] = [
       { role: 'user', content: prompt, displayText: title },
@@ -121,7 +125,7 @@ function showCard(def: AgentDefinition, part: TriggerPart, text: string, vaultId
       const now = listening(def.id, part.id)
       if (!vaults.some((v) => v.id === vaultId)) toast('That vault was deleted.')
       else if (!now) toast(`${def.name} doesn't start this way any more.`)
-      else if (await confirmAgentLaunch(now)) await start(now, part, text, vaultId)
+      else if (await confirmAgentLaunch(now, text ? partName(part.id, part) : undefined, vaultId)) await start(now, part, text, vaultId)
     } catch (e) {
       log.error('Starting an agent from its card failed', { agent: def.id, trigger: part.id, error: errorName(e) })
       toast.error(`Couldn't start ${def.name}.`)
@@ -148,7 +152,7 @@ export async function startByTrigger(def: AgentDefinition, part: TriggerPart, te
       log.info('Automatic start skipped: daily limit reached', { agent: now.id, trigger: part.id })
       return
     }
-    if (isGranted(now)) await start(now, part, text, vaultId)
+    if (isGranted(now)) await start(now, part, text, vaultId, true)
     else showCard(now, part, text, vaultId)
   } catch (e) {
     log.error('Handling a trigger failed', { agent: def.id, trigger: part.id, error: errorName(e) })

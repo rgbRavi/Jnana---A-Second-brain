@@ -24,7 +24,7 @@ import { findPermission } from './permissions'
 import { STOPPED, type ToolEnv, listTools, toolKey } from './toolRegistry'
 import { backgroundTools } from './backgroundTools'
 import { runAgent } from './run'
-import { collectContext, withoutContext } from './contextRegistry'
+import { alsoSends, collectContext, withoutContext } from './contextRegistry'
 import './builtinContext'
 import { isGroundable } from '../../../lib/noteTypes'
 
@@ -35,9 +35,13 @@ let queue: string[] = []
 let active = new Set<string>()
 let provider: AiProviderKind = 'openai'
 let inited = false
+/** init while it runs; it never rejects */
+let initing: Promise<unknown> | undefined
 let controllers = new Map<string, AbortController>()
 // earlier chat turns of a reply to an agent; in memory only (a resumed run continues from its transcript)
 let histories = new Map<string, ChatHistory>()
+// what an unasked start was allowed for; in memory only
+let expected = new Map<string, string>()
 // things agents drafted this session (agents, skills), per run; only for the finish toast
 const made = new Map<string, number>()
 let saves = new Map<string, Promise<void>>()
@@ -55,8 +59,8 @@ export const isRunActive = (id: string | null | undefined): boolean => {
 }
 
 export function __resetRunManagerForTests(): void {
-  runs = []; queue = []; active = new Set(); provider = 'openai'; inited = false
-  controllers = new Map(); histories = new Map(); saves = new Map(); asks = new Map()
+  runs = []; queue = []; active = new Set(); provider = 'openai'; inited = false; initing = undefined
+  controllers = new Map(); histories = new Map(); expected = new Map(); saves = new Map(); asks = new Map()
 }
 
 const emit = () => listeners.forEach((l) => l())
@@ -77,10 +81,16 @@ function patch(id: string, p: Partial<AgentRun>): AgentRun | undefined {
 export async function initRunManager(): Promise<void> {
   if (inited) return
   inited = true
-  await markInterruptedRuns()
-  runs = await listAgentRuns()
-  emit()
-  await cacheProvider()
+  const init = async () => {
+    await markInterruptedRuns()
+    const saved = await listAgentRuns()
+    runs = [...runs, ...saved.filter((s) => !find(s.id))]
+    emit()
+    await cacheProvider()
+  }
+  const done = init()
+  initing = done.catch(() => {}).then(() => { initing = undefined })
+  await done
 }
 
 /** Runs allowed at once: the setting, or (0 = automatic) 1 on Ollama, 3 on a hosted API. */
@@ -153,8 +163,12 @@ function pump(): void {
 
 export async function launchRun(
   agentId: string, prompt: string, vaultId: string,
-  opts: { conversationId: string | null; skillIds?: string[]; parentRunId?: string; waitedOn?: boolean; history?: ChatHistory },
+  opts: { conversationId: string | null; skillIds?: string[]; parentRunId?: string; waitedOn?: boolean; history?: ChatHistory
+    /** for a start nobody was asked about: the run fails if the agent no longer has this fingerprint */
+    expectFingerprint?: string },
 ): Promise<AgentRun> {
+  // A run saved before init marked the old ones would be marked interrupted with them.
+  if (initing) await initing
   const now = Date.now()
   const run: AgentRun = {
     id: crypto.randomUUID(), agentId, vaultId, prompt, status: 'queued', steps: [], transcript: [],
@@ -166,6 +180,7 @@ export async function launchRun(
   const prev = saves.get(run.id) ?? Promise.resolve()
   saves.set(run.id, prev.then(() => saveAgentRun(run)).catch((e) => log.error('Saving agent run failed', e)))
   if (opts.history?.length) histories.set(run.id, opts.history)
+  if (opts.expectFingerprint !== undefined) expected.set(run.id, opts.expectFingerprint)
   const def = agentById(agentId)
   const enqueue = async () => {
     queue.push(run.id)
@@ -203,6 +218,7 @@ async function addContext(run: AgentRun, def: AgentDefinition): Promise<boolean>
   controllers.delete(run.id)
   if (find(run.id)?.status !== 'queued') {
     histories.delete(run.id)
+    expected.delete(run.id)
     return false
   }
   if (block) patch(run.id, { prompt: [run.prompt, block].filter(Boolean).join('\n\n') })
@@ -233,7 +249,10 @@ type PermitRequest = Parameters<NonNullable<ToolEnv['permit']>>[0]
 /** Puts the question on the run's card and waits for the user; an abort answers 'deny'. Writes nothing. */
 async function askUser(id: string, def: AgentDefinition, req: PermitRequest, signal: AbortSignal): Promise<'once' | 'always' | 'deny'> {
   if (signal.aborted) return 'deny'
-  const ask: AskRequest = { id: crypto.randomUUID(), permissionId: req.permissionId, target: req.target, action: req.action, canAlways: req.canAlways ?? true }
+  // Both questions about starting another agent have that agent as their target.
+  const other = req.permissionId === 'jnana.startAgent' || req.permissionId === RUN_WITHOUT_ASKING ? agentById(req.target?.key ?? '') : undefined
+  const sends = alsoSends(other?.context)
+  const ask: AskRequest = { id: crypto.randomUUID(), permissionId: req.permissionId, target: req.target, action: req.action, canAlways: req.canAlways ?? true, ...(sends && { sends }) }
   const choice = await new Promise<'once' | 'always' | 'deny'>((resolve) => {
     const settle = (c: 'once' | 'always' | 'deny') => {
       signal.removeEventListener('abort', onAbort)
@@ -369,6 +388,7 @@ async function execute(id: string): Promise<void> {
   let error: string | null = null
   try {
     if (!def) throw new Error('Unknown agent.')
+    if (expected.has(id) && expected.get(id) !== agentFingerprint(def)) throw new Error("This agent was changed after it started by itself, so it didn't run.")
     // Its instructions may depend on the tool, so don't run without it.
     // By key, as buildTools matches: another tool's model name doesn't count.
     const have = new Set(listTools().map(toolKey))
@@ -472,6 +492,7 @@ async function execute(id: string): Promise<void> {
   }
   controllers.delete(id)
   histories.delete(id)
+  expected.delete(id)
   made.delete(id)
   active.delete(id)
   pump()

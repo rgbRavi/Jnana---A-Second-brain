@@ -55,10 +55,11 @@ import { buildTools, registerTool, type ToolEnv } from './toolRegistry'
 import { registerPermission } from './permissions'
 import * as perms from './agentPermissions'
 import { saveUserAgent, setGranted } from './agentStore'
+import { agentFingerprint } from './agentDefinition'
 import { registerContext, type ContextRun } from './contextRegistry'
 import { registerNoteType, unregisterNoteType } from '../../../lib/noteTypes'
 import type { AgentDefinition } from './agents'
-import { __resetRunManagerForTests, answerAsk, cancelRun, cancelRunsForConversation, discardRun, forgetRun, getRuns, initRunManager, isRateLimited, launchRun, resumeRun, runDepth, runsAtOnce, undoRunFile } from './runManager'
+import { __resetRunManagerForTests, answerAsk, cancelRun, cancelRunsForConversation, discardRun, forgetRun, getRuns, initRunManager, isRateLimited, isRunActive, launchRun, resumeRun, runDepth, runsAtOnce, undoRunFile } from './runManager'
 import { makeStagedNoteTool, type StagedNoteTarget } from './stagedNoteTool'
 
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
@@ -127,6 +128,62 @@ describe('runManager', () => {
   it('marks stale running runs interrupted on init', async () => {
     await initRunManager()
     expect(m.markInterruptedRuns.mock.invocationCallOrder[0]).toBeLessThan(m.listAgentRuns.mock.invocationCallOrder[0])
+  })
+
+  it('a run launched while init is still reading stays, with its Stop, and is not marked interrupted', async () => {
+    let give!: (rows: object[]) => void
+    m.listAgentRuns.mockReturnValue(new Promise((r) => { give = r }))
+    m.runAgent.mockReturnValue(new Promise(() => {}))
+    const init = initRunManager()
+    const launched = launchRun(KB, 'p', 'v', C)
+    await flush()
+    expect(m.saveAgentRun).not.toHaveBeenCalled()
+    give([{ id: 'old', agentId: KB, status: 'done' }])
+    await init
+    const run = await launched
+    await flush()
+    expect(getRuns().map((r) => r.id)).toEqual([run.id, 'old'])
+    expect(isRunActive(run.id)).toBe(true)
+    expect(m.markInterruptedRuns.mock.invocationCallOrder[0]).toBeLessThan(m.saveAgentRun.mock.invocationCallOrder[0])
+  })
+
+  it('init keeps runs already in memory, once each', async () => {
+    const run = await launchRun(KB, 'p', 'v', C)
+    m.listAgentRuns.mockResolvedValue([{ ...run, status: 'interrupted' }, { id: 'old', agentId: KB, status: 'done' }])
+    await initRunManager()
+    await flush()
+    expect(getRuns().map((r) => [r.id, r.status])).toEqual([[run.id, 'done'], ['old', 'done']])
+  })
+
+  it('launching still works when init fails', async () => {
+    m.markInterruptedRuns.mockRejectedValue(new Error('no'))
+    const init = initRunManager()
+    const launched = launchRun(KB, 'p', 'v', C)
+    await expect(init).rejects.toThrow('no')
+    await launched
+    await flush()
+    expect(getRuns()[0].status).toBe('done')
+  })
+
+  it('an unasked start fails before the model when the agent was changed meanwhile', async () => {
+    const agent = await saveUserAgent({ id: '', version: 1, source: 'user', name: 'Coach', icon: 'Bot', description: '', instructions: 'x', tools: [], scope: 'optional', outputs: [], runs: ['chat'], limits: { maxSteps: 5 } })
+    const expectFingerprint = agentFingerprint(agent)
+    await launchRun(agent.id, 'p', 'v', { ...C, expectFingerprint })
+    await flush()
+    expect(getRuns()[0].status).toBe('done')
+    m.runAgent.mockReturnValueOnce(new Promise(() => {}))
+    const blocker = await launchRun(KB, 'p', 'v', C)
+    await flush()
+    const queued = await launchRun(agent.id, 'p', 'v', { ...C, expectFingerprint })
+    await saveUserAgent({ ...agent, limits: { maxSteps: 50 } })
+    m.runAgent.mockClear()
+    m.settings.agentRunsAtOnce = 3
+    const other = await launchRun(agent.id, 'typed', 'v', C) // a start with no fingerprint is never refused
+    await flush()
+    expect(blocker.id).not.toBe(queued.id)
+    expect(getRuns().find((r) => r.id === queued.id)).toMatchObject({ status: 'failed', error: "This agent was changed after it started by itself, so it didn't run." })
+    expect(getRuns().find((r) => r.id === other.id)!.status).toBe('done')
+    expect(m.runAgent.mock.calls.map((c) => c[1])).toEqual(['typed'])
   })
 
   it('resume continues from the transcript with the remaining steps', async () => {
@@ -753,6 +810,17 @@ describe('runManager', () => {
       await vi.waitFor(() => expect(run(p.id).status).toBe('done'))
       expect(results[0]).toMatch(/^Drafter answered:/)
       expect(m.toast).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([['the start permission', false], ["the target's own", true]])('the card for %s names the context the agent sends', async (_, allowed) => {
+      if (!allowed) await perms.setPermissionRows(R.id, 'jnana.startAgent', [])
+      await saveUserAgent({ ...D, context: ['jnana.today'] })
+      calls = [{ agent: 'Drafter', prompt: 'draft' }]
+      const p = await launchRun(R.id, 'go', 'v', C)
+      await vi.waitFor(() => expect(run(p.id).status).toBe('waiting'))
+      expect(run(p.id).ask).toMatchObject({ action: 'start Drafter', sends: 'It also sends: Today.' })
+      cancelRun(p.id)
+      await vi.waitFor(() => expect(run(p.id).status).toBe('cancelled'))
     })
 
     it('cancelling the parent stops the waited child, not the side-by-side one', async () => {
