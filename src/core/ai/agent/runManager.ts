@@ -348,6 +348,7 @@ async function execute(id: string): Promise<void> {
     const asked = new Set<string>()
     // Tool calls run one at a time, so a file saved now belongs to the next step recorded.
     let savedFile: SavedFile | undefined
+    let noteIds: string[] = []
     const startFp = agentFingerprint(def)
     const current: Current = () => {
       const now = agentById(def.id)
@@ -360,13 +361,13 @@ async function execute(id: string): Promise<void> {
         folder,
         maxNotes: def.limits.maxNotes ?? 12,
         written: () => find(id)?.noteCount ?? 0,
-        onCreated: () => { patch(id, { noteCount: (find(id)?.noteCount ?? 0) + 1 }) },
+        onCreated: (n) => { noteIds.push(n.id); patch(id, { noteCount: (find(id)?.noteCount ?? 0) + 1 }) },
       },
       getAdvancedAiSettings().noteContextTokens,
       makePermit(id, current, ctrl.signal, asked),
       makeStartAgent(id, def, current, ctrl.signal, asked),
       ctrl.signal,
-      { runId: id, vaultId: run.vaultId, onFileSaved: (f) => { savedFile = f }, onOutput: () => { made.set(id, (made.get(id) ?? 0) + 1) } },
+      { runId: id, vaultId: run.vaultId, onFileSaved: (f) => { savedFile = f }, onOutput: (noteId) => { if (noteId) noteIds.push(noteId); made.set(id, (made.get(id) ?? 0) + 1) } },
     )
     const skills = (await listPresets('skill')).filter((s) => run.skillIds.includes(s.id))
     const system = [buildPresetSystem(undefined, skills), def.instructions].filter(Boolean).join('\n\n')
@@ -381,7 +382,9 @@ async function execute(id: string): Promise<void> {
             const c = find(id)
             const file = savedFile
             savedFile = undefined
-            if (c) patch(id, { steps: [...c.steps, { tool: s.tool, thought: s.thought, at: Date.now(), label: stepLabel(s), ...(file && { file }) }], stepCount: c.stepCount + 1 })
+            const wrote = noteIds
+            noteIds = []
+            if (c) patch(id, { steps: [...c.steps, { tool: s.tool, thought: s.thought, at: Date.now(), label: stepLabel(s), ...(file && { file }), ...(wrote.length > 0 && { noteIds: wrote }) }], stepCount: c.stepCount + 1 })
           },
           onCheckpoint: (messages) => { patch(id, { transcript: messages }) },
         })

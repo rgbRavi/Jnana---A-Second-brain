@@ -16,6 +16,7 @@ import { listStagedItems, listStagedNotes, reviewSummary } from '../../core/agen
 import type { AgentRun } from '../../core/ai/agent/agents'
 import { eventBus } from '../../lib/eventBus'
 import { useApproving } from '../../lib/approving'
+import { noteDisplayTitle } from '../../lib/noteTypes'
 import { plural } from '../../lib/plural'
 import { toast } from '../../lib/toast'
 import { showConfirmDialog } from '../../lib/dialog'
@@ -155,6 +156,11 @@ export function AgentRunMessage({ runId }: { runId: string }) {
   }
 
   const files = run.steps.flatMap((s, i) => (s.file ? [{ i, file: s.file }] : []))
+  // What was approved. `notes` holds live notes only, so waiting and trashed ones never show.
+  // Runs from before notes were recorded fall back to what sits in their folder.
+  const madeIds = new Set(run.steps.flatMap((s) => s.noteIds ?? []))
+  const approvedFolder = folder && folder.reviewExpiresAt == null ? folder : undefined
+  const approved = notes.filter((n) => (madeIds.size ? madeIds.has(n.id) : !!approvedFolder && n.folderId === approvedFolder.id))
   const askId = run.ask?.id ?? ''
   const answer = (choice: 'once' | 'always' | 'deny') => attempt(() => answerAsk(run.id, askId, choice), 'send your answer')
 
@@ -186,6 +192,27 @@ export function AgentRunMessage({ runId }: { runId: string }) {
           <span className={styles.filesHead}>Files</span>
           {files.map(({ i, file }) => (
             <FileRow key={i} runId={run.id} stepIndex={i} file={file} busy={live || run.status === 'waiting'} />
+          ))}
+        </div>
+      )}
+      {approved.length > 0 && (
+        <div className={styles.files} role="group" aria-label="Approved notes">
+          <div className={styles.file}>
+            <span className={styles.filesHead}>{plural(approved.length, 'note')} approved</span>
+            {approvedFolder && (
+              <div className={styles.actions}>
+                <button type="button" className={styles.btn} onMouseDown={keepFocus} title={`Show "${approvedFolder.name}" in the file explorer`}
+                  onClick={() => eventBus.emit('explorer:reveal', { folderId: approvedFolder.id, vaultId: approvedFolder.vaultId })}>Show folder</button>
+              </div>
+            )}
+          </div>
+          {approved.map((n) => (
+            <div key={n.id} className={styles.file}>
+              <span className={styles.fileName} title={noteDisplayTitle(n)}>{noteDisplayTitle(n)}</span>
+              <div className={styles.actions}>
+                <button type="button" className={styles.btn} onMouseDown={keepFocus} aria-label={`Open ${noteDisplayTitle(n)}`} onClick={() => eventBus.emit('note:navigate', n)}>Open</button>
+              </div>
+            </div>
           ))}
         </div>
       )}

@@ -189,6 +189,7 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
     if (call.staged.n >= OUTPUT_CAP) throw new Error(LIMIT_REACHED)
     call.staged.n++ // reserved now, so parallel emits can't pass the cap
     let title = base
+    let noteId: string | undefined
     /** Only Jnana's own writes can find the review folder gone; the plugin's wording never ends a run. */
     const store = async <T>(write: () => Promise<T>): Promise<T> => {
       try {
@@ -222,7 +223,7 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
         const folderId = await folder()
         for (let i = 2; ; i++) {
           try {
-            await store(() => createStagedNote(folderId, title, content, tags, kind))
+            noteId = (await store(() => createStagedNote(folderId, title, content, tags, kind))).id
             break
           } catch (e) {
             // Tauri invoke rejects with a plain string.
@@ -235,7 +236,7 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
       call.staged.n--
       throw new Error(e instanceof Error ? e.message : String(e))
     }
-    env.onOutput?.()
+    env.onOutput?.(noteId)
     return { title }
   }
 

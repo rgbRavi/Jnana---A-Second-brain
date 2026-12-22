@@ -19,6 +19,8 @@ export interface RunStep {
   label?: string
   /** The file a save_file call wrote, for Open / Undo on the run card. */
   file?: SavedFile
+  /** Notes this step left for review, so the run card can open them once approved. */
+  noteIds?: string[]
 }
 
 export interface AskRequest { id: string; permissionId: string; target?: Target; action: string; canAlways: boolean }

@@ -49,7 +49,7 @@ export interface ToolEnv {
   /** agent mode: the vault the run belongs to */
   vaultId?: string
   /** agent mode: an output item (agent, skill) was drafted; counted for the finish toast */
-  onOutput?: () => void
+  onOutput?: (noteId?: string) => void
 }
 
 export const STOPPED = 'The run was stopped.'

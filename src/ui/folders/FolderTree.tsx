@@ -117,8 +117,9 @@ interface EditState {
 let pendingReveal: string | null = null
 const revealListeners = new Set<() => void>()
 
-export function requestReveal(noteId: string | null): void {
-  pendingReveal = noteId
+/** `id` is a note's or a folder's. */
+export function requestReveal(id: string | null): void {
+  pendingReveal = id
   revealListeners.forEach((l) => l())
 }
 
@@ -146,25 +147,26 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
   useEffect(() => {
     if (!revealId) return
     const note = notes.find((n) => n.id === revealId)
-    if (!note) return // notes still loading — keep it pending
+    const target = note ? undefined : allFolders.find((f) => f.id === revealId)
+    if (!note && !target) return // still loading — keep it pending
     requestReveal(null)
-    if ((note.vaultId ?? DEFAULT_VAULT_ID) !== vaultId) {
-      toast.info('That note is in another vault.')
+    if ((note?.vaultId ?? target?.vaultId ?? DEFAULT_VAULT_ID) !== vaultId) {
+      toast.info(`That ${note ? 'note' : 'folder'} is in another vault.`)
       return
     }
-    let folder = note.folderId ? allFolders.find((f) => f.id === note.folderId) : undefined
+    let folder = target ?? (note?.folderId ? allFolders.find((f) => f.id === note.folderId) : undefined)
     while (folder) {
       setFolderExpanded(folder.id, true)
       const parentId: string | null = folder.parentId
       folder = parentId ? allFolders.find((f) => f.id === parentId) : undefined
     }
-    setFlashId(note.id)
+    setFlashId(revealId)
   }, [revealId, notes, allFolders, vaultId])
 
   useEffect(() => {
     if (!flashId) return
     document
-      .querySelector(`[data-note-row="${CSS.escape(flashId)}"]`)
+      .querySelector(`:is([data-note-row], [data-anchor="folder"])[data-anchor-key="${CSS.escape(flashId)}"]`)
       ?.scrollIntoView({ block: 'nearest' })
     const t = window.setTimeout(() => setFlashId(null), 1600)
     return () => window.clearTimeout(t)
@@ -522,7 +524,7 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
         <div
           data-anchor="folder"
           data-anchor-key={node.id}
-          className={`${styles.row} ${styles.folderRow}`}
+          className={`${styles.row} ${styles.folderRow} ${flashId === node.id ? styles.revealFlash : ''}`}
           style={{ paddingLeft: 8 + depth * INDENT }}
           onPointerDown={(e) => startDrag('folder', node.id, node.name, e)}
           onClick={() => toggleFolderExpanded(node.id)}

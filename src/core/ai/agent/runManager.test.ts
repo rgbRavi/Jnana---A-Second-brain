@@ -237,6 +237,22 @@ describe('runManager', () => {
     expect(getRuns().find((r) => r.id === third.id)!.status).toBe('running')
   })
 
+  it('records the notes a step made on that step', async () => {
+    m.runAgent.mockImplementationOnce(async (_c: unknown, _p: unknown, _h: unknown, _n: unknown, o: { onStep: (s: object) => void }) => {
+      const step = (tool: string) => o.onStep({ tool, thought: '', args: {}, result: '' })
+      ;(targetRef.v as StagedNoteTarget).onCreated({ id: 'n1' } as never)
+      step('create_note')
+      step('search_notes')
+      ;(filesRef.v as ToolEnv).onOutput!('n2')
+      ;(filesRef.v as ToolEnv).onOutput!() // an item, not a note
+      step('create_quiz')
+      return { answer: 'ok', steps: [], proposals: [], reasoning: '' }
+    })
+    await launchRun(KB, 'p', 'v', C)
+    await flush()
+    expect(getRuns()[0].steps.map((s) => s.noteIds)).toEqual([['n1'], undefined, ['n2']])
+  })
+
   describe('saved files', () => {
     const F = { path: 'C:/Code/hello.cpp', created: true, hash: 'h1' }
     const saveOne = () => m.runAgent.mockImplementationOnce(async (_c: unknown, _p: unknown, _h: unknown, _n: unknown, o: { onStep: (s: object) => void }) => {

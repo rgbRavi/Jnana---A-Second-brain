@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   runs: [] as unknown[],
   agents: [] as unknown[],
   folders: [] as unknown[],
+  notes: [] as unknown[],
   resumeRun: vi.fn(async () => undefined),
   answerAsk: vi.fn(async () => undefined),
   discardRun: vi.fn(async () => undefined),
@@ -23,7 +24,7 @@ const m = vi.hoisted(() => ({
 vi.mock('../../hooks/useAgentRuns', () => ({ useAgentRuns: () => m.runs }))
 vi.mock('../../hooks/useAgents', () => ({ useAgents: () => m.agents }))
 vi.mock('../../hooks/useFolders', () => ({ useFolders: () => ({ folders: m.folders }) }))
-vi.mock('../../context/NotesContext', () => ({ useNotesContext: () => ({ notes: [] }) }))
+vi.mock('../../context/NotesContext', () => ({ useNotesContext: () => ({ notes: m.notes }) }))
 vi.mock('../../core/ai/agent/runManager', () => ({ resumeRun: m.resumeRun, discardRun: m.discardRun, answerAsk: m.answerAsk, undoRunFile: m.undoRunFile }))
 vi.mock('../../core/apps', () => ({ openPath: m.openPath }))
 vi.mock('../../lib/toast', () => ({ toast: { error: m.toastError } }))
@@ -34,6 +35,7 @@ vi.mock('../editor/MarkdownLite', () => ({ MarkdownLite: ({ content }: { content
 
 import { AgentRunMessage } from './AgentRunMessage'
 import { whileApproving } from '../../lib/approving'
+import { eventBus } from '../../lib/eventBus'
 
 const agent = { id: 'a1', name: 'Knowledge base creator', icon: 'Bot', limits: { maxSteps: 10, maxNotes: 3 } }
 const run = (p: Partial<AgentRun>): AgentRun => ({
@@ -45,8 +47,51 @@ beforeEach(() => {
   vi.clearAllMocks()
   m.agents = [agent]
   m.folders = []
+  m.notes = []
   m.runs = []
   m.listStagedItems.mockResolvedValue([])
+})
+
+describe('AgentRunMessage: approved notes', () => {
+  const step = (noteIds?: string[]) => ({ tool: 'create_note', thought: '', at: 1, ...(noteIds && { noteIds }) })
+  const note = (id: string, folderId: string | null) => ({ id, title: `Note ${id}`, content: '', folderId, vaultId: 'v' })
+
+  it('opens each note, also one moved elsewhere since, and shows the folder', () => {
+    m.listStagedNotes.mockResolvedValue([])
+    m.folders = [{ id: 'f1', name: 'Topic', vaultId: 'v' }]
+    // n3 was never approved; "mine" is the user's own note, filed there later.
+    m.notes = [note('n1', 'f1'), note('n2', null), note('mine', 'f1')]
+    m.runs = [run({ reviewFolderId: 'f1', steps: [step(['n1']), step(['n2', 'n3'])] })]
+    const open = vi.fn(), reveal = vi.fn()
+    eventBus.on('note:navigate', open)
+    eventBus.on('explorer:reveal', reveal)
+    render(<AgentRunMessage runId="r1" />)
+    expect(screen.getByText('2 notes approved')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Open Note mine' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Note n2' }))
+    expect(open).toHaveBeenCalledWith(m.notes[1])
+    fireEvent.click(screen.getByRole('button', { name: 'Show folder' }))
+    expect(reveal).toHaveBeenCalledWith({ folderId: 'f1', vaultId: 'v' })
+    eventBus.off('note:navigate', open)
+    eventBus.off('explorer:reveal', reveal)
+  })
+
+  it('a run from before notes were recorded lists what is in its folder', () => {
+    m.listStagedNotes.mockResolvedValue([])
+    m.folders = [{ id: 'f1', name: 'Topic', vaultId: 'v' }]
+    m.notes = [note('n1', 'f1'), note('n2', null)]
+    m.runs = [run({ reviewFolderId: 'f1', steps: [step()] })]
+    render(<AgentRunMessage runId="r1" />)
+    expect(screen.getByText('1 note approved')).toBeTruthy()
+  })
+
+  it('shows nothing while the notes still wait', () => {
+    m.listStagedNotes.mockResolvedValue([])
+    m.folders = [{ id: 'f1', name: 'Topic', vaultId: 'v', reviewExpiresAt: 5 }]
+    m.runs = [run({ reviewFolderId: 'f1', steps: [step(['n1'])] })]
+    render(<AgentRunMessage runId="r1" />)
+    expect(screen.queryByRole('group', { name: 'Approved notes' })).toBeNull()
+  })
 })
 
 describe('AgentRunMessage', () => {

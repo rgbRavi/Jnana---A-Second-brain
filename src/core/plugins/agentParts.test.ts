@@ -439,10 +439,11 @@ describe('registerOutput', () => {
 
 describe('run.emit', () => {
   it('stages a plain note', async () => {
+    vi.mocked(createStagedNote).mockResolvedValueOnce({ id: 'n1' } as never)
     const t = emitting(output(), { title: 'Week', content: 'x', tags: ['a'] })
     expect(await t.go()).toBe('Week')
     expect(createStagedNote).toHaveBeenCalledWith('f1', 'Week', 'x', ['a'], undefined)
-    expect(t.onOutput).toHaveBeenCalledOnce()
+    expect(t.onOutput).toHaveBeenCalledExactlyOnceWith('n1')
   })
 
   it.each([new Error('A note titled "Week" already exists.'), 'A note titled "Week" already exists.'])(
