@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
-
+
 import type { MaybePromise, PreviewSpec, Validated } from '../core/ai/agent/outputRegistry'
 import type { ComponentType } from 'react'
 import type { Note } from '../types'
