@@ -5,18 +5,26 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(() => Promise.resolve(null)) }))
+vi.mock('../agentRuns', async (original) => ({
+  ...(await original<object>()),
+  createStagedNote: vi.fn(async () => ({})),
+  createStagedItem: vi.fn(async () => ({})),
+}))
 vi.mock('../../lib/pluginLog', async (original) => ({ ...(await original<object>()), pluginLog: vi.fn() }))
 
-import { makePluginAgentParts, MAX_RESULT_CHARS, RUN_TIMEOUT_MS, type AgentPartsHost } from './agentParts'
+import { makePluginAgentParts, MAX_RESULT_CHARS, PART_TIMEOUT_MS, RUN_TIMEOUT_MS, sanitizePreview, type AgentPartsHost } from './agentParts'
+import { createStagedItem, createStagedNote } from '../agentRuns'
+import { findOutput, listOutputs } from '../ai/agent/outputRegistry'
 import { makePluginNotesApi } from './notesApi'
 import { makePluginMediaApi } from './mediaApi'
 import { resetPluginBudget } from './guard'
+import { FatalToolError } from '../ai/agent/tools'
 import { buildTools, findTool, listTools, STOPPED, type ToolEnv } from '../ai/agent/toolRegistry'
 import { findPermission, listPermissions } from '../ai/agent/permissions'
 import type { ToolContext } from '../ai/agent/tools'
 import { pluginLog } from '../../lib/pluginLog'
 import { setActiveVaultId } from '../../lib/activeVault'
-import type { PluginAgentTool } from '../../lib/pluginApi'
+import type { PluginAgentDraft, PluginAgentOutput, PluginAgentRun, PluginAgentTool } from '../../lib/pluginApi'
 import type { AiConfig, Note } from '../../types'
 
 const ID = 'com.acme.weather'
@@ -146,6 +154,22 @@ describe('registerPermission', () => {
     api.registerPermission({ id: 'p0', label: 'x', action: 'x' })
     expect(listPermissions()).toHaveLength(before + 10)
     expect(warns()).toHaveLength(5)
+  })
+})
+
+describe('F1 / F2: permissions and targets', () => {
+  it('refuses a targetLabel whose action has no {target}', () => {
+    parts().api.registerPermission({ id: 'lookup', label: 'Look up', action: 'look up', targetLabel: 'city' })
+    expect(findPermission(`${ID}.lookup`)).toBeUndefined()
+    expect(warns()[0][1]).toContain('action must contain {target}')
+  })
+
+  it('refuses a targetArg for a permission without targets', () => {
+    const { api } = parts()
+    api.registerPermission({ id: 'go', label: 'Go', action: 'go' })
+    api.registerTool(tool({ permissions: [{ id: 'go', targetArg: 'city' }] }))
+    expect(findTool(KEY)).toBeUndefined()
+    expect(warns()[0][1]).toContain('permission "go" has no targets')
   })
 })
 
@@ -316,5 +340,258 @@ describe('writes during a call', () => {
     await new Promise((r) => setTimeout(r))
     vi.mocked(invoke).mockResolvedValue({ title: 't' })
     await expect(notes.create('t')).resolves.toBeDefined()
+  })
+})
+
+const REFUSED = 'Use run.emit while an agent is using your tool, so the user can review it first.'
+
+const output = (over: Partial<PluginAgentOutput> = {}): PluginAgentOutput => ({
+  id: 'digest', label: 'Digests', summary: 'Weekly digests', tool: 'forecast', storage: { note: null }, ...over,
+})
+const item = (over: Partial<PluginAgentOutput> = {}) =>
+  output({ id: 'deck', storage: 'item', approve: () => {}, ...over })
+const staged = () => ({ folder: vi.fn(async () => 'f1'), maxNotes: 5, written: () => 0, onCreated: vi.fn() })
+const fail = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/** A tool with output `o` whose run emits `draft` and returns the title or the error. */
+function emitting(o: PluginAgentOutput, draft: PluginAgentDraft, host: Partial<AgentPartsHost> = {}) {
+  const p = parts(host)
+  const run = vi.fn((_a: unknown, r: PluginAgentRun) => r.emit(o.id, draft).then((x) => x.title, fail))
+  p.api.registerTool(tool({ run }))
+  p.api.registerOutput(o)
+  const onOutput = vi.fn()
+  const target = staged()
+  const built = build({ staged: target, onOutput })
+  return { p, run, onOutput, target, go: () => built.run({}, ctx()) }
+}
+
+describe('registerOutput', () => {
+  it('adds an output named after the plugin, and dispose removes it', () => {
+    const p = parts()
+    p.api.registerTool(tool())
+    p.api.registerOutput(output())
+    expect(findOutput(`${ID}.digest`)).toMatchObject({ tool: KEY, source: 'Weather', icon: 'Bot', storage: { note: null } })
+    p.dispose()
+    expect(findOutput(`${ID}.digest`)).toBeUndefined()
+  })
+
+  it.each<[string, Partial<PluginAgentOutput>]>([
+    ['an item without approve', { storage: 'item' }],
+    ["storage 'action'", { storage: 'action' as never }],
+    ['an unknown tool', { tool: 'nope' }],
+    ['a dotted id', { id: 'a.b' }],
+    ['a long label', { label: 'x'.repeat(41) }],
+    ['a long summary', { summary: 'x'.repeat(121) }],
+  ])('refuses %s', (_why, over) => {
+    const { api } = parts()
+    api.registerTool(tool())
+    const before = listOutputs().length
+    api.registerOutput(output(over))
+    expect(listOutputs()).toHaveLength(before)
+    expect(warns()).toHaveLength(1)
+  })
+
+  it('refuses a second output for a tool, and an 11th output', () => {
+    const { api } = parts()
+    const before = listOutputs().length
+    api.registerTool(tool())
+    api.registerOutput(output())
+    api.registerOutput(output({ id: 'other' }))
+    expect(listOutputs()).toHaveLength(before + 1)
+    for (let i = 1; i < 11; i++) {
+      api.registerTool(tool({ id: `t${i}` }))
+      api.registerOutput(output({ id: `o${i}`, tool: `t${i}` }))
+    }
+    expect(listOutputs()).toHaveLength(before + 10)
+  })
+})
+
+describe('run.emit', () => {
+  it('stages a plain note', async () => {
+    const t = emitting(output(), { title: 'Week', content: 'x', tags: ['a'] })
+    expect(await t.go()).toBe('Week')
+    expect(createStagedNote).toHaveBeenCalledWith('f1', 'Week', 'x', ['a'], undefined)
+    expect(t.onOutput).toHaveBeenCalledOnce()
+  })
+
+  it.each([new Error('A note titled "Week" already exists.'), 'A note titled "Week" already exists.'])(
+    'adds a number to a taken title (%o)',
+    async (rejection) => {
+      vi.mocked(createStagedNote).mockRejectedValueOnce(rejection)
+      expect(await emitting(output(), { title: 'Week' }).go()).toBe('Week (2)')
+      expect(createStagedNote).toHaveBeenLastCalledWith('f1', 'Week (2)', '', [], undefined)
+    },
+  )
+
+  it('gives up after (5)', async () => {
+    for (let i = 0; i < 5; i++) vi.mocked(createStagedNote).mockRejectedValueOnce('already exists')
+    const t = emitting(output(), { title: 'Week' })
+    expect(await t.go()).toBe('already exists')
+    expect(createStagedNote).toHaveBeenCalledTimes(5)
+    expect(vi.mocked(createStagedNote).mock.calls[4][1]).toBe('Week (5)')
+    expect(t.onOutput).not.toHaveBeenCalled()
+  })
+
+  it('stages an item after validate', async () => {
+    const validate = vi.fn(async () => ({ ok: true as const, value: { cards: 2 } }))
+    const t = emitting(item({ validate }), { title: 'Deck', payload: { cards: '2' } })
+    expect(await t.go()).toBe('Deck')
+    expect(validate).toHaveBeenCalledWith({ cards: '2' })
+    expect(createStagedItem).toHaveBeenCalledWith('f1', `${ID}.deck`, 'Deck', { cards: 2 })
+  })
+
+  it('an invalid payload stages nothing', async () => {
+    const t = emitting(item({ validate: () => ({ ok: false, error: 'no cards' }) }), { title: 'Deck' })
+    expect(await t.go()).toBe('no cards')
+    expect(createStagedItem).not.toHaveBeenCalled()
+    expect(t.target.folder).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, PluginAgentOutput, PluginAgentDraft, string]>([
+    ['an empty title', output(), { title: '  ' }, 'A draft needs a title.'],
+    ['a huge draft', output(), { title: 'x', content: 'x'.repeat(1_000_000) }, 'That draft is too big.'],
+    ["someone else's note kind", output({ storage: { note: 'quiz' } }), { title: 'x' }, 'This plugin has no note type called "quiz".'],
+  ])('refuses %s', async (_why, o, draft, message) => {
+    expect(await emitting(o, draft).go()).toBe(message)
+    expect(createStagedNote).not.toHaveBeenCalled()
+  })
+
+  it("refuses another tool's output and an unknown one", async () => {
+    const { api } = parts()
+    api.registerTool(tool({
+      id: 'other',
+      run: async (_a, r) => [await r.emit('digest', { title: 'x' }).catch(fail), await r.emit('nope', { title: 'x' }).catch(fail)].join('|'),
+    }))
+    api.registerTool(tool())
+    api.registerOutput(output())
+    expect(await build({ staged: staged() }, `${ID}.other`).run({}, ctx()))
+      .toBe('This tool has no output called "digest".|This tool has no output called "nope".')
+    expect(createStagedNote).not.toHaveBeenCalled()
+  })
+
+  it('refuses an emit after the call has ended', async () => {
+    let kept: PluginAgentRun | undefined
+    const { api } = parts()
+    api.registerTool(tool({ run: (_a, r) => ((kept = r), 'done') }))
+    api.registerOutput(output())
+    await call({ staged: staged() })
+    await expect(kept!.emit('digest', { title: 'x' })).rejects.toThrow('This tool call has already ended.')
+    expect(createStagedNote).not.toHaveBeenCalled()
+  })
+
+  it('stops at the cap before doing the work', async () => {
+    const t = emitting(output(), { title: 'Week' })
+    for (let i = 0; i < 5; i++) await t.go()
+    expect(await t.go()).toBe('Limit reached (5). Stop creating these and give your final answer.')
+    expect(t.run).toHaveBeenCalledTimes(5)
+  })
+
+  it('holds the cap inside one call too', async () => {
+    const { api } = parts()
+    api.registerTool(tool({
+      run: async (_a, r) => {
+        const all = await Promise.all(Array.from({ length: 6 }, () => r.emit('digest', { title: 'x' }).then(() => 'ok', () => 'no')))
+        return all.join()
+      },
+    }))
+    api.registerOutput(output())
+    expect(await call({ staged: staged() })).toBe('ok,ok,ok,ok,ok,no')
+    expect(createStagedNote).toHaveBeenCalledTimes(5)
+  })
+
+  it('a missing review folder ends the run', async () => {
+    vi.mocked(createStagedNote).mockRejectedValueOnce('The review folder no longer exists, so the note was not created.')
+    const t = emitting(output(), { title: 'Week' }) // the plugin catches the error and returns text
+    await expect(t.go()).rejects.toThrow(FatalToolError)
+  })
+})
+
+describe('output parts run by the host', () => {
+  const register = (over: Partial<PluginAgentOutput>) => {
+    const p = parts()
+    p.api.registerTool(tool())
+    p.api.registerOutput(item(over))
+    return { p, out: findOutput(`${ID}.deck`)! }
+  }
+
+  it('validate, preview and approve time out, built-ins too', async () => {
+    vi.useFakeTimers()
+    const hang = () => new Promise<never>(() => {})
+    const { out } = register({ validate: hang, preview: hang, approve: hang })
+    const results = Promise.all([out.validate!(1), out.preview!(1), out.approve!(1)].map((r) => (r as Promise<unknown>).catch(fail)))
+    await vi.advanceTimersByTimeAsync(PART_TIMEOUT_MS)
+    expect(await results).toEqual(Array(3).fill('it took too long.'))
+    expect(PART_TIMEOUT_MS).toBe(10_000)
+  })
+
+  it('without validate or preview, the payload passes and the preview is empty', async () => {
+    const { out } = register({})
+    expect(await out.validate!({ a: 1 })).toEqual({ ok: true, value: { a: 1 } })
+    expect(await out.preview!({ a: 1 })).toEqual({ type: 'fields', rows: [] })
+  })
+
+  it('allows direct writes while approving, even with a run in flight', async () => {
+    const notes = makePluginNotesApi(ID)
+    let finish = () => {}
+    let during: Promise<unknown> | undefined
+    const { p, out } = register({
+      approve: () => {
+        during = notes.create('t')
+        return new Promise<void>((r) => (finish = r))
+      },
+    })
+    let settle = () => {}
+    p.api.registerTool(tool({ id: 'slow', run: () => new Promise((r) => (settle = () => r('done'))) }))
+    const running = build({}, `${ID}.slow`).run({}, ctx())
+    await expect(notes.create('t')).rejects.toThrow(REFUSED)
+    vi.mocked(invoke).mockResolvedValue({ title: 't' })
+    const approving = out.approve!(1)
+    await expect(during).resolves.toBeDefined()
+    finish()
+    await approving
+    await expect(notes.create('t')).rejects.toThrow(REFUSED)
+    settle()
+    await running
+  })
+
+  it('dispose releases a call that never settled, and it cannot lower a new count (F3)', async () => {
+    const notes = makePluginNotesApi(ID)
+    const settlers: Array<() => void> = []
+    const hang = () => {
+      const p = parts()
+      p.api.registerTool(tool({ run: () => new Promise((r) => settlers.push(() => r('late'))) }))
+      return { p, result: call() }
+    }
+    const old = hang()
+    old.p.dispose()
+    await old.result
+    vi.mocked(invoke).mockResolvedValue({ title: 't' })
+    await expect(notes.create('t')).resolves.toBeDefined()
+    const fresh = hang()
+    settlers[0]()
+    await new Promise((r) => setTimeout(r))
+    await expect(notes.create('t')).rejects.toThrow(REFUSED)
+    settlers[1]()
+    await fresh.result
+    await expect(notes.create('t')).resolves.toBeDefined()
+  })
+})
+
+describe('sanitizePreview', () => {
+  it('keeps markdown and fields, with strings only', () => {
+    expect(sanitizePreview({ type: 'markdown', text: 'hi', extra: 1 })).toEqual({ type: 'markdown', text: 'hi' })
+    expect(sanitizePreview({ type: 'fields', rows: [{ label: 'n', value: 3 }, null] }))
+      .toEqual({ type: 'fields', rows: [{ label: 'n', value: '3' }, { label: '', value: '' }] })
+  })
+
+  it('caps rows and text', () => {
+    const rows = sanitizePreview({ type: 'fields', rows: Array(60).fill({ label: 'a', value: 'x'.repeat(30_000) }) })
+    expect(rows.type === 'fields' && [rows.rows.length, rows.rows[0].value.length]).toEqual([50, 20_000])
+    const md = sanitizePreview({ type: 'markdown', text: 'x'.repeat(30_000) })
+    expect(md.type === 'markdown' && md.text.length).toBe(20_000)
+  })
+
+  it.each([{ type: 'noteView' }, null, 'x', { type: 'html', text: '<b>' }])('turns %o into empty fields', (raw) => {
+    expect(sanitizePreview(raw)).toEqual({ type: 'fields', rows: [] })
   })
 })

@@ -212,6 +212,36 @@ describe('approveReviewItems', () => {
   })
 })
 
+describe('approveReviewItems: plugin outputs', () => {
+  const item = (kind: string) => ({ id: '1', folderId: 'f', kind, title: 'Deck', payload: '{}', createdAt: 1 })
+  const listing = (kind: string) =>
+    mock.mockImplementation(async (cmd: string) => (cmd === 'list_staged_items' ? [item(kind)] : undefined))
+
+  it('awaits an async validate and approve', async () => {
+    const order: string[] = []
+    const later = () => new Promise((r) => setTimeout(r))
+    const off = registerOutput({
+      id: 'test.async', label: 'Async', summary: '', icon: 'Bot', tool: 'make_async', storage: 'item',
+      validate: async () => { await later(); order.push('validate'); return { ok: true, value: 2 } },
+      approve: async (v) => { await later(); order.push(`approve ${v}`) },
+    })
+    listing('test.async')
+    await approveReviewItems('f', async () => order.push('then'))
+    off()
+    expect(order).toEqual(['validate', 'approve 2', 'then'])
+  })
+
+  it('refuses an item whose plugin is not running, and keeps it', async () => {
+    listing('com.gone.deck')
+    const then = vi.fn(async () => undefined)
+    await expect(approveReviewItems('f', then)).rejects.toThrow(
+      `"Deck" can't be approved: the plugin that made it isn't running. Turn it on, or discard the item.`,
+    )
+    expect(then).not.toHaveBeenCalled()
+    expect(mock).not.toHaveBeenCalledWith('delete_staged_item', expect.anything())
+  })
+})
+
 describe('reviewSummary', () => {
   it('lists kinds in order, quiz notes as quizzes', () => {
     const n = (kind?: string) => ({ kind }) as Note

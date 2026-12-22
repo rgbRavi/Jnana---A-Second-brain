@@ -59,8 +59,10 @@ export async function approveReviewItems(folderId: string, then?: () => Promise<
 async function approveItems(folderId: string): Promise<void> {
   for (const item of await listStagedItems(folderId)) {
     const out = findOutput(item.kind)
-    const v = out?.validate?.(JSON.parse(item.payload))
-    if (!out?.approve || !v) throw new Error(`"${item.title}" can't be approved: unknown kind ${item.kind}.`)
+    const v = await out?.validate?.(JSON.parse(item.payload))
+    if (!out?.approve || !v) {
+      throw new Error(`"${item.title}" can't be approved: the plugin that made it isn't running. Turn it on, or discard the item.`)
+    }
     if (!v.ok) throw new Error(`"${item.title}" can't be approved: ${v.error}`)
     await out.approve(v.value)
     await deleteStagedItem(item.id, folderId)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
-
+
+import type { MaybePromise, PreviewSpec, Validated } from '../core/ai/agent/outputRegistry'
 import type { ComponentType } from 'react'
 import type { Note } from '../types'
 import type { NoteMedia } from '../core/markdown/noteMedia'
@@ -280,10 +281,27 @@ export interface PluginAgentPermission {
   targetLabel?: string
 }
 
+export interface PluginAgentOutput {
+  id: string
+  label: string
+  summary: string
+  /** lucide name from the agent icon set; unknown names fall back */
+  icon?: string
+  /** local id of this plugin's tool that makes it */
+  tool: string
+  /** a note of this kind (null = plain note), or an item only this plugin understands */
+  storage: { note: string | null } | 'item'
+  validate?(payload: unknown): MaybePromise<Validated>
+  preview?(value: unknown): MaybePromise<PreviewSpec>
+  /** items only, required: what approving does */
+  approve?(value: unknown): MaybePromise<void>
+}
+
 /** Add parts to Jnana's agents. A refused part is logged, never thrown. */
 export interface PluginAiApi {
   registerTool(tool: PluginAgentTool): void
   registerPermission(p: PluginAgentPermission): void
+  registerOutput(output: PluginAgentOutput): void
 }
 
 export interface PluginContext {

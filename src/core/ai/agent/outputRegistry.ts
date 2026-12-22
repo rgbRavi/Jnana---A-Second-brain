@@ -7,6 +7,7 @@ export type PreviewSpec =
   | { type: 'markdown'; text: string }
   | { type: 'fields'; rows: { label: string; value: string }[] }
   | { type: 'noteView' }
+export type MaybePromise<T> = T | Promise<T>
 export type Validated = { ok: true; value: unknown } | { ok: false; error: string }
 
 export interface OutputPart {
@@ -21,9 +22,11 @@ export interface OutputPart {
   tool: string
   storage: { note: string | null } | 'item' | 'action'
   /** items only */
-  validate?(payload: unknown): Validated
-  preview?(value: unknown): PreviewSpec
+  validate?(payload: unknown): MaybePromise<Validated>
+  preview?(value: unknown): MaybePromise<PreviewSpec>
   approve?(value: unknown): Promise<void>
+  /** the plugin's name; absent for Jnana's own */
+  source?: string
 }
 
 export const OUTPUT_CAP = 5

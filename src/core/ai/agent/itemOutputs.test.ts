@@ -63,7 +63,7 @@ describe('item outputs', () => {
   beforeEach(() => vi.clearAllMocks())
   it('agent approve re-validates and saves as a new user agent, no permission rows', async () => {
     const o = findOutput('jnana.agent')!
-    const v = o.validate!({ ...good, id: 'user:x', source: 'builtin', limits: { maxSteps: 20 } })
+    const v = await o.validate!({ ...good, id: 'user:x', source: 'builtin', limits: { maxSteps: 20 } })
     expect(v.ok).toBe(true)
     await o.approve!((v as { value: unknown }).value)
     expect(saveUserAgent).toHaveBeenCalledWith(expect.objectContaining({ id: '', source: 'user', name: 'Helper' }))
@@ -77,7 +77,7 @@ describe('item outputs', () => {
   })
   it('skill approve saves a skill preset without agents', async () => {
     const o = findOutput('jnana.skill')!
-    expect(o.validate!({ name: 'S', body: '' }).ok).toBe(false)
+    expect((await o.validate!({ name: 'S', body: '' })).ok).toBe(false)
     await o.approve!({ name: 'S', description: 'd', body: 'b' })
     const arg = vi.mocked(savePreset).mock.calls[0][0]
     expect(arg).toMatchObject({ kind: 'skill', name: 'S', description: 'd', body: 'b' })

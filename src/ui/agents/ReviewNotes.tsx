@@ -20,7 +20,7 @@ import {
   listStagedNotes,
   titleClashes,
 } from '../../core/agentRuns'
-import { findOutput } from '../../core/ai/agent/outputRegistry'
+import { findOutput, type PreviewSpec } from '../../core/ai/agent/outputRegistry'
 import { agentIcon } from './agentIcon'
 import { StagedItemPreview } from './StagedItemPreview'
 import { isRunActive } from '../../core/ai/agent/runManager'
@@ -35,6 +35,9 @@ import { NoteModal } from '../NoteModal'
 import styles from './ReviewNotes.module.css'
 
 export const APPROVE_WAIT = 'Wait for the run to finish (or cancel it) before approving.'
+
+const NO_PREVIEW: PreviewSpec = { type: 'fields', rows: [{ label: 'Details', value: 'This item can no longer be previewed.' }] }
+const LOADING: PreviewSpec = { type: 'markdown', text: 'Loading preview…' }
 
 /** Approve a review folder, confirming first if staged titles clash with live notes. */
 export async function approveFolder(folder: Folder, live: Note[]): Promise<boolean> {
@@ -145,15 +148,25 @@ export function ReviewNotes({ folder }: { folder: Folder }) {
     }
   }
 
-  const itemSpec = openItem && (() => {
-    try {
+  // A plugin's preview can be async; keyed on the item so a late or old result never shows.
+  const [preview, setPreview] = useState<{ item: StagedItem; spec: PreviewSpec } | null>(null)
+  useEffect(() => {
+    if (!openItem) return
+    let ignore = false
+    const build = async () => {
       const out = findOutput(openItem.kind)
-      const v = out?.validate?.(JSON.parse(openItem.payload))
+      const v = await out?.validate?.(JSON.parse(openItem.payload))
       return v?.ok ? out?.preview?.(v.value) : undefined
-    } catch {
-      return undefined
     }
-  })()
+    void build()
+      .catch((e) => void log.warn('Preview staged item failed', e))
+      .then((spec) => {
+        if (!ignore) setPreview({ item: openItem, spec: spec || NO_PREVIEW })
+      })
+    return () => {
+      ignore = true
+    }
+  }, [openItem])
 
   return (
     <div className={styles.list}>
@@ -187,7 +200,7 @@ export function ReviewNotes({ folder }: { folder: Folder }) {
       {openItem && (
         <StagedItemPreview
           title={openItem.title}
-          spec={itemSpec ?? { type: 'fields', rows: [{ label: 'Details', value: 'This item can no longer be previewed.' }] }}
+          spec={preview?.item === openItem ? preview.spec : LOADING}
           approveDisabledReason={blocked}
           onDiscard={() => void discardItem(openItem)}
           onApproveFolder={() => void approveFolder(folder, live).then((ok) => { if (ok) setOpenItem(null) })}

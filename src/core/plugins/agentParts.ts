@@ -4,14 +4,18 @@
 // The host side of `ctx.ai`: checks what a plugin registers, puts it in the agent
 // registries, and runs the plugin's functions under a stop, a timeout and a cap.
 
-import type { PluginAgentPermission, PluginAgentRun, PluginAgentTool, PluginAiApi } from '../../lib/pluginApi'
+import type {
+  PluginAgentDraft, PluginAgentOutput, PluginAgentPermission, PluginAgentRun, PluginAgentTool, PluginAiApi,
+} from '../../lib/pluginApi'
 import { noteInVault } from '../../lib/activeVault'
 import { pluginLog } from '../../lib/pluginLog'
-import { findTool, registerTool, STOPPED, type ToolEnv } from '../ai/agent/toolRegistry'
+import { createStagedItem, createStagedNote } from '../agentRuns'
+import { OUTPUT_CAP, registerOutput, type PreviewSpec, type Validated } from '../ai/agent/outputRegistry'
+import { findTool, registerTool, STOPPED, toolKey, type ToolEnv } from '../ai/agent/toolRegistry'
 import { registerPermission, ToolInputError } from '../ai/agent/permissions'
-import type { ToolContext } from '../ai/agent/tools'
+import { FatalToolError, type ToolContext } from '../ai/agent/tools'
 import { chargePluginCall, guard } from './guard'
-import { countAgentCall } from './agentCalls'
+import { countAgentCall, countApproval } from './agentCalls'
 import { matchNotes } from './notesApi'
 
 export { isInAgentCall } from './agentCalls'
@@ -24,6 +28,10 @@ export const MAX_EMIT_CHARS = 1_000_000
 export const MAX_TARGET_CHARS = 200
 
 const MAX_TOOLS = 20
+const MAX_OUTPUTS = 10
+const MAX_PREVIEW_ROWS = 50
+const MAX_PREVIEW_CHARS = 20_000
+const LIMIT_REACHED = `Limit reached (${OUTPUT_CAP}). Stop creating these and give your final answer.`
 const MAX_PERMISSIONS = 10
 const LOCAL_ID = /^[a-z0-9_-]{1,40}$/
 const TURNED_OFF = 'its plugin was turned off.'
@@ -46,11 +54,34 @@ const badText = (what: string, value: unknown, max: number): string | undefined 
       ? `${what} is over ${max} characters`
       : undefined
 
+/** A plugin's preview, cut down to what the review card can safely show. */
+export function sanitizePreview(raw: unknown): PreviewSpec {
+  const r = (raw ?? {}) as { type?: unknown; text?: unknown; rows?: unknown }
+  const cut = (v: unknown) => String(v ?? '').slice(0, MAX_PREVIEW_CHARS)
+  if (r.type === 'markdown' && typeof r.text === 'string') return { type: 'markdown', text: cut(r.text) }
+  const rows = r.type === 'fields' && Array.isArray(r.rows) ? r.rows.slice(0, MAX_PREVIEW_ROWS) : []
+  return { type: 'fields', rows: rows.map((row) => ({ label: cut(row?.label), value: cut(row?.value) })) }
+}
+
+/** What one call of a tool may still do. */
+interface Call {
+  toolId: string
+  /** drafts this tool has staged in this run, shared by its calls */
+  staged: { n: number }
+  ended: boolean
+  /** why the whole run must stop, once the plugin's function is done */
+  fatal?: string
+}
+
 export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; dispose(): void } {
   const { pluginId } = host
   const gone = new AbortController()
   const toolIds = new Set<string>()
-  const permissionIds = new Set<string>()
+  /** id -> does it have targets */
+  const permissionIds = new Map<string, boolean>()
+  const outputs = new Map<string, { toolId: string; storage: PluginAgentOutput['storage']; check(payload: unknown): Promise<Validated> }>()
+  /** this instance's share of the in-flight count */
+  let held = 0
   const offs: Array<() => void> = []
 
   /** The id to store, or undefined when the plugin may not use `id`. */
@@ -87,10 +118,17 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
       signal?.addEventListener('abort', onStop)
       gone.signal.addEventListener('abort', onGone)
       if (timeoutMs) timer = setTimeout(() => fail('it took too long.'), timeoutMs)
-      if (countsAsRun) countAgentCall(pluginId, 1)
+      if (countsAsRun) {
+        held++
+        countAgentCall(pluginId, 1)
+      }
       new Promise<T>((r) => r(fn()))
         .finally(() => {
-          if (countsAsRun) countAgentCall(pluginId, -1)
+          // After dispose the count was already released; a newer instance's isn't ours to lower.
+          if (countsAsRun && !gone.signal.aborted) {
+            held--
+            countAgentCall(pluginId, -1)
+          }
         })
         .then(
           (value) => {
@@ -105,7 +143,65 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
     })
   }
 
-  function agentRun(env: ToolEnv & { vaultId: string }, ctx: ToolContext): PluginAgentRun {
+  async function emit(env: ToolEnv, call: Call, outputId: string, draft: PluginAgentDraft): Promise<{ title: string }> {
+    const live = () => {
+      if (call.ended || env.signal?.aborted || gone.signal.aborted) throw new Error('This tool call has already ended.')
+    }
+    live()
+    const id = fullId(outputId)
+    const out = id ? outputs.get(id) : undefined
+    if (!id || !out || out.toolId !== call.toolId) throw new Error(`This tool has no output called "${outputId}".`)
+    // A copy, so what was checked is what gets staged.
+    const json = JSON.stringify(draft) ?? 'null'
+    if (json.length > MAX_EMIT_CHARS) throw new Error('That draft is too big.')
+    const d = (JSON.parse(json) ?? {}) as PluginAgentDraft
+    const base = typeof d.title === 'string' ? d.title.trim() : ''
+    if (!base) throw new Error('A draft needs a title.')
+    const target = env.staged
+    if (!target) throw new Error('This run has no review folder.')
+    if (call.staged.n >= OUTPUT_CAP) throw new Error(LIMIT_REACHED)
+    call.staged.n++ // reserved now, so parallel emits can't pass the cap
+    let title = base
+    try {
+      /** The folder is made on first use, so only once there is something to put in it. */
+      const folder = async () => {
+        const folderId = await target.folder()
+        live()
+        return folderId
+      }
+      if (out.storage === 'item') {
+        const checked = await out.check(d.payload ?? null)
+        if (!checked.ok) throw new Error(checked.error)
+        live()
+        await createStagedItem(await folder(), id, title, checked.value)
+      } else {
+        const kind = out.storage.note ?? undefined
+        if (kind && !host.ownsNoteKind(kind)) throw new Error(`This plugin has no note type called "${kind}".`)
+        const content = String(d.content ?? '')
+        const tags = Array.isArray(d.tags) ? d.tags.map(String).filter(Boolean) : []
+        const folderId = await folder()
+        for (let i = 2; ; i++) {
+          try {
+            await createStagedNote(folderId, title, content, tags, kind)
+            break
+          } catch (e) {
+            // Tauri invoke rejects with a plain string.
+            if (i > 5 || !(e instanceof Error ? e.message : String(e)).includes('already exists')) throw e
+            title = `${base} (${i})`
+          }
+        }
+      }
+    } catch (e) {
+      call.staged.n--
+      const message = e instanceof Error ? e.message : String(e)
+      if (message.includes('no longer exists')) call.fatal = message
+      throw new Error(message)
+    }
+    env.onOutput?.()
+    return { title }
+  }
+
+  function agentRun(env: ToolEnv & { vaultId: string }, ctx: ToolContext, call: Call): PluginAgentRun {
     const inVault = () => ctx.notes.filter((n) => noteInVault(n, env.vaultId))
     const read = <T>(pick: () => T) => guard(pluginId, 'reads', async () => pick())
     return {
@@ -123,16 +219,17 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
           }
         : undefined,
       signal: env.signal ?? new AbortController().signal,
-      emit: (outputId) =>
-        guard(pluginId, 'writes', () => Promise.reject(new Error(`This tool has no output called "${outputId}".`))),
+      emit: (outputId, draft) => guard(pluginId, 'writes', () => emit(env, call, outputId, draft)),
     }
   }
 
-  async function runTool(tool: PluginAgentTool, args: Record<string, unknown>, env: ToolEnv, ctx: ToolContext): Promise<string> {
+  async function runTool(
+    tool: PluginAgentTool, call: Call, args: Record<string, unknown>, env: ToolEnv, ctx: ToolContext,
+  ): Promise<string> {
     const { vaultId } = env
     if (!vaultId) return 'This tool needs an open vault.'
     try {
-      const result = await callPlugin(() => tool.run(args, agentRun({ ...env, vaultId }, ctx)), {
+      const result = await callPlugin(() => tool.run(args, agentRun({ ...env, vaultId }, ctx, call)), {
         signal: env.signal,
         timeoutMs: host.trusted ? undefined : RUN_TIMEOUT_MS,
       })
@@ -143,6 +240,10 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
       if (message === STOPPED) return STOPPED
       pluginLog('error', `Agent tool "${tool.id}" failed: ${message}`, pluginId)
       return `Tool failed: ${message}`
+    } finally {
+      call.ended = true
+      // Even if the plugin caught the error: this run has nowhere to put anything.
+      if (call.fatal) throw new FatalToolError(call.fatal)
     }
   }
 
@@ -167,6 +268,7 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
       if (!permissionId || !permissionIds.has(permissionId)) {
         return refuse(part, `permission "${String(p.id)}" isn't one this plugin registered`)
       }
+      if (p.targetArg && !permissionIds.get(permissionId)) return refuse(part, `permission "${p.id}" has no targets`)
       needs.push({ id: permissionId, targetArg: p.targetArg })
     }
 
@@ -193,10 +295,15 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
               }
             : undefined,
         })),
-        make: (env) =>
-          env.mode === 'agent'
-            ? { def: { name, description, parameters: own.parameters }, run: (args, ctx) => runTool(own, args, env, ctx) }
-            : null,
+        make: (env) => {
+          if (env.mode !== 'agent') return null
+          const staged = { n: 0 } // per run
+          return {
+            def: { name, description, parameters: own.parameters },
+            run: async (args, ctx) =>
+              staged.n >= OUTPUT_CAP ? LIMIT_REACHED : runTool(own, { toolId: id, staged, ended: false }, args, env, ctx),
+          }
+        },
       }),
     )
     name = findTool(id)!.name
@@ -215,6 +322,7 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
       badText('action', action, 120) ??
       (targetLabel === undefined ? undefined : badText('targetLabel', targetLabel, 40))
     if (bad) return refuse(part, bad)
+    if (targetLabel !== undefined && !action.includes('{target}')) return refuse(part, 'action must contain {target}')
     offs.push(
       registerPermission({
         id,
@@ -224,7 +332,61 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
         describe: (target) => `${action.split('{target}').join(target ?? targetLabel ?? '')} (${host.name} plugin)`,
       }),
     )
-    permissionIds.add(id)
+    permissionIds.set(id, !!targetLabel)
+  }
+
+  function addOutput(o: PluginAgentOutput): void {
+    const part = `output "${String(o?.id)}"`
+    const id = fullId(o?.id)
+    if (!id) return refuse(part, 'its id must be 1-40 of a-z, 0-9, _ or -')
+    if (outputs.has(id)) return refuse(part, 'already registered')
+    if (outputs.size >= MAX_OUTPUTS) return refuse(part, `more than ${MAX_OUTPUTS} outputs`)
+    const bad = badText('label', o.label, 40) ?? badText('summary', o.summary, 120)
+    if (bad) return refuse(part, bad)
+    const toolId = fullId(o.tool)
+    if (!toolId || !toolIds.has(toolId)) return refuse(part, `tool "${String(o.tool)}" isn't one this plugin registered`)
+    if ([...outputs.values()].some((other) => other.toolId === toolId)) return refuse(part, 'that tool already has an output')
+    const item = o.storage === 'item'
+    const kind = (o.storage as { note?: unknown } | undefined)?.note
+    if (!item && kind !== null && typeof kind !== 'string') return refuse(part, "storage must be 'item' or { note }")
+    if (item && typeof o.approve !== 'function') return refuse(part, 'an item output needs approve')
+
+    const validate = o.validate?.bind(o)
+    const preview = o.preview?.bind(o)
+    const approve = o.approve?.bind(o)
+    const ask = <T>(fn: () => Promise<T> | T) => callPlugin(fn, { timeoutMs: PART_TIMEOUT_MS })
+    const check = async (payload: unknown): Promise<Validated> => {
+      if (!validate) return { ok: true, value: payload }
+      const r = await ask(() => validate(payload))
+      return r?.ok === true
+        ? { ok: true, value: r.value ?? null }
+        : { ok: false, error: String(r?.error ?? 'It is not valid.').slice(0, 300) }
+    }
+    const storage: PluginAgentOutput['storage'] = item ? 'item' : { note: kind as string | null }
+    offs.push(
+      registerOutput({
+        id,
+        label: o.label,
+        summary: o.summary,
+        icon: typeof o.icon === 'string' ? o.icon : 'Bot',
+        tool: toolKey(findTool(toolId)!),
+        storage,
+        source: host.name,
+        ...(item && {
+          validate: check,
+          preview: async (value: unknown) => sanitizePreview(preview && (await ask(() => preview(value)))),
+          approve: async (value: unknown) => {
+            countApproval(pluginId, 1)
+            try {
+              await callPlugin(() => approve!(value), { timeoutMs: PART_TIMEOUT_MS, countsAsRun: false })
+            } finally {
+              countApproval(pluginId, -1)
+            }
+          },
+        }),
+      }),
+    )
+    outputs.set(id, { toolId, storage, check })
   }
 
   /** Every registration is charged; a throw (a clash in the registry) is logged, never passed on. */
@@ -240,9 +402,10 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
     }
 
   return {
-    api: { registerTool: register(addTool), registerPermission: register(addPermission) },
+    api: { registerTool: register(addTool), registerPermission: register(addPermission), registerOutput: register(addOutput) },
     dispose() {
       gone.abort()
+      for (; held > 0; held--) countAgentCall(pluginId, -1)
       offs.splice(0).forEach((off) => off())
     },
   }

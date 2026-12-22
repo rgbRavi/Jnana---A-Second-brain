@@ -6,13 +6,19 @@
 
 const inFlight = new Map<string, number>()
 
-export function countAgentCall(pluginId: string, by: 1 | -1): void {
-  const n = (inFlight.get(pluginId) ?? 0) + by
-  if (n > 0) inFlight.set(pluginId, n)
-  else inFlight.delete(pluginId)
+const approving = new Map<string, number>()
+
+function count(map: Map<string, number>, pluginId: string, by: 1 | -1): void {
+  const n = (map.get(pluginId) ?? 0) + by
+  if (n > 0) map.set(pluginId, n)
+  else map.delete(pluginId)
 }
 
-export const isInAgentCall = (pluginId: string): boolean => inFlight.has(pluginId)
+export const countAgentCall = (pluginId: string, by: 1 | -1): void => count(inFlight, pluginId, by)
+/** Approving is the user's own act, so its writes are allowed even while a run is in flight. */
+export const countApproval = (pluginId: string, by: 1 | -1): void => count(approving, pluginId, by)
+
+export const isInAgentCall = (pluginId: string): boolean => inFlight.has(pluginId) && !approving.has(pluginId)
 
 /** Nothing a tool makes is live until approved: direct writes are refused while one runs. */
 export function refuseWriteInAgentCall(pluginId: string): void {

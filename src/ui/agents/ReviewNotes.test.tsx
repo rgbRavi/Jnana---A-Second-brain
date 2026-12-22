@@ -11,12 +11,13 @@ import { showConfirmDialog } from '../../lib/dialog'
 import '../../core/ai/agent/itemOutputs'
 import { whileApproving } from '../../lib/approving'
 import { toast } from '../../lib/toast'
+import { registerOutput, type PreviewSpec } from '../../core/ai/agent/outputRegistry'
 
 let live: Note[] = []
 vi.mock('../../context/NotesContext', () => ({ useNotesContext: () => ({ notes: live }) }))
 vi.mock('../../hooks/useAgentRuns', () => ({ useAgentRuns: () => [] }))
 vi.mock('../../core/ai/agent/runManager', () => ({ isRunActive: vi.fn(() => false) }))
-vi.mock('../../lib/dialog', () => ({ showConfirmDialog: vi.fn(async () => true) }))
+vi.mock('../../lib/dialog', () => ({ showConfirmDialog: vi.fn(async () => true), getDialog: () => null }))
 vi.mock('../../lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }))
 vi.mock('../../core/agentRuns', async (orig) => ({
   ...(await orig<typeof import('../../core/agentRuns')>()),
@@ -124,8 +125,58 @@ describe('ReviewNotes', () => {
     vi.mocked(runs.listStagedItems).mockResolvedValue([agentItem])
     render(<ReviewNotes folder={folder} />)
     fireEvent.click(await screen.findByText('Helper'))
-    expect(screen.getByText('Name')).toBeTruthy()
+    expect(await screen.findByText('Name')).toBeTruthy()
     expect(screen.getByText('Instructions')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    await waitFor(() => expect(runs.deleteStagedItem).toHaveBeenCalledWith('i1', 'f1'))
+  })
+
+  const pluginItem = { ...agentItem, kind: 'com.acme.deck', title: 'Deck', payload: '{}' }
+  const openDeck = async (preview?: () => Promise<PreviewSpec>) => {
+    const off = preview && registerOutput({
+      id: 'com.acme.deck', label: 'Decks', summary: '', icon: 'Bot', tool: 't', storage: 'item',
+      validate: async (p) => ({ ok: true, value: p }),
+      preview,
+    })
+    vi.mocked(runs.listStagedNotes).mockResolvedValue([])
+    vi.mocked(runs.listStagedItems).mockResolvedValue([pluginItem])
+    render(<ReviewNotes folder={folder} />)
+    fireEvent.click(await screen.findByText('Deck'))
+    return () => off?.()
+  }
+
+  it('shows an async preview once it resolves', async () => {
+    let show!: (spec: PreviewSpec) => void
+    const off = await openDeck(() => new Promise((r) => (show = r)))
+    expect(screen.getByText('Loading preview…')).toBeTruthy()
+    await waitFor(() => expect(show).toBeDefined())
+    show({ type: 'fields', rows: [{ label: 'Cards', value: '12' }] })
+    expect(await screen.findByText('12')).toBeTruthy()
+    expect(screen.queryByText('Loading preview…')).toBeNull()
+    off()
+  })
+
+  it('says so when the preview fails', async () => {
+    const off = await openDeck(() => Promise.reject(new Error('boom')))
+    expect(await screen.findByText('This item can no longer be previewed.')).toBeTruthy()
+    off()
+  })
+
+  it('leaves nothing open when closed before the preview resolves', async () => {
+    let show!: (spec: PreviewSpec) => void
+    const off = await openDeck(() => new Promise((r) => (show = r)))
+    await waitFor(() => expect(show).toBeDefined())
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    show({ type: 'markdown', text: 'late' })
+    await new Promise((r) => setTimeout(r))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByText('late')).toBeNull()
+    off()
+  })
+
+  it('can discard an item whose plugin is not running', async () => {
+    await openDeck()
+    expect(await screen.findByText('This item can no longer be previewed.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
     await waitFor(() => expect(runs.deleteStagedItem).toHaveBeenCalledWith('i1', 'f1'))
   })
