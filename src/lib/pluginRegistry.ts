@@ -4,7 +4,8 @@
 import { Plug } from 'lucide-react'
 import type { Plugin } from '../types'
 import type {
-  PluginAgentDefinition, PluginAgentOutput, PluginAgentPermission, PluginAgentRun, PluginAgentTool, PluginRegisterOptions, PluginLogApi,
+  PluginAgentContext, PluginAgentDefinition, PluginAgentOutput, PluginAgentPermission, PluginAgentRun, PluginAgentTool, PluginAiApi,
+  PluginRegisterOptions, PluginLogApi,
 } from './pluginApi'
 import { eventBus, PluginBus } from './eventBus'
 import { registerNoteType, unregisterNoteType } from './noteTypes'
@@ -129,6 +130,8 @@ function makeAgentParts(host: AgentPartsHost, granted: Set<string>) {
 }
 
 type AiCall = Extract<HostToWorker, { k: 'aiCall' }>
+/** What agentParts hands a function: a context's run has no `emit`, `budget` or `pages`. */
+type AiRun = Parameters<PluginAgentContext['collect']>[0] & Partial<PluginAgentRun>
 
 /** A worker's own words for what went wrong, safe to show and pass on. */
 const workerError = (error: unknown): Error =>
@@ -297,8 +300,8 @@ class PluginRegistry {
       granted,
     )
     if (!agentParts) granted.delete('ai') // so the worker isn't handed a ctx.ai that does nothing
-    // Agent calls the worker hasn't answered. `run` is there only while a tool may use it.
-    const aiCalls = new Map<number, { run?: PluginAgentRun; settle(result: { value: unknown } | { error: Error }): void }>()
+    // Agent calls the worker hasn't answered. `run` is there only while it may be used.
+    const aiCalls = new Map<number, { run?: AiRun; settle(result: { value: unknown } | { error: Error }): void }>()
     let aiSeq = 0
     const cleanups: Array<() => void> = []
     const commandIds: string[] = []
@@ -331,12 +334,15 @@ class PluginRegistry {
     }
 
     /** Run one of the worker's agent functions. `ended` fires when the host gives up on it. */
-    const callWorker = (fn: AiCall['fn'], partId: string, arg: unknown, ended: AbortSignal, run?: PluginAgentRun) =>
+    const callWorker = (fn: AiCall['fn'], partId: string, arg: unknown, ended: AbortSignal, run?: AiRun) =>
       new Promise<unknown>((resolve, reject) => {
         const id = ++aiSeq
         worker.postMessage({
           k: 'aiCall', id, fn, partId, arg,
-          run: run && { vaultId: run.vaultId, pages: run.pages, notes: !!run.notes },
+          run: run && {
+            vaultId: run.vaultId, pages: run.pages, notes: !!run.notes,
+            settings: Object.keys(run.settings).length ? run.settings : undefined,
+          },
         })
         const settle = (result: { value: unknown } | { error: Error }) => {
           aiCalls.delete(id)
@@ -346,13 +352,18 @@ class PluginRegistry {
         aiCalls.set(id, { run, settle })
         ended.addEventListener('abort', () => {
           worker.postMessage({ k: 'aiAbort', id })
-          // The caller already has its answer. A tool's code may still be running, and its
+          // The caller already has its answer. A part's code may still be running, and its
           // direct writes are refused until this settles, so that waits for the worker's reply
           // (or for the plugin to be turned off). Its run is over now either way.
           if (run) aiCalls.set(id, { settle })
           else settle({ error: new Error('ended') })
         })
       })
+
+    /** There is no `ctx.ai` to charge a message that needs it, so that happens here. */
+    const denyAi = () => {
+      if (chargePluginCall(meta.id)) pluginLog('warn', `Permission denied: "${meta.name}" can't add to the agents.`, meta.id)
+    }
 
     /** Turn a worker's description of an agent part into the object an inline plugin would
      *  pass, and register it. agentParts does every check, and charges the call. */
@@ -374,18 +385,34 @@ class PluginRegistry {
         api.registerPermission(def as unknown as PluginAgentPermission)
       } else if (api && m.part === 'agent') {
         api.registerAgent(def as unknown as PluginAgentDefinition)
+      } else if (api && m.part === 'limit') {
+        api.registerLimit(def as Parameters<PluginAiApi['registerLimit']>[0])
+      } else if (api && m.part === 'context') {
+        const collect = Array.isArray(m.has) && m.has.includes('collect')
+          ? (r: AiRun) => callWorker('collect', partId, undefined, r.signal, r)
+          : undefined
+        api.registerContext({ ...def, collect } as unknown as PluginAgentContext)
+      } else if (api && m.part === 'trigger') {
+        api.registerTrigger(def as Parameters<PluginAiApi['registerTrigger']>[0])
+      } else if (api && m.part === 'section') {
+        api.registerEditorSection(def as Parameters<PluginAiApi['registerEditorSection']>[0])
+      } else if (!api) {
+        denyAi()
       } else if (chargePluginCall(meta.id)) {
-        const why = api ? 'Refused an agent part of an unknown kind' : `Permission denied: "${meta.name}" can't add to the agents.`
-        pluginLog('warn', why, meta.id)
+        pluginLog('warn', 'Refused an agent part of an unknown kind', meta.id)
       }
     }
 
-    /** What a tool may do during its own call; `run` itself charges and checks each one. */
+    /** What a tool or a context may do during its own call; `run` itself charges and checks each one. */
     const callAiRun = (fn: string, [callId, ...args]: unknown[]): Promise<unknown> => {
       const refuse = (why: string) => guard(meta.id, 'reads', () => Promise.reject(new Error(why)))
       const run = aiCalls.get(callId as number)?.run
       if (!run) return refuse('This tool call has already ended.')
-      if (fn === 'emit') return run.emit(args[0] as string, args[1] as Parameters<PluginAgentRun['emit']>[1])
+      if (fn === 'emit' || fn === 'budget.get' || fn === 'budget.take') {
+        if (!run.emit || !run.budget) return refuse("Reading context can't do that.")
+        if (fn === 'emit') return run.emit(args[0] as string, args[1] as Parameters<PluginAgentRun['emit']>[1])
+        return fn === 'budget.get' ? run.budget.get(args[0] as string) : run.budget.take(args[0] as string)
+      }
       if (fn !== 'getAll' && fn !== 'getById' && fn !== 'search') return refuse('Unknown plugin API on run.')
       if (!run.notes) return guard(meta.id, 'reads', () => deny(`"${meta.name}" was not granted the notes permission.`))
       return fn === 'getAll' ? run.notes.getAll() : run.notes[fn](args[0] as string)
@@ -433,10 +460,10 @@ class PluginRegistry {
     const receive = (m: WorkerToHost) => {
       // Everything a worker can say that costs the host something is charged to
       // its budget. `rpc` is excluded because `guard` charges it on the way
-      // through, `aiPart` because `ctx.ai` does, and the bookkeeping answers
+      // through, `aiPart` and `aiFire` because `ctx.ai` does, and the bookkeeping answers
       // (`pong`, `bye`, `renderResult`, `aiResult`) are replies to messages the host
       // itself sent — rate-limiting those would punish a plugin for answering.
-      const FREE: WorkerToHost['k'][] = ['rpc', 'aiPart', 'pong', 'bye', 'renderResult', 'aiResult', 'ready', 'fatal']
+      const FREE: WorkerToHost['k'][] = ['rpc', 'aiPart', 'aiFire', 'pong', 'bye', 'renderResult', 'aiResult', 'ready', 'fatal']
       if (!FREE.includes(m.k) && !chargePluginCall(meta.id)) return
       switch (m.k) {
         case 'subscribe': {
@@ -568,6 +595,10 @@ class PluginRegistry {
         }
         case 'aiPart':
           registerAiPart(m)
+          return
+        case 'aiFire':
+          if (agentParts) agentParts.api.fireTrigger(m.id, { text: m.text })
+          else denyAi()
           return
         case 'aiResult':
           // Unasked for, or already answered: nothing is waiting under that id.

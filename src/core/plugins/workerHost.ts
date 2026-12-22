@@ -28,6 +28,7 @@ const fences = new Map();
 const pending = new Map();
 const aiTools = new Map();
 const aiOutputs = new Map();
+const aiContexts = new Map();
 const aiCalls = new Map();
 let seq = 0;
 let plugin = null;
@@ -57,7 +58,7 @@ function rpc(ns, fn, args) {
 // and checks it; the original stays here, so its functions keep their \`this\`.
 const aiPart = (part, kept) => (def) => {
   try {
-    const has = ['validate', 'preview', 'approve'].filter((fn) => def && typeof def[fn] === 'function');
+    const has = ['validate', 'preview', 'approve', 'collect'].filter((fn) => def && typeof def[fn] === 'function');
     say({ k: 'aiPart', part, def: JSON.parse(JSON.stringify(def)), has });
     // First one wins, as on the host, which refuses an id it already has.
     if (kept && def && !kept.has(def.id)) kept.set(def.id, def);
@@ -72,15 +73,21 @@ function aiCall(m) {
   const ask = (fn) => (...args) => rpc('aiRun', fn, [m.id, ...args]);
   Promise.resolve()
     .then(() => {
-      const part = (m.fn === 'run' ? aiTools : aiOutputs).get(m.partId);
+      const part = (m.fn === 'run' ? aiTools : m.fn === 'collect' ? aiContexts : aiOutputs).get(m.partId);
       if (!part || typeof part[m.fn] !== 'function') throw new Error('it has no ' + m.fn + ' function.');
-      if (m.fn !== 'run') return part[m.fn](m.arg);
-      return part.run(m.arg, {
+      if (!m.run) return part[m.fn](m.arg);
+      const run = {
         vaultId: m.run.vaultId,
-        pages: m.run.pages,
+        settings: m.run.settings || {},
         signal: abort.signal,
-        emit: ask('emit'),
         notes: m.run.notes ? { getAll: ask('getAll'), getById: ask('getById'), search: ask('search') } : undefined,
+      };
+      if (m.fn === 'collect') return part.collect(run);
+      return part.run(m.arg, {
+        ...run,
+        pages: m.run.pages,
+        emit: ask('emit'),
+        budget: { get: ask('budget.get'), take: ask('budget.take') },
       });
     })
     .then((value) => say({ k: 'aiResult', id: m.id, ok: true, value }))
@@ -201,6 +208,13 @@ function buildContext(pluginId, granted) {
       registerTool: aiPart('tool', aiTools),
       registerOutput: aiPart('output', aiOutputs),
       registerPermission: aiPart('permission'),
+      registerLimit: aiPart('limit'),
+      registerContext: aiPart('context', aiContexts),
+      registerTrigger: aiPart('trigger'),
+      // Text that isn't a string is dropped here too: it may not survive postMessage.
+      fireTrigger: (id, payload) =>
+        say({ k: 'aiFire', id, text: typeof payload?.text === 'string' ? payload.text : undefined }),
+      registerEditorSection: aiPart('section'),
       registerAgent: aiPart('agent'),
     };
   }

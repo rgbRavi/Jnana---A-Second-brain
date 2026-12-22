@@ -4,8 +4,9 @@
 // The worker half of `ctx.ai`: runs the real bootstrap against a fake `self`.
 
 import { describe, it, expect } from 'vitest'
+import { makePluginAgentParts } from './agentParts'
 import { BOOTSTRAP } from './workerHost'
-import type { PluginAgentOutput, PluginAgentRun, PluginAgentTool, PluginContext } from '../../lib/pluginApi'
+import type { PluginAgentContext, PluginAgentOutput, PluginAgentRun, PluginAgentTool, PluginContext } from '../../lib/pluginApi'
 import type { HostToWorker, WorkerToHost } from '../../lib/pluginWorkerProtocol'
 
 const flush = () => new Promise((r) => setTimeout(r))
@@ -138,6 +139,72 @@ describe('worker bootstrap: ctx.ai', () => {
       { id: 2, ok: true },
       { id: 3, ok: false },
       { id: 4, ok: false },
+    ])
+  })
+
+  it('offers exactly the methods an inline plugin gets', async () => {
+    const { api } = makePluginAgentParts({
+      pluginId: 'p', name: 'P', trusted: false, canReadNotes: false, ownsNoteKind: () => false,
+    })
+    expect(Object.keys((await boot(['ai'])).ctx.ai!).sort()).toEqual(Object.keys(api).sort())
+  })
+
+  it('declares limits, context, triggers and the editor section, and fires a trigger', async () => {
+    const { of } = await boot(['ai'], ({ ai }) => {
+      ai!.registerLimit({ id: 'calls', label: 'Calls', min: 1, max: 9, default: 3 })
+      ai!.registerContext({ id: 'sky', label: 'Sky', summary: 's', collect: () => 'blue' })
+      ai!.registerTrigger({ id: 'rain', label: 'It rains', summary: 's' })
+      ai!.registerEditorSection({ title: 'Weather', fields: [{ key: 'city', label: 'City', type: 'text' }] })
+      ai!.fireTrigger('rain', { text: 'soon' })
+      ai!.fireTrigger('rain')
+      ai!.fireTrigger('rain', { text: (() => 1) as unknown as string })
+    })
+    expect(of('aiPart').map((m) => [m.part, m.has])).toEqual([
+      ['limit', []], ['context', ['collect']], ['trigger', []], ['section', []],
+    ])
+    expect(of('aiPart')[1].def).toEqual({ id: 'sky', label: 'Sky', summary: 's' })
+    expect(of('aiFire')).toEqual([{ k: 'aiFire', id: 'rain', text: 'soon' }, { k: 'aiFire', id: 'rain' }, { k: 'aiFire', id: 'rain' }])
+    expect(of('ready')).toHaveLength(1)
+  })
+
+  it('collect gets the vault, settings, signal and allowed notes, and nothing else', async () => {
+    const runs: Parameters<PluginAgentContext['collect']>[0][] = []
+    const { tell, of } = await boot(['ai'], (ctx) => ctx.ai!.registerContext({
+      id: 'sky', label: 'Sky', summary: 's',
+      collect(run) {
+        runs.push(run)
+        return runs.length === 1 ? this.label : new Promise(() => {})
+      },
+    }))
+    const collect = (id: number, run: Partial<PluginAgentRun>, notes: boolean) =>
+      tell(call(id, { fn: 'collect', partId: 'sky', arg: undefined, run: { vaultId: 'A', settings: run.settings, notes } }))
+    await collect(1, { settings: { city: 'Pune' } }, false)
+    await collect(2, {}, true)
+    expect(of('aiResult')).toEqual([{ k: 'aiResult', id: 1, ok: true, value: 'Sky' }])
+    expect(runs[0]).toEqual({ vaultId: 'A', settings: { city: 'Pune' }, signal: expect.any(AbortSignal) })
+    expect(runs[1]).not.toHaveProperty('emit')
+    expect(runs[1]).not.toHaveProperty('budget')
+    expect(runs[1]).not.toHaveProperty('pages')
+    expect(runs[1].settings).toEqual({})
+    void runs[1].notes!.getAll()
+    expect(of('rpc').map((m) => [m.ns, m.fn, m.args])).toEqual([['aiRun', 'getAll', [2]]])
+    await tell({ k: 'aiAbort', id: 2 })
+    expect(runs[1].signal.aborted).toBe(true)
+  })
+
+  it('a tool gets its settings, and run.budget asks the host', async () => {
+    const runs: PluginAgentRun[] = []
+    const { tell, of } = await boot(['ai'], (ctx) => ctx.ai!.registerTool(tool((_a, run) => {
+      runs.push(run)
+      return 'ok'
+    })))
+    await tell(call(1, { run: { vaultId: 'A', settings: { city: 'Pune' }, notes: false } }))
+    await tell(call(2))
+    expect(runs.map((r) => r.settings)).toEqual([{ city: 'Pune' }, {}])
+    void runs[0].budget.get('calls')
+    void runs[0].budget.take('calls')
+    expect(of('rpc').map((m) => [m.ns, m.fn, m.args])).toEqual([
+      ['aiRun', 'budget.get', [1, 'calls']], ['aiRun', 'budget.take', [1, 'calls']],
     ])
   })
 })

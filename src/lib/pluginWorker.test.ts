@@ -6,7 +6,7 @@
 // messages the host sends back — which is the part that matters, since every
 // capability a worker has is one the host chose to answer.
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { pluginRegistry } from './pluginRegistry'
 import { eventBus } from './eventBus'
 import { listCommands, getSettingsDefinition, listBlockPanels, getFence, getDashboardCard } from './pluginContributions'
@@ -19,6 +19,10 @@ import { toast } from './toast'
 import { createStagedItem, createStagedNote } from '../core/agentRuns'
 import { isInAgentCall, PART_TIMEOUT_MS, RUN_TIMEOUT_MS } from '../core/plugins/agentParts'
 import { getAgents } from '../core/ai/agent/agentStore'
+import { collectContext, findContext } from '../core/ai/agent/contextRegistry'
+import { listEditorSections } from '../core/ai/agent/editorSections'
+import { findLimit } from '../core/ai/agent/limits'
+import { findTrigger, onTrigger } from '../core/ai/agent/triggerRegistry'
 import { findOutput } from '../core/ai/agent/outputRegistry'
 import { findPermission } from '../core/ai/agent/permissions'
 import { buildTools, findTool, STOPPED, type ToolEnv } from '../core/ai/agent/toolRegistry'
@@ -778,5 +782,226 @@ describe('ctx.ai from a worker', () => {
     for (let i = 0; i < 200; i++) part(w, 'x', null)
     expect(pluginRegistry.isRegistered(ID)).toBe(false)
     setPluginEnabledState(ID, true)
+  })
+
+  describe('limits, context, triggers and settings', () => {
+    const LIMIT = { id: 'calls', label: 'Calls', min: 1, max: 9, default: 2 }
+    const SKY = { id: 'sky', label: 'Sky', summary: 's' }
+    const RAIN = { id: 'rain', label: 'It rains', summary: 's' }
+    const SECTION = { title: 'Weather', fields: [{ key: 'city', label: 'City', type: 'text', default: 'Pune' }] }
+    const all = (w: FakeWorker) => {
+      part(w, 'limit', LIMIT)
+      part(w, 'context', SKY, ['collect'])
+      part(w, 'trigger', RAIN)
+      part(w, 'section', SECTION)
+    }
+    const found = () => [
+      findLimit(`${ID}.calls`), findContext(`${ID}.sky`), findTrigger(`${ID}.rain`), listEditorSections().find((s) => s.pluginId === ID),
+    ]
+    const collect = (notes: Note[] = [], signal = new AbortController().signal, extras?: ToolEnv['extras']) =>
+      collectContext([`${ID}.sky`], { vaultId: 'A', agentId: 'x', notes, extras, signal })
+    const IN_CALL = 'an agent is using'
+
+    it('registers all four, and unregister takes them back', () => {
+      const w = start()
+      all(w)
+      expect(found()).not.toContain(undefined)
+      expect(findContext(`${ID}.sky`)).toMatchObject({ label: 'Sky', source: 'Test Worker' })
+      pluginRegistry.unregister(ID)
+      expect(found()).toEqual(Array(4).fill(undefined))
+    })
+
+    it('terminating the worker takes them back and answers a collect in flight', async () => {
+      vi.useFakeTimers()
+      const w = start()
+      all(w)
+      const text = collect()
+      pluginRegistry.unregister(ID)
+      expect(await text).toContain('Not available: Sky.')
+      expect(found()).toEqual(Array(4).fill(undefined))
+      expect(isInAgentCall(ID)).toBe(false)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(w.terminated).toBe(true)
+    })
+
+    it('does nothing without the ai grant, and is charged for trying', () => {
+      const fired = vi.fn()
+      const off = onTrigger(fired)
+      const w = start(['notes'])
+      const denied = logged('Permission denied')
+      all(w)
+      w.say({ k: 'aiFire', id: 'rain', text: 'private' })
+      expect(found()).toEqual(Array(4).fill(undefined))
+      expect(fired).not.toHaveBeenCalled()
+      expect(logged('Permission denied')).toBe(denied + 5)
+      expect(logged('private')).toBe(0)
+      for (let i = 0; i < 200; i++) w.say({ k: 'aiFire', id: 'rain' })
+      expect(pluginRegistry.isRegistered(ID)).toBe(false)
+      setPluginEnabledState(ID, true)
+      off()
+    })
+
+    it('refuses a context that says it has no collect', () => {
+      const w = start()
+      part(w, 'context', { ...SKY, collect: 'yes' })
+      part(w, 'context', SKY, 'collect')
+      expect(findContext(`${ID}.sky`)).toBeUndefined()
+    })
+
+    it('collect crosses with its settings and reads notes, but cannot emit or use a budget', async () => {
+      const w = start(['ai', 'notes'])
+      all(w)
+      part(w, 'tool', { ...TOOL, limits: ['calls'] })
+      part(w, 'output', { ...CARD, storage: { note: null } })
+      const text = collect([note('a', 'A'), note('b', 'B')], undefined, { [ID]: { city: 'Delhi' }, [OTHER]: { key: 'secret' } })
+      const first = await asked(w)
+      expect(first).toEqual({
+        k: 'aiCall', id: first.id, fn: 'collect', partId: 'sky', arg: undefined,
+        run: { vaultId: 'A', pages: undefined, settings: { city: 'Delhi' }, notes: true },
+      })
+      expect(await aiRun(w, 1, 'getAll', [first.id])).toMatchObject({ ok: true, value: [{ id: 'a' }] })
+      const no = { ok: false, error: "Reading context can't do that." }
+      expect(await aiRun(w, 2, 'emit', [first.id, 'card', { title: 'x' }])).toMatchObject(no)
+      expect(await aiRun(w, 3, 'budget.get', [first.id, 'calls'])).toMatchObject(no)
+      expect(await aiRun(w, 4, 'budget.take', [first.id, 'calls'])).toMatchObject(no)
+      expect(createStagedNote).not.toHaveBeenCalled()
+      w.say({ k: 'aiResult', id: first.id, ok: true, value: 'blue' })
+      expect(await text).toContain('blue')
+      expect(await aiRun(w, 5, 'getAll', [first.id])).toMatchObject({ ok: false, error: 'This tool call has already ended.' })
+    })
+
+    it('collect has no notes without the notes grant', async () => {
+      const w = start()
+      all(w)
+      void collect([note('a', 'A')])
+      const { id, run: sent } = await asked(w)
+      expect(sent?.notes).toBe(false)
+      expect(await aiRun(w, 1, 'getAll', [id])).toMatchObject({ ok: false, error: expect.stringContaining('notes permission') })
+    })
+
+    it.each([[{ toString: 1 }], [['blue']], [5], [null]])('a collect that answers %j is not available', async (value) => {
+      const w = start()
+      all(w)
+      const text = collect()
+      w.say({ k: 'aiResult', id: (await asked(w)).id, ok: true, value })
+      expect(await text).toContain('Not available: Sky.')
+    })
+
+    it('a collect that never answers is not available after 10 seconds, and stays unreviewed until it does', async () => {
+      vi.useFakeTimers()
+      const w = start(['ai', 'notes'])
+      all(w)
+      let text: string | undefined
+      void collect([note('a', 'A')]).then((t) => (text = t))
+      await vi.advanceTimersByTimeAsync(PART_TIMEOUT_MS - 1)
+      expect(text).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(text).toContain('Not available: Sky.')
+      const { id } = calls(w)[0]
+      expect(w.sent.filter((m) => m.k === 'aiAbort')).toEqual([{ k: 'aiAbort', id }])
+      vi.useRealTimers()
+      expect(await aiRun(w, 1, 'getAll', [id])).toMatchObject({ ok: false, error: 'This tool call has already ended.' })
+      expect(isInAgentCall(ID)).toBe(true)
+      w.say({ k: 'aiResult', id, ok: true, value: 'late' })
+      await vi.waitFor(() => expect(isInAgentCall(ID)).toBe(false))
+      w.say({ k: 'aiResult', id, ok: true, value: 'later still' })
+      expect(text).not.toContain('late')
+    })
+
+    it('stopping the run aborts a collect', async () => {
+      const w = start()
+      all(w)
+      const stop = new AbortController()
+      const text = collect([], stop.signal)
+      const { id } = await asked(w)
+      stop.abort()
+      expect(await text).toContain('Not available: Sky.')
+      expect(w.sent.filter((m) => m.k === 'aiAbort')).toEqual([{ k: 'aiAbort', id }])
+      expect(isInAgentCall(ID)).toBe(true)
+    })
+
+    it('budget counts over the whole run, only for the limits its tool lists', async () => {
+      const w = start()
+      all(w)
+      part(w, 'limit', { ...LIMIT, id: 'other' })
+      part(w, 'tool', { ...TOOL, limits: ['calls'] })
+      const env = { used: new Map<string, number>(), limits: { maxSteps: 9, [`${ID}.calls`]: 2 } }
+      const one = run(env)
+      const first = await asked(w)
+      expect(first.run?.settings).toEqual({ city: 'Pune' })
+      expect(await aiRun(w, 1, 'budget.take', [first.id, 'calls'])).toMatchObject({ ok: true, value: true })
+      w.say({ k: 'aiResult', id: first.id, ok: true, value: 'x' })
+      await one
+      expect(await aiRun(w, 2, 'budget.take', [first.id, 'calls'])).toMatchObject({ ok: false, error: 'This tool call has already ended.' })
+
+      void run(env)
+      const { id } = await asked(w, 1)
+      expect(await aiRun(w, 3, 'budget.take', [id, 'calls'])).toMatchObject({ ok: true, value: true })
+      expect(await aiRun(w, 4, 'budget.take', [id, 'calls'])).toMatchObject({ ok: true, value: false })
+      expect(await aiRun(w, 5, 'budget.get', [id, 'calls'])).toMatchObject({ ok: true, value: { used: 2, max: 2 } })
+      const bad = ['other', 'maxSteps', undefined, { toString: 1 }]
+      for (const [i, limitId] of bad.entries()) {
+        expect(await aiRun(w, 10 + i, 'budget.take', [id, limitId])).toMatchObject({ ok: false })
+      }
+      expect(await aiRun(w, 20, 'budget.constructor', [id, 'calls'])).toMatchObject({ ok: false })
+      expect([...env.used]).toEqual([[`${ID}.calls`, 2]])
+    })
+
+    describe('aiFire', () => {
+      const fired = vi.fn()
+      let off: () => void
+      beforeEach(() => { off = onTrigger((p, text) => fired(p.id, text)) })
+      afterEach(() => off())
+
+      it("fires the worker's own trigger only, never logging the text", () => {
+        const other = start(['ai'], OTHER)
+        part(other, 'trigger', RAIN)
+        const w = start()
+        all(w)
+        w.say({ k: 'aiFire', id: 'rain', text: 'private' })
+        w.say({ k: 'aiFire', id: 'rain', text: { a: 1 } as unknown as string })
+        for (const id of [`${OTHER}.rain`, `${ID}.rain`, 'jnana.quizFinished', 'x', undefined, null, { toString: 1 }]) {
+          expect(() => w.say({ k: 'aiFire', id, text: 'private' } as WorkerToHost)).not.toThrow()
+        }
+        expect(fired.mock.calls).toEqual([[`${ID}.rain`, 'private'], [`${ID}.rain`, '']])
+        expect(logged('private')).toBe(0)
+      })
+
+      it('is charged once per message', () => {
+        vi.useFakeTimers() // the budget refills with time
+        const w = start()
+        part(w, 'trigger', RAIN)
+        for (let i = 0; i < 110; i++) w.say({ k: 'aiFire', id: 'rain' })
+        expect(fired).toHaveBeenCalledTimes(99) // a burst is 100, and registering took one
+      })
+
+      it('is refused while one of its functions runs for an agent', async () => {
+        const w = start()
+        all(w)
+        const text = collect()
+        const { id } = await asked(w)
+        const refused = logged(IN_CALL)
+        w.say({ k: 'aiFire', id: 'rain' })
+        expect(fired).not.toHaveBeenCalled()
+        expect(logged(IN_CALL)).toBe(refused + 1)
+        w.say({ k: 'aiResult', id, ok: true, value: '' })
+        expect(await text).toBe('')
+        await vi.waitFor(() => expect(isInAgentCall(ID)).toBe(false))
+        w.say({ k: 'aiFire', id: 'rain' })
+        expect(fired).toHaveBeenCalledOnce()
+      })
+    })
+
+    it('survives malformed parts', () => {
+      const w = start()
+      const hostile = { toString: 1, valueOf: 1 }
+      expect(() => {
+        for (const kind of ['limit', 'context', 'trigger', 'section']) {
+          for (const def of [null, 5, [], { id: hostile, title: hostile, fields: hostile }]) part(w, kind, def, hostile)
+        }
+      }).not.toThrow()
+      expect(found()).toEqual(Array(4).fill(undefined))
+      expect(pluginRegistry.isRegistered(ID)).toBe(true)
+    })
   })
 })
