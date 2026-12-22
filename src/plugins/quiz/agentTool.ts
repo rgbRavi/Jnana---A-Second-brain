@@ -73,8 +73,7 @@ export function registerQuizAgentParts(ai: PluginAiApi, kind: string): void {
 
 /** Lets the user have an agent start when they finish a quiz. Returns how to stop listening. */
 export function registerQuizTrigger(ai: PluginAiApi): () => void {
-  // `?.`: a test hands the plugin a partial `ai`; Jnana's own always has it.
-  ai.registerTrigger?.({ id: 'jnana.quizFinished', label: 'You finish a quiz', summary: 'Sends it your score, answers and marks' })
+  ai.registerTrigger({ id: 'jnana.quizFinished', label: 'You finish a quiz', summary: 'Sends it your score, answers and marks' })
   return onQuizFinished((attempt) =>
     ai.fireTrigger('jnana.quizFinished', { text: quizToExportMarkdown(serializeAttempt(attempt)) }))
 }

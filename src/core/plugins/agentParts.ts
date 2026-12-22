@@ -588,8 +588,9 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
     const part = `trigger "${String(id)}"`
     const full = fullId(id)
     if (!full || !triggerIds.has(full)) return refuse(part, "it isn't one this plugin registered")
-    // Else an agent's own tool could start agents.
-    if (isInAgentCall(pluginId)) return refuse(part, 'an agent is using this plugin right now')
+    // Else an agent's own tool could start agents. A built-in fires for what the user did,
+    // which can happen while an agent is using it.
+    if (!host.trusted && isInAgentCall(pluginId)) return refuse(part, 'an agent is using this plugin right now')
     const text: unknown = payload?.text
     fireTrigger(full, { text: typeof text === 'string' ? text : undefined })
   }

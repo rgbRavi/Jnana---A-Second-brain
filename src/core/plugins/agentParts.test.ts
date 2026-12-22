@@ -1058,6 +1058,14 @@ describe('fireTrigger', () => {
     api.fireTrigger('rain')
     expect(fired).toHaveBeenCalledOnce()
   })
+
+  it('a built-in still fires then: the user can finish a quiz while an agent makes one', async () => {
+    const { api } = parts({ trusted: true })
+    api.registerTrigger(trigger())
+    api.registerTool(tool({ run: () => { api.fireTrigger('rain', { text: 'marks' }); return 'ok' } }))
+    expect(await call()).toBe('ok')
+    expect(fired.mock.calls).toEqual([[`${ID}.rain`, 'marks']])
+  })
 })
 
 describe('agents with context, triggers and limits', () => {
