@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { ChevronRight, Lock, Sparkles, X } from 'lucide-react'
 import { agentToolCatalogue, findTool, limitsFor, type CatalogueEntry } from '../../core/ai/agent/toolRegistry'
 import { findLimit, limitValue, listLimits } from '../../core/ai/agent/limits'
 import { validateAgentDefinition } from '../../core/ai/agent/agentDefinition'
 import { findOutput, listOutputs, outputForTool } from '../../core/ai/agent/outputRegistry'
 import { draftAgent } from '../../core/ai/agent/draftAgent'
+import { listContexts } from '../../core/ai/agent/contextRegistry'
+import '../../core/ai/agent/builtinContext'
+import { listTriggers } from '../../core/ai/agent/triggerRegistry'
+import { listEditorSections, sectionValues, type EditorSection } from '../../core/ai/agent/editorSections'
 import { getAgents, saveUserAgent } from '../../core/ai/agent/agentStore'
 import { permissionFingerprint, permissionRows, RUN_WITHOUT_ASKING, setPermissionRows, type PermissionRow } from '../../core/ai/agent/agentPermissions'
 import { listPermissions } from '../../core/ai/agent/permissions'
@@ -19,6 +23,7 @@ import { useEscapeKey } from '../../hooks/useEscapeKey'
 import { showConfirmDialog, showPromptDialog } from '../../lib/dialog'
 import { toast } from '../../lib/toast'
 import { SettingSelect, SettingSlider, SettingToggle } from '../settings/SettingControls'
+import { FieldRow } from '../settings/PluginFieldRow'
 import { AGENT_ICON_NAMES } from './agentIcon'
 import { deleteAgent, exportAgent } from './agentActions'
 import { closeAgentEditor, getAgentEditor, subscribeAgentEditor } from './agentEditorStore'
@@ -33,6 +38,10 @@ interface Form {
   outputs: string[]
   /** keyed by limit part id */
   limits: Record<string, number>
+  context: string[]
+  triggers: string[]
+  /** plugins' editor sections, keyed by plugin id; only fields the user changed are added */
+  extras: AgentDefinition['extras']
 }
 
 const toForm = (d?: AgentDefinition): Form => ({
@@ -44,6 +53,9 @@ const toForm = (d?: AgentDefinition): Form => ({
   outputs: d?.outputs ?? [],
   // Every registered limit gets its (clamped) value; a plugin that is off keeps what was saved.
   limits: { ...(d?.limits as Record<string, number>), ...Object.fromEntries(listLimits().map((l) => [l.id, limitValue(d?.limits, l.id)])) },
+  context: d?.context ?? [],
+  triggers: d?.triggers ?? [],
+  extras: d?.extras,
 })
 
 type Choice = 'ask' | 'allow'
@@ -93,6 +105,60 @@ const limitsOf = (f: Form) => ({
   ...Object.fromEntries(limitsFor(f).map((l) => [l.id, limitValue(f.limits, l.id)])),
 }) as AgentDefinition['limits']
 
+/** Limits a draft doesn't know about: plugins' and the daily number of automatic starts. */
+const addedLimits = (limits: object) =>
+  Object.fromEntries(Object.entries(limits).filter(([k]) => k.includes('.') || k === 'maxAutoStarts'))
+
+/** By the whole plugin id: `com.acme` doesn't own `com.acme.tools.x`. */
+const usesPlugin = (f: Form, pluginId: string) =>
+  [...f.tools.map((k) => findTool(k)?.id ?? k), ...f.outputs, ...f.context, ...f.triggers]
+    .some((id) => id.slice(0, id.lastIndexOf('.')) === pluginId && id.includes('.'))
+
+/** A closed section of on/off parts (what to read first, when to start). A chosen id nobody has
+ *  registered stays on as "Not available" until it is switched off. */
+function PartSection({ title, none, parts, chosen, onChange, hint }: {
+  title: string
+  /** the summary when nothing is on */
+  none: string
+  parts: { id: string; label: string; summary: string; source?: string }[]
+  chosen: string[]
+  onChange: (next: string[]) => void
+  hint?: ReactNode
+}) {
+  // Rows are built only while open: their names must not compete with the tool switches.
+  const [open, setOpen] = useState(false)
+  if (!parts.length && !chosen.length) return null
+  const unknown = chosen.filter((c) => !parts.some((p) => p.id === c))
+  const toggle = (partId: string, on: boolean) => onChange(on ? [...chosen, partId] : chosen.filter((c) => c !== partId))
+  return (
+    <details className={styles.section} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className={styles.summary}>
+        <ChevronRight size={13} className={styles.chev} aria-hidden />
+        {title}<span className={styles.summaryNote}>{chosen.length ? `${chosen.length} on` : none}</span>
+      </summary>
+      {open && (
+        <div className={styles.tools}>
+          {parts.map((p) => {
+            const on = chosen.includes(p.id)
+            return (
+              <div key={p.id} className={styles.tool}>
+                <SettingToggle checked={on} disabled={!on && chosen.length >= 5} onChange={(v) => toggle(p.id, v)} label={<>{p.label}{pluginBadge(p.id, p.source)}</>} />
+                <span className={styles.toolDesc}>{p.summary}</span>
+              </div>
+            )
+          })}
+          {unknown.map((partId) => (
+            <div key={partId} className={styles.tool}>
+              <SettingToggle checked onChange={() => toggle(partId, false)} label={<>{partId}<span className={styles.badge}>Not available</span></>} />
+            </div>
+          ))}
+          {hint && <span className={styles.hint}>{hint}</span>}
+        </div>
+      )}
+    </details>
+  )
+}
+
 /** Renders the agent editor modal. Mount once near the root (next to DialogHost). */
 export function AgentEditorHost() {
   const s = useSyncExternalStore(subscribeAgentEditor, getAgentEditor, getAgentEditor)
@@ -115,7 +181,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
   // Permission edits live here and are written on Save only (rows are tied to the saved definition).
   // An answer belongs to what it covered when it was given (`fp`): once tools or limits change what
   // the permission covers, it reads as the default again and must be re-approved.
-  const fpFor = (f: Form, id: string) => permissionFingerprint({ ...def, tools: f.tools, limits: limitsOf(f) } as AgentDefinition, id)
+  const fpFor = (f: Form, id: string) => permissionFingerprint({ ...def, tools: f.tools, limits: limitsOf(f), context: f.context, triggers: f.triggers, extras: f.extras } as AgentDefinition, id)
   const [initialPerms] = useState(() => JSON.stringify(permsOf(def, (id) => fpFor(form, id))))
   const [perms, setPerms] = useState<PermForm>(() => permsOf(def, (id) => fpFor(form, id)))
   const eff = (id: string): PermState => {
@@ -186,7 +252,14 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
       const r = await draftAgent(describe.trim(), config, current)
       if (r.ok) {
         const next = toForm(r.def)
-        setForm((f) => ({ ...next, limits: { ...unknownLimits(f.limits), ...next.limits } }))
+        // The user's own parts stay; a limit the draft did name wins.
+        setForm((f) => ({
+          ...next,
+          limits: { ...next.limits, ...addedLimits(f.limits), ...addedLimits(r.def.limits) },
+          context: f.context,
+          triggers: f.triggers,
+          extras: f.extras,
+        }))
         if (r.def.tools.some((k) => !coreKeys().has(k))) setMoreOpen(true)
         setDescribe('')
       }
@@ -213,6 +286,9 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
       tools: form.tools,
       outputs: form.outputs,
       limits: limitsOf(form),
+      context: form.context,
+      triggers: form.triggers,
+      extras: form.extras,
     })
     if (!r.ok) return setErrors(r.errors)
     setErrors([])
@@ -259,6 +335,8 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
   const aiOff = !config?.enabled
   const limits = limitsFor(form)
   const limitSummary = limits.map((l) => l.format(limitValue(form.limits, l.id))).join(' · ')
+  const setExtra = (s: EditorSection, key: string, value: unknown) =>
+    setForm((f) => ({ ...f, extras: { ...f.extras, [s.pluginId]: { ...f.extras?.[s.pluginId], [key]: value as string | number | boolean } } }))
 
   return (
     <div className={styles.overlay} role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) void requestClose() }}>
@@ -376,6 +454,32 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
                 )}
               </div>
           </details>
+
+          <PartSection title="What it reads first" none="Nothing extra" parts={listContexts()} chosen={form.context} onChange={(v) => set('context', v)} />
+          <PartSection
+            title="When it starts"
+            none="Only when you start it"
+            parts={listTriggers()}
+            chosen={form.triggers}
+            onChange={(v) => set('triggers', v)}
+            hint={'It asks you first unless "Run without asking" is set to Always allow.'}
+          />
+          {listEditorSections().filter((s) => usesPlugin(form, s.pluginId)).map((s) => {
+            const values = sectionValues(s, form.extras)
+            return (
+              <details key={s.pluginId} className={styles.section}>
+                <summary className={styles.summary}>
+                  <ChevronRight size={13} className={styles.chev} aria-hidden />
+                  {s.title}<span className={styles.badge}>{s.source}</span>
+                </summary>
+                <div className={styles.sectionBody}>
+                  {s.fields.map((field) => (
+                    <FieldRow key={field.key} field={field} value={values[field.key]} maxLength={2000} onChange={(v) => setExtra(s, field.key, v)} />
+                  ))}
+                </div>
+              </details>
+            )
+          })}
 
           <details className={styles.section}>
             <summary className={styles.summary}>

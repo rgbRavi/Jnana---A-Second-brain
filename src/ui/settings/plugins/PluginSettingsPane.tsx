@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { SettingSelect, SettingSlider, SettingToggle } from '../SettingControls'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { FieldRow } from '../PluginFieldRow'
 import { hostPluginStorage } from '../../../core/plugins/storage'
 import { getSettingsDefinition } from '../../../lib/pluginContributions'
 import type { PluginSettingField } from '../../../lib/pluginApi'
-import { SettingButton, SettingField, settingInputClass, hintId } from '../SettingLayout'
+import { SettingButton } from '../SettingLayout'
 import { toast } from '../../../lib/toast'
 import { log } from '../../../lib/logger'
 import { registerCloseFlush } from '../../../core/closeGuard'
@@ -124,61 +124,5 @@ export function PluginSettingsPane({ pluginId, pluginName }: { pluginId: string;
         <FieldRow key={field.key} field={field} value={values[field.key]} onChange={(v) => update(field.key, v)} />
       ))}
     </div>
-  )
-}
-
-/** A stored value that's no longer an option (the plugin changed its list) would render
- *  blank — keep it visible as an extra entry instead. */
-function selectOptions<T extends { value: string; label: string }>(options: T[], value: string): { value: string; label: string }[] {
-  if (value === '' || options.some((o) => o.value === value)) return options
-  return [{ value, label: value }, ...options]
-}
-
-function FieldRow({
-  field,
-  value,
-  onChange,
-}: {
-  field: PluginSettingField
-  value: unknown
-  onChange: (v: unknown) => void
-}) {
-  const id = useId()
-  if (field.type === 'toggle') {
-    return <SettingToggle checked={Boolean(value)} onChange={onChange} label={field.label} hint={field.hint} />
-  }
-  const described = field.hint ? hintId(id) : undefined
-  return (
-    <SettingField label={field.label} htmlFor={id} hint={field.hint}>
-      {field.type === 'select' && (
-        <SettingSelect
-          id={id}
-          value={String(value ?? '')}
-          onChange={onChange}
-          options={selectOptions(field.options ?? [], String(value ?? ''))}
-          ariaDescribedBy={described}
-        />
-      )}
-      {field.type === 'number' && (
-        <SettingSlider
-          id={id}
-          value={Number(value ?? field.min ?? 0)}
-          min={field.min ?? 0}
-          max={field.max ?? 100}
-          step={field.step ?? 1}
-          ariaLabel={field.label}
-          onChange={onChange}
-        />
-      )}
-      {field.type === 'text' && (
-        <input
-          id={id}
-          className={settingInputClass}
-          aria-describedby={described}
-          value={String(value ?? '')}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      )}
-    </SettingField>
   )
 }

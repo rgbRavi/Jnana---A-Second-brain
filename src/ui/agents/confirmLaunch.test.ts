@@ -42,3 +42,14 @@ describe('confirmAgentLaunch', () => {
     off()
   })
 })
+
+describe('confirmAgentLaunch: context', () => {
+  it('names what it also sends, and says nothing without context', async () => {
+    await confirmAgentLaunch(KNOWLEDGE_BASE_CREATOR)
+    const plain = msg()
+    expect(plain).not.toContain('It also sends')
+    await confirmAgentLaunch({ ...KNOWLEDGE_BASE_CREATOR, context: ['jnana.openNote', 'jnana.today'] })
+    expect(msg()).toContain('It also sends: The note you last had open, Today.')
+    expect(msg().replace(' It also sends: The note you last had open, Today.', '')).toBe(plain)
+  })
+})

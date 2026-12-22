@@ -4,6 +4,8 @@
 import { DEFAULT_WEB_LIMITS } from '../../core/ai/agent/webTools'
 import { estimateRunTokens, type AgentDefinition } from '../../core/ai/agent/agents'
 import { limitValue } from '../../core/ai/agent/limits'
+import { findContext } from '../../core/ai/agent/contextRegistry'
+import '../../core/ai/agent/builtinContext'
 import { findTool, limitsFor } from '../../core/ai/agent/toolRegistry'
 import { showConfirmDialog } from '../../lib/dialog'
 
@@ -25,9 +27,11 @@ export function confirmAgentLaunch(def: AgentDefinition): Promise<boolean> {
     ? 'New notes go to a review folder, but plugin tools can change things without review.'
     : 'New notes go to a review folder; nothing changes in your vault until you approve it.'
   const from = def.source?.startsWith('plugin:') ? ' This agent comes from a plugin.' : ''
+  const context = (def.context ?? []).flatMap((id) => findContext(id)?.label ?? [])
+  const sends = context.length ? ` It also sends: ${context.join(', ')}.` : ''
   return showConfirmDialog({
     title: `Run ${def.name}?`,
-    message: `Up to ${list} — roughly ${k}k tokens on your model. ${review}${from}`,
+    message: `Up to ${list} — roughly ${k}k tokens on your model.${sends} ${review}${from}`,
     confirmLabel: 'Start',
   })
 }

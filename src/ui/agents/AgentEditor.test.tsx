@@ -40,6 +40,9 @@ import { registerOutput } from '../../core/ai/agent/outputRegistry'
 import { registerTool } from '../../core/ai/agent/toolRegistry'
 import { registerLimit } from '../../core/ai/agent/limits'
 import { registerPermission } from '../../core/ai/agent/permissions'
+import { registerContext } from '../../core/ai/agent/contextRegistry'
+import { registerTrigger } from '../../core/ai/agent/triggerRegistry'
+import { registerEditorSection } from '../../core/ai/agent/editorSections'
 import { AgentEditorHost } from './AgentEditor'
 import { openAgentEditor, closeAgentEditor } from './agentEditorStore'
 
@@ -613,5 +616,194 @@ describe('AgentEditor: who a part comes from', () => {
     expect(screen.getByText('Jnana Tools')).toBeTruthy()
     act(() => closeAgentEditor())
     offs.forEach((o) => o())
+  })
+})
+
+describe('AgentEditor: context, triggers and plugin settings', () => {
+  const offs: Array<() => void> = []
+  beforeEach(() => {
+    saveUserAgent.mockReset().mockImplementation(async (d: unknown) => d)
+    setPermissionRows.mockReset()
+    draftAgent.mockReset()
+    stored = {}
+    aiConfig = { enabled: true }
+    act(() => closeAgentEditor())
+  })
+  afterEach(() => offs.splice(0).forEach((off) => off()))
+
+  // As the validator writes it, so an unchanged save compares equal.
+  const base = { id: 'user:1', version: 1, source: 'user', name: 'Mine', icon: 'Bot', description: '', instructions: 'Do it.', tools: ['search_notes'], scope: 'optional', outputs: [], runs: ['chat', 'background'], limits: { maxSteps: 10 } }
+  const open = async (def?: object) => {
+    render(<AgentEditorHost />)
+    act(() => openAgentEditor(def as never))
+    await screen.findByRole('dialog')
+  }
+  const summary = (title: string) => screen.getByText(title).closest('summary')!
+  const expand = async (title: string) => {
+    fireEvent.click(summary(title))
+    await waitFor(() => expect(summary(title).parentElement!.querySelector('[role="switch"]')).not.toBeNull())
+  }
+  const saved = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saveUserAgent).toHaveBeenCalled())
+    return saveUserAgent.mock.calls[0][0] as Record<string, any>
+  }
+  const trigger = (id: string, label: string, source?: string) => offs.push(registerTrigger({ id, label, summary: `about ${id}`, source }))
+  const context = (id: string, label: string, source?: string) => offs.push(registerContext({ id, label, summary: `about ${id}`, source, collect: () => '' }))
+  const fingerprint = async (def: object) => {
+    const { agentFingerprint } = await vi.importActual<typeof import('../../core/ai/agent/agentDefinition')>('../../core/ai/agent/agentDefinition')
+    return agentFingerprint(def as never)
+  }
+  const acme = () => {
+    offs.push(
+      registerTool({ id: 'com.acme.t', label: 'Acme tool', summary: 's', source: 'Acme', make: () => null }),
+      registerEditorSection({ pluginId: 'com.acme', title: 'Acme settings', source: 'Acme', fields: [
+        { key: 'city', label: 'City', type: 'text', default: 'Pune' },
+        { key: 'loud', label: 'Loud', type: 'toggle' },
+      ] }),
+    )
+  }
+
+  it('lists what it reads first and when it starts, with counts, badges and a cap of five', async () => {
+    for (let i = 1; i <= 3; i++) context(`com.acme.c${i}`, `Extra ${i}`, 'Acme')
+    for (let i = 1; i <= 6; i++) trigger(`com.acme.g${i}`, `Event ${i}`, 'Acme')
+    await open()
+    expect(summary('What it reads first').parentElement).not.toHaveAttribute('open')
+    expect(summary('What it reads first')).toHaveTextContent('Nothing extra')
+    expect(summary('When it starts')).toHaveTextContent('Only when you start it')
+    await expand('What it reads first')
+    expect(screen.getByRole('switch', { name: /^The note you last had open/ })).toHaveAccessibleName('The note you last had open')
+    expect(screen.getByText('The full text of that note')).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: /^Extra 1/ })).toHaveAccessibleName('Extra 1Acme')
+    await expand('When it starts')
+    expect(screen.getByText('It asks you first unless "Run without asking" is set to Always allow.')).toBeInTheDocument()
+    expect(screen.getByText('about com.acme.g1')).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: /^Event 1/ })).toHaveAccessibleName('Event 1Acme')
+    for (let i = 1; i <= 5; i++) fireEvent.click(screen.getByRole('switch', { name: new RegExp(`^Event ${i}`) }))
+    expect(screen.getByRole('switch', { name: /^Event 6/ })).toBeDisabled()
+    expect(screen.getByRole('switch', { name: /^Event 5/ })).toBeEnabled()
+    expect(summary('When it starts')).toHaveTextContent('5 on')
+  })
+
+  it('has no When it starts section when there is nothing to list', async () => {
+    await open()
+    expect(screen.getByText('What it reads first')).toBeInTheDocument()
+    expect(screen.queryByText('When it starts')).toBeNull()
+  })
+
+  it('keeps unregistered ids as Not available until they are switched off', async () => {
+    const def = { ...base, context: ['com.gone.c'], triggers: ['com.gone.t'] }
+    await open(def)
+    await expand('What it reads first')
+    await expand('When it starts')
+    expect(screen.getByRole('switch', { name: /^com\.gone\.c.*Not available/ })).toBeChecked()
+    expect(screen.getByRole('switch', { name: /^com\.gone\.t.*Not available/ })).toBeChecked()
+    expect(await saved()).toMatchObject({ context: ['com.gone.c'], triggers: ['com.gone.t'], limits: { maxSteps: 10, maxAutoStarts: 5 } })
+    cleanup()
+    act(() => closeAgentEditor())
+    saveUserAgent.mockClear()
+    await open(def)
+    await expand('What it reads first')
+    fireEvent.click(screen.getByRole('switch', { name: /^com\.gone\.c/ }))
+    expect(screen.queryByRole('switch', { name: /^com\.gone\.c/ })).toBeNull()
+    await expand('When it starts')
+    fireEvent.click(screen.getByRole('switch', { name: /^com\.gone\.t/ }))
+    expect(screen.queryByText('When it starts')).toBeNull()
+    const d = await saved()
+    expect(d.context).toBeUndefined()
+    expect(d.triggers).toBeUndefined()
+    expect(d.limits).toEqual({ maxSteps: 10 })
+  })
+
+  it('switching a trigger on puts Run without asking back to Ask and offers the daily limit', async () => {
+    trigger('com.acme.g1', 'Event 1')
+    stored['jnana.runWithoutAsking'] = [{ target: '*', label: '', decision: 'allow', fingerprint: await fingerprint(base) }]
+    await open(base)
+    expect(screen.getByRole('combobox', { name: /^Run without asking/ })).toHaveTextContent('Always allow')
+    expect(screen.queryByText('Max automatic starts a day')).toBeNull()
+    await expand('When it starts')
+    fireEvent.click(screen.getByRole('switch', { name: /^Event 1/ }))
+    expect(screen.getByRole('combobox', { name: /^Run without asking/ })).toHaveTextContent('Ask before each run')
+    expect(screen.getByRole('slider', { name: 'Max automatic starts a day' })).toBeInTheDocument()
+  })
+
+  it('saving an unchanged agent keeps its parts, its limit and its Allow', async () => {
+    acme()
+    const def = { ...base, tools: ['com.acme.t'], context: ['jnana.today'], triggers: ['com.gone.t'], extras: { 'com.acme': { city: 'Goa' } }, limits: { maxSteps: 10, maxAutoStarts: 9 } }
+    const fp = await fingerprint(def)
+    stored['jnana.runWithoutAsking'] = [{ target: '*', label: '', decision: 'allow', fingerprint: fp }]
+    await open(def)
+    expect(screen.getByRole('combobox', { name: /^Run without asking/ })).toHaveTextContent('Always allow')
+    expect(await saved()).toEqual(def)
+    await waitFor(() => expect(setPermissionRows).toHaveBeenCalledWith('user:1', 'jnana.runWithoutAsking', [
+      expect.objectContaining({ target: '*', decision: 'allow', fingerprint: fp }),
+    ]))
+  })
+
+  it('an agent with none of these saves as it was, also with a plugin section showing', async () => {
+    acme()
+    const def = { ...base, tools: ['com.acme.t'] }
+    await open(def)
+    expect(screen.getByRole('textbox', { name: 'City' })).toHaveValue('Pune')
+    expect(await saved()).toStrictEqual(def)
+  })
+
+  it("shows a plugin's section only while the agent uses that plugin, and keeps its values", async () => {
+    acme()
+    offs.push(registerTool({ id: 'com.acme.tools.x', label: 'Other plugin tool', summary: 's', source: 'Other', make: () => null }))
+    await open(base)
+    expect(screen.queryByText('Acme settings')).toBeNull()
+    fireEvent.click(screen.getByRole('switch', { name: /^Other plugin tool/ }))
+    expect(screen.queryByText('Acme settings')).toBeNull()
+    fireEvent.click(screen.getByRole('switch', { name: /^Acme tool/ }))
+    expect(summary('Acme settings').parentElement).not.toHaveAttribute('open')
+    const city = screen.getByRole('textbox', { name: 'City' })
+    expect(city).toHaveAttribute('maxLength', '2000')
+    fireEvent.change(city, { target: { value: 'Goa' } })
+    fireEvent.click(screen.getByRole('switch', { name: /^Acme tool/ }))
+    expect(screen.queryByText('Acme settings')).toBeNull()
+    expect((await saved()).extras).toEqual({ 'com.acme': { city: 'Goa' } })
+  })
+
+  it.each([
+    ['an output', { outputs: ['com.acme.o'] }],
+    ['a context', { context: ['com.acme.c'] }],
+    ['a trigger', { triggers: ['com.acme.g'] }],
+  ])("shows a plugin's section for %s of that plugin", async (_what, part) => {
+    acme()
+    await open({ ...base, ...part })
+    expect(screen.getByText('Acme settings')).toBeInTheDocument()
+  })
+
+  it('keeps saved settings while the plugin is off', async () => {
+    const def = { ...base, tools: ['com.acme.t'], extras: { 'com.acme': { city: 'Goa' } } }
+    await open(def)
+    expect(await saved()).toEqual(def)
+  })
+
+  it('Revise with AI keeps context, triggers, extras and plugin limits', async () => {
+    acme()
+    offs.push(registerLimit({ id: 'com.acme.calls', label: 'Max calls', min: 1, max: 5, default: 2, format: (n) => `${n} calls` }))
+    offs.push(registerTool({ id: 'com.acme.l', label: 'Limited', summary: 's', source: 'Acme', limits: ['com.acme.calls'], make: () => null }))
+    const parts = { context: ['jnana.today'], triggers: ['com.acme.g'], extras: { 'com.acme': { city: 'Goa' } } }
+    const limits = { maxSteps: 10, maxAutoStarts: 9, 'com.acme.calls': 4 }
+    draftAgent.mockResolvedValue({ ok: true, def: { ...base, tools: ['com.acme.l'], limits: { maxSteps: 12 } } })
+    await open({ ...base, tools: ['com.acme.l'], ...parts, limits })
+    fireEvent.change(screen.getByLabelText('Revise with AI'), { target: { value: 'change it' } })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Revise' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Revise' }))
+    await screen.findByText(/12 steps/)
+    expect(await saved()).toMatchObject({ ...parts, limits: { ...limits, maxSteps: 12 } })
+  })
+
+  it('a first draft leaves them empty', async () => {
+    draftAgent.mockResolvedValue({ ok: true, def: base })
+    await open()
+    fireEvent.change(screen.getByLabelText('Draft with AI'), { target: { value: 'x' } })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Draft' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Draft' }))
+    await screen.findByLabelText('Revise with AI')
+    const d = await saved()
+    for (const k of ['context', 'triggers', 'extras']) expect(d).not.toHaveProperty(k)
   })
 })
