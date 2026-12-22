@@ -23,7 +23,7 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: 'agent', label: 'Agent runs' },
   { value: 'elsewhere', label: 'Started elsewhere' },
 ]
-const SOURCE_LABEL = { note: 'Started from a note', folder: 'Started from a folder', dashboard: 'Started from the dashboard' } as const
+const SOURCE_LABEL = { note: 'Started from a note', folder: 'Started from a folder', dashboard: 'Started from the dashboard', trigger: 'Started automatically' } as const
 
 const checkbox: React.CSSProperties = { margin: 0, width: 16, height: 16, cursor: 'pointer', accentColor: 'var(--accent)', flexShrink: 0 }
 

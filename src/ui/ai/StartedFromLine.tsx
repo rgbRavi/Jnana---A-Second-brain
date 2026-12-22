@@ -14,6 +14,7 @@ export function StartedFromLine({ from }: { from: StartedFrom | null }) {
   const { notes } = useNotesContext()
   const { folders } = useFolders()
   if (!from || from.kind === 'chat') return null
+  if (from.kind === 'trigger') return <div className={styles.startedFrom}>Started automatically</div>
   let what = 'the dashboard'
   if (from.kind === 'note') {
     const n = notes.find((x) => x.id === from.ref)

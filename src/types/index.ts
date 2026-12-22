@@ -104,7 +104,7 @@ export interface StoredConversation {
 
 /** Lightweight conversation summary for the history list. */
 /** Where a chat's named-agent run was started from. */
-export type AgentSource = 'chat' | 'note' | 'folder' | 'dashboard'
+export type AgentSource = 'chat' | 'note' | 'folder' | 'dashboard' | 'trigger'
 
 export interface ConversationMeta {
   id: string

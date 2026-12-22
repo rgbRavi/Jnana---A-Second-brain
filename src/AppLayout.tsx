@@ -22,6 +22,7 @@ import { RightRail } from "./ui/rail/RightRail";
 import { Toaster } from "./ui/Toaster";
 import { DialogHost } from "./ui/DialogHost";
 import { AgentEditorHost } from "./ui/agents/AgentEditor";
+import { installAutoStart } from "./ui/agents/autoStart";
 import { CommandPalette } from "./ui/CommandPalette";
 import { PdfRefViewerHost } from "./ui/PdfRefViewerHost";
 import { PluginWidgetHost } from "./ui/PluginWidgetHost";
@@ -128,6 +129,8 @@ function AppInner() {
         const t = window.setInterval(() => void runReviewSweep(), 86_400_000)
         return () => window.clearInterval(t)
     }, [])
+    // Agents that start when something happens.
+    useEffect(() => installAutoStart(), [])
     // Flush pending autosaves before the window closes (see core/closeGuard).
     useEffect(() => installCloseGuard(), [])
     // zoomHotkeysEnabled (tauri.conf.json) is what lets trackpad pinch reach the
