@@ -189,6 +189,20 @@ describe('runManager', () => {
     expect(getRuns()[0].answer.startsWith('The model answered without using tools')).toBe(true)
   })
 
+  it('passes a reply\'s history to the model', async () => {
+    const history = [{ role: 'user' as const, content: 'quiz' }, { role: 'assistant' as const, content: 'Which?' }]
+    await launchRun(KB, 'maths', 'v', { ...C, history })
+    await flush()
+    expect(m.runAgent.mock.calls[0][2]).toEqual(history)
+  })
+
+  it('does not flag a run that asked the user a question', async () => {
+    m.runAgent.mockResolvedValueOnce({ answer: 'Sure.\nWhich subject?\n\n', steps: [], proposals: [], reasoning: '' })
+    await launchRun(KB, 'p', 'v', C)
+    await flush()
+    expect(getRuns()[0].answer).toBe('Sure.\nWhich subject?\n\n')
+  })
+
   it('runsAtOnce picks a provider default when automatic', () => {
     expect(runsAtOnce(0, 'ollama')).toBe(1)
     expect(runsAtOnce(0, 'openai')).toBe(3)

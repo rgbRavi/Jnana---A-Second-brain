@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { NavLink } from 'react-router-dom'
-import { ArrowDown, Bot, ChevronLeft, Settings, ChevronRight, ChevronDown, FileSearch, GraduationCap, MoreHorizontal, RotateCcw } from 'lucide-react'
+import { ArrowDown, Bot, ChevronLeft, Settings, ChevronRight, ChevronDown, FileSearch, GraduationCap, MoreHorizontal, RotateCcw, X } from 'lucide-react'
 import type { AgentSource, AiConfig, AiRule, Note, ProjectKnowledge, StoredConversation } from '../../types'
 import { DEFAULT_VAULT_ID } from '../../types'
 import {
@@ -52,6 +52,8 @@ import {
   stripAgentOffer,
   toChatHistory,
   withRunAnswers,
+  replyTarget,
+  agentReplyHistory,
   TOOLS_UNSUPPORTED_NOTICE,
   versionsToKeep,
   webModeAfterAgent,
@@ -322,6 +324,10 @@ export function FreeChat({
   const [chatTitleInput, setChatTitleInput] = useState('')
   const [chatMenu, setChatMenu] = useState<{ x: number; y: number } | null>(null)
   const composerInputRef = useRef<HTMLTextAreaElement>(null)
+  // Replying to an agent: derived from the thread; × hides it until the next agent message.
+  const [dismissedReply, setDismissedReply] = useState<string | null>(null)
+  const target = replyTarget(messages, runs, agents)
+  const replyTo = !focus.action && target && target.runId !== dismissedReply ? target : null
 
   const scrollRef = useRef<HTMLDivElement>(null)
   // Follow the reply only while the user is at the bottom: scrolling up to read
@@ -676,12 +682,13 @@ export function FreeChat({
 
   /** Start a named-agent run that belongs to this chat: the assistant message only carries the
    *  run's id; the run store holds the rest. Returns false (after a toast) if it didn't start. */
-  const launchAgentInChat = async (def: AgentDefinition, prompt: string, convId: string, userMsg?: FreeMessage): Promise<boolean> => {
+  const launchAgentInChat = async (def: AgentDefinition, prompt: string, convId: string, userMsg?: FreeMessage, history?: { role: 'user' | 'assistant'; content: string }[]): Promise<boolean> => {
     let runId: string
     try {
       const run = await launchRun(def.id, prompt, getActiveVaultId(), {
         conversationId: convId,
         skillIds: getViewState<string[]>('ai.free.skillIds') ?? [],
+        ...(history && { history }),
       })
       runId = run.id
     } catch (e) {
@@ -725,20 +732,31 @@ export function FreeChat({
     if (!text && atts.length === 0) return
 
     // `@Agent prompt`: a background run owned by this chat — works with the Agent toggle on or off.
-    const mention = parseAgentMention(text, agents)
+    let mention = parseAgentMention(text, agents)
+    // No mention, but the thread ends with an agent's finished run: this answers that agent.
+    let history: ReturnType<typeof agentReplyHistory> | undefined
+    if (!mention && !explicit) {
+      const thread = getViewState<FreeMessage[]>('ai.free.messages') ?? []
+      const to = replyTarget(thread, getRuns(), agents)
+      if (to && to.runId !== dismissedReply) {
+        mention = { agent: to.agent, prompt: text }
+        history = agentReplyHistory(thread, getRuns(), to.agent.id)
+      }
+    }
     if (mention) {
       const block = attachedNotesBlock(atts, notes)
       if (!mention.prompt && !block) {
         toast.info(`Tell ${mention.agent.name} what to do after its name.`)
         return // text stays in the box
       }
-      if (!(await confirmAgentLaunch(mention.agent))) return // text stays in the box
+      if (!history && !(await confirmAgentLaunch(mention.agent))) return // text stays in the box
       const convId = getActiveId()
       const ok = await launchAgentInChat(
         mention.agent,
         mention.prompt && block ? `${mention.prompt}\n\n${block}` : mention.prompt || block,
         convId,
         { role: 'user', content: text, displayText: text, attachments: atts },
+        history,
       )
       if (ok && !explicit) {
         setInput('')
@@ -1700,6 +1718,21 @@ export function FreeChat({
       {/* Composer pinned to the bottom */}
       <div style={{ paddingTop: '0.75rem', marginTop: '0.5rem' }}>
         <div style={{ maxWidth: collapsed ? '920px' : '760px', margin: '0 auto', transition: 'max-width var(--dur-base) var(--motion-ease)' }}>
+          {replyTo && (
+            <div className={styles.replyingTo}>
+              <Bot size={13} aria-hidden />
+              <span>Replying to {replyTo.agent.name}</span>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setDismissedReply(replyTo.runId)}
+                title="Talk to Jnana instead"
+                aria-label="Talk to Jnana instead"
+              >
+                <X size={13} aria-hidden />
+              </button>
+            </div>
+          )}
           <ChatComposer
             value={input}
             onChange={setInput}

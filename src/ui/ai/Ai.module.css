@@ -1627,3 +1627,29 @@
   color: var(--text-muted);
   padding: 0.25rem 0;
 }
+
+/* ─── Replying-to-agent chip above the composer ─── */
+.replyingTo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-xs);
+  padding: 0.15rem 0.3rem 0.15rem 0.6rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  color: var(--text-2);
+}
+
+.replyingTo button {
+  display: inline-flex;
+  padding: 0.15rem;
+  background: none;
+  border: none;
+  border-radius: 999px;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.replyingTo button:hover { background: var(--surface-hover); color: var(--text-1); }

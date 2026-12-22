@@ -25,12 +25,16 @@ import { STOPPED, type ToolEnv } from './toolRegistry'
 import { backgroundTools } from './backgroundTools'
 import { runAgent } from './run'
 
+type ChatHistory = { role: 'user' | 'assistant'; content: string }[]
+
 let runs: AgentRun[] = []
 let queue: string[] = []
 let active = new Set<string>()
 let provider: AiProviderKind = 'openai'
 let inited = false
 let controllers = new Map<string, AbortController>()
+// earlier chat turns of a reply to an agent; in memory only (a resumed run continues from its transcript)
+let histories = new Map<string, ChatHistory>()
 // things agents drafted this session (agents, skills), per run; only for the finish toast
 const made = new Map<string, number>()
 let saves = new Map<string, Promise<void>>()
@@ -49,7 +53,7 @@ export const isRunActive = (id: string | null | undefined): boolean => {
 
 export function __resetRunManagerForTests(): void {
   runs = []; queue = []; active = new Set(); provider = 'openai'; inited = false
-  controllers = new Map(); saves = new Map(); asks = new Map()
+  controllers = new Map(); histories = new Map(); saves = new Map(); asks = new Map()
 }
 
 const emit = () => listeners.forEach((l) => l())
@@ -146,7 +150,7 @@ function pump(): void {
 
 export async function launchRun(
   agentId: string, prompt: string, vaultId: string,
-  opts: { conversationId: string | null; skillIds?: string[]; parentRunId?: string; waitedOn?: boolean },
+  opts: { conversationId: string | null; skillIds?: string[]; parentRunId?: string; waitedOn?: boolean; history?: ChatHistory },
 ): Promise<AgentRun> {
   const now = Date.now()
   const run: AgentRun = {
@@ -158,6 +162,7 @@ export async function launchRun(
   emit()
   const prev = saves.get(run.id) ?? Promise.resolve()
   saves.set(run.id, prev.then(() => saveAgentRun(run)).catch((e) => log.error('Saving agent run failed', e)))
+  if (opts.history?.length) histories.set(run.id, opts.history)
   queue.push(run.id)
   await cacheProvider()
   pump()
@@ -359,7 +364,7 @@ async function execute(id: string): Promise<void> {
     for (let attempt = 0; ; attempt++) {
       const cur = find(id)!
       try {
-        const res = await runAgent(config, run.prompt, [], notes, {
+        const res = await runAgent(config, run.prompt, histories.get(id) ?? [], notes, {
           tools, systemExtra, system, signal: ctrl.signal,
           resume: cur.transcript.length ? cur.transcript : undefined,
           maxSteps: def.limits.maxSteps - cur.stepCount,
@@ -392,7 +397,8 @@ async function execute(id: string): Promise<void> {
     else if (ctrl.signal.aborted) patch(id, { status: 'cancelled' })
     else {
       const things = cur.noteCount + (made.get(id) ?? 0)
-      const bare = cur.stepCount === 0 && things === 0
+      // an answer ending in "?" is the agent asking the user, not a model that can't call tools
+      const bare = cur.stepCount === 0 && things === 0 && !cur.answer.trimEnd().endsWith('?')
       patch(id, {
         status: 'done',
         answer: bare ? `The model answered without using tools — it may not support tool calling.\n\n${cur.answer}` : cur.answer,
@@ -412,6 +418,7 @@ async function execute(id: string): Promise<void> {
     }
   }
   controllers.delete(id)
+  histories.delete(id)
   made.delete(id)
   active.delete(id)
   pump()

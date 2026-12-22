@@ -69,6 +69,22 @@ export function withRunAnswers(msgs: FreeMessage[], runs: AgentRun[]): FreeMessa
   )
 }
 
+/** The agent a plain message would answer: the thread ends with its finished run. */
+export function replyTarget(msgs: FreeMessage[], runs: AgentRun[], agents: AgentDefinition[]): { runId: string; agent: AgentDefinition } | null {
+  const runId = msgs[msgs.length - 1]?.agentRunId
+  const run = runId ? runs.find((r) => r.id === runId) : undefined
+  const agent = run?.status === 'done' ? agents.find((a) => a.id === run.agentId) : undefined
+  return run && agent ? { runId: run.id, agent } : null
+}
+
+/** This chat's earlier prompt → answer pairs with one agent, oldest first, last 6. */
+export function agentReplyHistory(msgs: FreeMessage[], runs: AgentRun[], agentId: string): { role: 'user' | 'assistant'; content: string }[] {
+  return msgs
+    .flatMap((m) => runs.filter((r) => r.id === m.agentRunId && r.agentId === agentId && r.answer))
+    .slice(-6)
+    .flatMap((r) => [{ role: 'user' as const, content: r.prompt }, { role: 'assistant' as const, content: r.answer }])
+}
+
 /** Every web source in the thread, deduped by URL keeping the first `n`. */
 export function priorWebSources(messages: FreeMessage[]): WebSourceRef[] {
   const seen = new Set<string>()
