@@ -25,6 +25,41 @@ export function normaliseOutputs(raw: { outputs?: unknown; tools: string[] }): {
   return { outputs, tools }
 }
 
+const MAX_EXTRAS_CHARS = 8000
+
+/** Plugins' settings with everything that isn't a plain value removed; undefined when nothing is left. */
+function cleanExtras(raw: unknown, errors: string[]): AgentDefinition['extras'] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const out = Object.entries(raw).flatMap(([plugin, values]) => {
+    if (!values || typeof values !== 'object' || Array.isArray(values)) return []
+    const kept = Object.entries(values).filter(([, v]) => typeof v === 'string' || typeof v === 'boolean' || Number.isFinite(v))
+    if (!kept.length) return []
+    const clean = Object.fromEntries(kept) as Record<string, string | number | boolean>
+    if (JSON.stringify(clean).length > MAX_EXTRAS_CHARS) errors.push(`Settings for ${plugin} are too long.`)
+    return [[plugin, clean] as const]
+  })
+  return out.length ? Object.fromEntries(out) : undefined
+}
+
+/** A list of part ids, without duplicates; ids nobody has registered are kept (their plugin may be off). */
+function idList(raw: unknown, notAList: string, tooMany: string, errors: string[]): string[] | undefined {
+  if (raw === undefined) return undefined
+  if (!Array.isArray(raw) || !raw.every((x) => typeof x === 'string')) {
+    errors.push(notAList)
+    return undefined
+  }
+  const ids = [...new Set(raw as string[])]
+  if (ids.length > 5) errors.push(tooMany)
+  return ids.length ? ids : undefined
+}
+
+/** For definitions a model wrote: only the user adds context, triggers or plugin settings. */
+export function withoutUserParts(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object') return raw
+  const { context: _c, triggers: _t, extras: _e, ...rest } = raw as Record<string, unknown>
+  return rest
+}
+
 export function validateAgentDefinition(raw: unknown): DefinitionResult {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>
   const errors: string[] = []
@@ -43,6 +78,9 @@ export function validateAgentDefinition(raw: unknown): DefinitionResult {
     if (!Array.isArray(r.outputs) || !r.outputs.every((o: unknown) => typeof o === 'string')) errors.push('Outputs must be a list of output ids.')
   } else if (r.output === 'changes' || r.output === 'files') errors.push("Changes and files outputs aren't available yet.")
   else if (r.output !== 'answer' && r.output !== 'notes') errors.push('Output must be "answer" or "notes".')
+  const context = idList(r.context, 'Context must be a list of context ids.', 'Pick at most 5 things to read first.', errors)
+  const triggers = idList(r.triggers, 'Triggers must be a list of trigger ids.', 'Pick at most 5 ways to start.', errors)
+  const extras = cleanExtras(r.extras, errors)
   if (errors.length) return { ok: false, errors }
   const norm = normaliseOutputs({ outputs: r.outputs, tools: r.tools })
   const def: AgentDefinition = {
@@ -64,6 +102,9 @@ export function validateAgentDefinition(raw: unknown): DefinitionResult {
   for (const [k, v] of Object.entries(lim)) if (k.includes('.') && !findLimit(k) && Number.isInteger(v)) def.limits[k] = v as number
   if (typeof r.model === 'string' && r.model) def.model = r.model
   if (typeof r.template === 'string' && r.template) def.template = r.template
+  if (context) def.context = context
+  if (triggers) def.triggers = triggers
+  if (extras) def.extras = extras
   return { ok: true, def }
 }
 
@@ -90,7 +131,21 @@ const addedLimits = (limits: AgentDefinition['limits']) =>
     .filter(([k, v]) => (k.includes('.') || k === 'maxAutoStarts') && v !== undefined)
     .sort(([a], [b]) => (a < b ? -1 : 1))
 
-/** What a standing approval covers: tools and limits, and a plugin agent's instructions. Changing any voids the grant. */
+const byKey = <T>(o: Record<string, T>): [string, T][] => Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1))
+
+/** The newer parts that are in use, as one object; nothing when none is, which keeps older fingerprints as they were. */
+function addedParts(def: AgentDefinition): object[] {
+  const limits = addedLimits(def.limits)
+  const parts = {
+    ...(limits.length && { limits }),
+    ...(def.context?.length && { context: def.context }),
+    ...(def.triggers?.length && { triggers: def.triggers }),
+    ...(def.extras && Object.keys(def.extras).length && { extras: byKey(def.extras).map(([plugin, values]) => [plugin, byKey(values)]) }),
+  }
+  return Object.keys(parts).length ? [parts] : []
+}
+
+/** What a standing approval covers: tools, limits, context, triggers, plugin settings, and a plugin agent's instructions. Changing any voids the grant. */
 // maxAgentStarts and maxFileMB are appended only when set, so grants saved before them keep their fingerprint.
 export const agentFingerprint = (def: AgentDefinition): string =>
   JSON.stringify([[...def.tools].sort(), def.limits.maxSteps, def.limits.maxNotes ?? null, def.limits.maxSearches ?? null, def.limits.maxReads ?? null,
@@ -99,4 +154,4 @@ export const agentFingerprint = (def: AgentDefinition): string =>
     // A plugin update can rewrite its agent without the user seeing it.
     ...(def.source?.startsWith('plugin:') ? [{ instructions: def.instructions }] : []),
     // New parts share one last object, present only when one of them is non-empty.
-    ...(addedLimits(def.limits).length ? [{ limits: addedLimits(def.limits) }] : [])])
+    ...addedParts(def)])

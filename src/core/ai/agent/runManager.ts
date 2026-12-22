@@ -24,6 +24,9 @@ import { findPermission } from './permissions'
 import { STOPPED, type ToolEnv, listTools, toolKey } from './toolRegistry'
 import { backgroundTools } from './backgroundTools'
 import { runAgent } from './run'
+import { collectContext, CONTEXT_INTRO } from './contextRegistry'
+import './builtinContext'
+import { isGroundable } from '../../../lib/noteTypes'
 
 type ChatHistory = { role: 'user' | 'assistant'; content: string }[]
 
@@ -163,10 +166,36 @@ export async function launchRun(
   const prev = saves.get(run.id) ?? Promise.resolve()
   saves.set(run.id, prev.then(() => saveAgentRun(run)).catch((e) => log.error('Saving agent run failed', e)))
   if (opts.history?.length) histories.set(run.id, opts.history)
+  const def = agentById(agentId)
+  if (def?.context?.length && !(await addContext(run, def))) return run
   queue.push(run.id)
   await cacheProvider()
   pump()
   return run
+}
+
+const notesOfVault = async (vaultId: string) => (await getAllNotes()).filter((n) => (n.vaultId ?? DEFAULT_VAULT_ID) === vaultId)
+
+/** Makes the agent's context part of the saved prompt, so a resumed run never collects again.
+ *  False when the run was stopped or removed meanwhile: it must not be queued. */
+// ponytail: the app closing mid-collection leaves a resumable run without its context; persist a flag if that matters
+async function addContext(run: AgentRun, def: AgentDefinition): Promise<boolean> {
+  const ctrl = new AbortController()
+  controllers.set(run.id, ctrl)
+  // Stop must not wait for a part that ignores the signal.
+  const stopped = new Promise<string>((resolve) => ctrl.signal.addEventListener('abort', () => resolve('')))
+  const collected = notesOfVault(run.vaultId)
+    // the run itself reads the notes again and fails if they can't be read
+    .catch((e) => { log.error('Reading notes for agent context failed', e); return [] })
+    .then((notes) => collectContext(def.context!, { vaultId: run.vaultId, agentId: def.id, notes: notes.filter(isGroundable), extras: def.extras, signal: ctrl.signal }))
+  const block = await Promise.race([stopped, collected])
+  controllers.delete(run.id)
+  if (find(run.id)?.status !== 'queued') {
+    histories.delete(run.id)
+    return false
+  }
+  if (block) patch(run.id, { prompt: [run.prompt, block].filter(Boolean).join('\n\n') })
+  return true
 }
 
 export function cancelRun(id: string): void {
@@ -174,6 +203,7 @@ export function cancelRun(id: string): void {
   if (!run) return
   if (run.status === 'queued') {
     queue = queue.filter((q) => q !== id)
+    controllers.get(id)?.abort() // still collecting its context
     patch(id, { status: 'cancelled' })
   } else if (run.status === 'running' || run.status === 'waiting') controllers.get(id)?.abort()
   // A run waited on has no one left to answer; one started side by side keeps going.
@@ -338,10 +368,10 @@ async function execute(id: string): Promise<void> {
     const config = await loadAiConfig()
     if (!config.enabled) throw new Error('AI is turned off. Turn it on in Settings → AI.')
     const run = find(id)!
-    const notes = (await getAllNotes()).filter((n) => (n.vaultId ?? DEFAULT_VAULT_ID) === run.vaultId)
+    const notes = await notesOfVault(run.vaultId)
     // Made on the first output, so a run that makes nothing leaves no folder behind.
     let creating: Promise<string> | undefined
-    const folder = async (): Promise<string> => find(id)?.reviewFolderId ?? (creating ??= createReviewFolder(run.vaultId, run.prompt.trim().slice(0, 48), id).then(
+    const folder = async (): Promise<string> => find(id)?.reviewFolderId ?? (creating ??= createReviewFolder(run.vaultId, run.prompt.split(CONTEXT_INTRO)[0].trim().slice(0, 48) || def.name, id).then(
       (f) => { patch(id, { reviewFolderId: f.id }); return f.id },
       (e) => { creating = undefined; throw e },
     ))

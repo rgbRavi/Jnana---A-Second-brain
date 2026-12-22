@@ -74,6 +74,12 @@ export interface AgentDefinition {
   limits: { maxSteps: number } & Record<string, number | undefined>
   model?: string
   template?: string
+  /** context part ids (contextRegistry), read before a run starts; absent when none */
+  context?: string[]
+  /** trigger ids; absent when none */
+  triggers?: string[]
+  /** plugins' own settings, keyed by plugin id; absent when none */
+  extras?: Record<string, Record<string, string | number | boolean>>
 }
 
 const KB_INSTRUCTIONS = `You build a knowledge base: a sequenced series of linked, cited notes on the topic the user gives you, for them to review.

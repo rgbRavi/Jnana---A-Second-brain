@@ -227,3 +227,48 @@ describe('limit parts', () => {
     expect(fp({ 'com.acme.calls': 7 }).endsWith('{"limits":[["com.acme.calls",7]]}]')).toBe(true)
   })
 })
+
+describe('context, triggers and extras', () => {
+  const v = (more: Record<string, unknown>) => validateAgentDefinition({ ...base, ...more, output: 'answer' })
+  const ok = (more: Record<string, unknown>) => {
+    const r = v(more)
+    if (!r.ok) throw new Error(r.errors.join(' '))
+    return r.def
+  }
+  const full = { context: ['jnana.today', 'gone.part'], triggers: ['gone.when'], extras: { 'com.acme': { b: 'x', a: 1, c: true } } }
+
+  it('survive validate, export and import, unknown ids included', () => {
+    const def = ok(full)
+    expect(def).toMatchObject(full)
+    const back = parseAgentFile(exportAgentFile(def))
+    expect(back.ok && back.def).toMatchObject(full)
+  })
+  it('are absent when empty', () => {
+    const def = ok({ context: [], triggers: [], extras: { 'com.acme': {} } })
+    for (const k of ['context', 'triggers', 'extras']) expect(def).not.toHaveProperty(k)
+  })
+  it('takes at most 5 of each, counted without duplicates', () => {
+    const six = ['a', 'b', 'c', 'd', 'e', 'f']
+    expect(v({ context: six })).toEqual({ ok: false, errors: ['Pick at most 5 things to read first.'] })
+    expect(v({ triggers: six })).toEqual({ ok: false, errors: ['Pick at most 5 ways to start.'] })
+    expect(ok({ context: ['a', 'a', 'b', 'c', 'd', 'e'] }).context).toEqual(['a', 'b', 'c', 'd', 'e'])
+  })
+  it('rejects a value that is not a list of ids', () => {
+    expect(v({ context: 'jnana.today' })).toEqual({ ok: false, errors: ['Context must be a list of context ids.'] })
+    expect(v({ triggers: [1] })).toEqual({ ok: false, errors: ['Triggers must be a list of trigger ids.'] })
+  })
+  it('drops extras values that are not a string, number or boolean', () => {
+    expect(ok({ extras: { 'com.acme': { a: 'x', o: {}, n: null, l: [1] }, bad: 'x' } }).extras).toEqual({ 'com.acme': { a: 'x' } })
+  })
+  it("limits one plugin's settings to 8,000 JSON characters", () => {
+    expect(v({ extras: { 'com.acme': { a: 'x'.repeat(8000) } } })).toEqual({ ok: false, errors: ['Settings for com.acme are too long.'] })
+  })
+  it('each changes the fingerprint; key order in extras does not', () => {
+    const plain = ok({})
+    const fp = (more: Record<string, unknown>) => agentFingerprint({ ...plain, ...more })
+    for (const [k, val] of Object.entries(full)) expect(fp({ [k]: val })).not.toBe(agentFingerprint(plain))
+    expect(fp({ extras: { b: { y: 1, x: 2 }, a: { z: 3 } } })).toBe(fp({ extras: { a: { z: 3 }, b: { x: 2, y: 1 } } }))
+    expect(fp({ context: [], triggers: [], extras: {} })).toBe(agentFingerprint(plain))
+    expect(fp({ context: ['c'], triggers: ['t'] }).endsWith('{"context":["c"],"triggers":["t"]}]')).toBe(true)
+  })
+})

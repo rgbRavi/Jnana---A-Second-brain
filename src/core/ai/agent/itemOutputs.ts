@@ -5,7 +5,7 @@
 
 import { createStagedItem } from '../../agentRuns'
 import { newPreset, savePreset } from '../../aiWorkspace'
-import { validateAgentDefinition } from './agentDefinition'
+import { validateAgentDefinition, withoutUserParts } from './agentDefinition'
 import { OUTPUT_CAP, registerOutput } from './outputRegistry'
 import type { ToolEnv, ToolPart } from './toolRegistry'
 import { FatalToolError, type AgentTool } from './tools'
@@ -47,7 +47,7 @@ const createAgent = (env: ToolEnv) => creator(env, {
     limits: { type: 'object', properties: { maxSteps: { type: 'number' } } },
   }, ['name', 'instructions', 'tools']),
 }, async (a) => {
-  const v = validateAgentDefinition({ ...a, outputs: a.outputs ?? [], limits: { maxSteps: 20, ...(a.limits as object) } })
+  const v = validateAgentDefinition(withoutUserParts({ ...a, outputs: a.outputs ?? [], limits: { maxSteps: 20, ...(a.limits as object) } }))
   if (!v.ok) return `Not created: ${v.errors.join(' ')}`
   const { id: _id, source: _source, ...rest } = v.def
   await createStagedItem(await env.staged!.folder(), 'jnana.agent', v.def.name, rest)
@@ -81,7 +81,7 @@ const labels = (keys: string[]) => keys.map((k) => toolLabel(k) ?? k).join(', ')
 registerOutput({
   id: 'jnana.agent', label: 'Agents', summary: 'Draft new agents for you to review', icon: 'Bot', tool: 'create_agent', storage: 'item',
   validate: (p) => {
-    const v = validateAgentDefinition(p)
+    const v = validateAgentDefinition(withoutUserParts(p))
     return v.ok ? { ok: true, value: v.def } : { ok: false, error: v.errors.join(' ') }
   },
   preview: (value) => {
@@ -98,7 +98,7 @@ registerOutput({
     }
   },
   approve: async (value) => {
-    const v = validateAgentDefinition(value)
+    const v = validateAgentDefinition(withoutUserParts(value))
     if (!v.ok) throw new Error(v.errors.join(' '))
     // lazy: agentStore -> toolRegistry -> builtinTools -> here would be an import cycle
     const { saveUserAgent } = await import('./agentStore')

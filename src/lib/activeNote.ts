@@ -8,7 +8,7 @@
 // itself on unmount (via a token so a stale pane can't clear a newer owner).
 
 import { useSyncExternalStore, type RefObject } from 'react'
-import type { Note } from '../types'
+import { DEFAULT_VAULT_ID, type Note } from '../types'
 import type { LiveEditorHandle } from '../ui/editor/LiveEditor'
 import type { ComposerToolbarProps } from '../hooks/useComposer'
 
@@ -33,7 +33,14 @@ let state: ActiveNoteState | null = null
 let token: object | null = null
 const listeners = new Set<() => void>()
 
+// ponytail: memory only, so empty after a restart until a note is opened; persist per vault if agents need it
+const lastOpen = new Map<string, string>()
+
+/** The note last published for this vault, even after its pane closed. */
+export const lastOpenNoteId = (vaultId: string): string | undefined => lastOpen.get(vaultId)
+
 export function setActiveNote(next: ActiveNoteState, tok: object): void {
+  lastOpen.set(next.note.vaultId ?? DEFAULT_VAULT_ID, next.note.id)
   token = tok
   state = next
   listeners.forEach((l) => l())

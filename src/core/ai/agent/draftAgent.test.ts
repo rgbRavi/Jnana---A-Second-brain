@@ -41,6 +41,13 @@ describe('draftAgent', () => {
     expect(r.ok && r.def.outputs).toEqual([])
   })
 
+  it('drops context, triggers and extras the model wrote', async () => {
+    complete.mockResolvedValue('{"name":"N","instructions":"x","tools":[],"limits":{"maxSteps":5},"context":["jnana.today"],"triggers":["t"],"extras":{"p":{"a":1}}}')
+    const r = await draftAgent('x', cfg)
+    expect(r.ok).toBe(true)
+    if (r.ok) for (const k of ['context', 'triggers', 'extras']) expect(r.def).not.toHaveProperty(k)
+  })
+
   it('returns ok:false for a reply with no JSON', async () => {
     complete.mockResolvedValue('no idea')
     const r = await draftAgent('x', cfg)

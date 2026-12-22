@@ -42,6 +42,12 @@ describe('agent store', () => {
     expect(getAgents().map((a) => a.name)).toEqual(['Knowledge base creator', 'Alpha', 'Zed'])
     expect(agentById(getAgents()[1].id)?.name).toBe('Alpha')
   })
+  it('keeps context, triggers and extras through save and load', async () => {
+    const more = { context: ['jnana.today'], triggers: ['gone.when'], extras: { 'com.acme': { a: 1 } } }
+    const a = await saveUserAgent({ ...mk('C'), ...more })
+    await loadAgents()
+    expect(agentById(a.id)).toMatchObject(more)
+  })
   it('rejects built-in ids', async () => {
     await expect(saveUserAgent({ ...mk('x'), id: KNOWLEDGE_BASE_CREATOR.id })).rejects.toThrow()
   })

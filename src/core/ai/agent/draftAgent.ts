@@ -9,7 +9,7 @@ import type { AiConfig } from '../../../types'
 import { getChatProvider } from '../provider'
 import { agentToolCatalogue } from './toolRegistry'
 import { listOutputs, outputForTool } from './outputRegistry'
-import { validateAgentDefinition, type DefinitionResult } from './agentDefinition'
+import { validateAgentDefinition, withoutUserParts, type DefinitionResult } from './agentDefinition'
 import type { AgentDefinition } from './agents'
 
 const BAD_REPLY = "The model didn't return an agent definition. Try again or rephrase."
@@ -46,7 +46,7 @@ export async function draftAgent(description: string, config: AiConfig, current?
     const raw = JSON.parse(block)
     // A reply that names no outputs at all is an answer-only agent.
     if (raw && typeof raw === 'object' && raw.outputs === undefined && raw.output === undefined) raw.outputs = []
-    return validateAgentDefinition(raw)
+    return validateAgentDefinition(withoutUserParts(raw))
   } catch {
     return { ok: false, errors: [BAD_REPLY] }
   }

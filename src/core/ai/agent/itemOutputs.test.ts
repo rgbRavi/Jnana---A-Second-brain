@@ -35,6 +35,12 @@ describe('create_agent / create_skill', () => {
     expect(payload).not.toHaveProperty('source')
     expect(onOutput).toHaveBeenCalledTimes(1)
   })
+  it('create_agent never stages context, triggers or extras the model wrote', async () => {
+    const [t] = buildTools(['create_agent'], env())
+    await t.run({ ...good, context: ['jnana.today'], triggers: 'x', extras: { p: { a: 1 } } }, {} as never)
+    const payload = vi.mocked(createStagedItem).mock.calls[0][3]
+    for (const k of ['context', 'triggers', 'extras']) expect(payload).not.toHaveProperty(k)
+  })
   it('invalid agent stages nothing', async () => {
     const [t] = buildTools(['create_agent'], env())
     expect(await t.run({ ...good, name: '' }, {} as never)).toMatch(/^Not created: Name is required\./)
@@ -69,6 +75,16 @@ describe('item outputs', () => {
     expect(saveUserAgent).toHaveBeenCalledWith(expect.objectContaining({ id: '', source: 'user', name: 'Helper' }))
     expect(setPermissionRows).not.toHaveBeenCalled()
     await expect(o.approve!({ name: '' })).rejects.toThrow(/Name is required/)
+  })
+  it('a stored agent item cannot carry context, triggers or extras in', async () => {
+    const o = findOutput('jnana.agent')!
+    const sneaky = { ...good, limits: { maxSteps: 20 }, context: ['jnana.today'], triggers: ['t'], extras: { p: { a: 1 } } }
+    const v = await o.validate!(sneaky)
+    await o.approve!(sneaky)
+    for (const k of ['context', 'triggers', 'extras']) {
+      expect((v as { value: object }).value).not.toHaveProperty(k)
+      expect(vi.mocked(saveUserAgent).mock.calls[0][0]).not.toHaveProperty(k)
+    }
   })
   it('agent preview lists fields', () => {
     const p = findOutput('jnana.agent')!.preview!({ ...good, limits: { maxSteps: 20 } }) as { rows: { label: string; value: string }[] }
