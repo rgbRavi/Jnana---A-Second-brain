@@ -7,6 +7,7 @@ const complete = vi.fn()
 vi.mock('../provider', () => ({ getChatProvider: () => ({ complete }) }))
 
 import { draftAgent } from './draftAgent'
+import { registerOutput } from './outputRegistry'
 import type { AiConfig } from '../../../types'
 
 const cfg = { enabled: true } as AiConfig
@@ -24,6 +25,20 @@ describe('draftAgent', () => {
     expect(complete.mock.calls[0][1]).toMatchObject({ temperature: 0.2 })
     expect(complete.mock.calls[0][1].system).toContain('search_notes')
     expect(complete.mock.calls[0][1].system).not.toContain('append_to_note')
+  })
+
+  it('describes each output and leaves output tools to the outputs list', async () => {
+    complete.mockResolvedValue('{"name":"Q","instructions":"x","tools":[],"limits":{"maxSteps":5}}')
+    const off = registerOutput({ id: 'jnana.quiz', label: 'Quizzes', summary: 'Make quizzes for you to review', icon: 'GraduationCap', tool: 'create_quiz', storage: { note: 'quiz' } })
+    const r = await draftAgent('quiz me on GATE past papers', cfg).finally(off)
+    const system: string = complete.mock.calls[0][1].system
+    expect(system).toMatch(/jnana\.quiz: Quizzes/)
+    expect(system).not.toMatch(/otherwise leave outputs empty/)
+    expect(system).not.toMatch(/^- create_note:/m)
+    expect(system).toMatch(/web_search and read_page/)
+    expect(system).toMatch(/never (say|claim)/i)
+    // a reply that leaves outputs out still drafts (answer only)
+    expect(r.ok && r.def.outputs).toEqual([])
   })
 
   it('returns ok:false for a reply with no JSON', async () => {
