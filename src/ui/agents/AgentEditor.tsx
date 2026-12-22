@@ -86,7 +86,8 @@ const rowsOf = (s: PermState, fingerprint: string): PermissionRow[] => {
 const fileName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-const pluginBadge = (source?: string) => source && source !== 'Jnana' && <span className={styles.badge}>{source}</span>
+/** By id, not by name: a plugin can call itself anything. */
+const pluginBadge = (id: string, source?: string) => !id.startsWith('jnana.') && source && <span className={styles.badge}>{source}</span>
 const lockFor = (tool: string) => !!findTool(tool)?.permissions?.length && (
   <span className={styles.lock} role="img" title="Needs a permission" aria-label="Needs a permission"><Lock size={11} aria-hidden /></span>
 )
@@ -252,7 +253,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
           checked={checked}
           disabled={!t.available && !checked}
           onChange={(v) => toggleTool(t.key, v)}
-          label={<>{t.label}{lockFor(t.key)}{pluginBadge(t.source)}{t.writes && <span className={styles.badge}>writes</span>}</>}
+          label={<>{t.label}{lockFor(t.key)}{pluginBadge(findTool(t.key)?.id ?? t.key, t.source)}{t.writes && <span className={styles.badge}>writes</span>}</>}
         />
         <span className={styles.toolDesc}>{t.summary}</span>
       </div>
@@ -341,7 +342,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
                 const missing = !findTool(o.tool)
                 return (
                   <div key={o.id} className={styles.tool}>
-                    <SettingToggle checked={on} disabled={missing && !on} onChange={(v) => toggleOutput(o, v)} label={<>{o.label}{lockFor(o.tool)}{pluginBadge(o.source)}</>} />
+                    <SettingToggle checked={on} disabled={missing && !on} onChange={(v) => toggleOutput(o, v)} label={<>{o.label}{lockFor(o.tool)}{pluginBadge(o.id, o.source)}</>} />
                     <span className={styles.toolDesc}>{o.summary}</span>
                     {missing && <span className={styles.toolDesc}>{missingHint(o.id)}</span>}
                   </div>
@@ -478,9 +479,9 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
                 const others = getAgents().filter((a) => a.id !== def?.id && !st.entries.some((e) => e.target === a.id))
                 return (
                   <div key={p.id} className={styles.field}>
-                    <span className={styles.label}>{p.label}</span>
+                    <span className={styles.label}>{p.label}{pluginBadge(p.id, p.source)}</span>
                     <SettingSelect
-                      ariaLabel={p.label}
+                      ariaLabel={p.source ? `${p.label} (${p.source} plugin)` : p.label}
                       value={st.mode}
                       onChange={(v) => setPerm(p.id, { mode: v as PermState['mode'] })}
                       options={p.scoped

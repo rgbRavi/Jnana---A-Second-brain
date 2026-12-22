@@ -532,7 +532,7 @@ describe('AgentEditor', () => {
 
     it('keeps the stored answer of a permission that registers while the editor is open', async () => {
       saveUserAgent.mockImplementation(async (d: unknown) => d)
-      stored['com.acme.check'] = [{ target: '*', label: '', decision: 'allow', fingerprint: 'com.acme.forecast' }]
+      stored['com.acme.check'] = [{ target: '*', label: '', decision: 'allow', fingerprint: JSON.stringify(['com.acme.forecast', { action: 'check' }]) }]
       tool('com.acme.forecast', 'Forecast', { permissions: [{ id: 'com.acme.check' }] })
       await openWith(['com.acme.forecast'])
       permission('com.acme.check')
@@ -543,5 +543,24 @@ describe('AgentEditor', () => {
         expect.objectContaining({ target: '*', decision: 'allow' }),
       ]))
     })
+  })
+})
+
+describe('AgentEditor: who a part comes from', () => {
+  it('badges by id, not by name, and names the plugin on its permission rows', async () => {
+    const offs = [
+      registerPermission({ id: 'com.p.save', label: 'Save files', source: 'Jnana Tools', scoped: false, describe: () => 'save' }),
+      registerTool({ id: 'com.p.tool', label: 'Theirs', summary: 's', source: 'Jnana', permissions: [{ id: 'com.p.save' }], make: () => null }),
+      registerTool({ id: 'jnana.q.make', name: 'make_q', label: 'Ours', summary: 's', source: 'Quiz', make: () => null }),
+    ]
+    render(<AgentEditorHost />)
+    act(() => openAgentEditor({ id: 'user:2', version: 1, source: 'user', name: 'M', icon: 'Bot', description: '', instructions: 'x', tools: ['com.p.tool', 'make_q'], scope: 'optional', outputs: [], runs: ['chat'], limits: { maxSteps: 10 } }))
+    await screen.findByRole('dialog')
+    expect(screen.getByRole('switch', { name: /Theirs/ }).closest('div')!.parentElement!.textContent).toContain('Jnana')
+    expect(screen.queryByText('Quiz')).toBeNull()
+    expect(screen.getByRole('combobox', { name: /^Save files \(Jnana Tools plugin\)/ })).toBeTruthy()
+    expect(screen.getByText('Jnana Tools')).toBeTruthy()
+    act(() => closeAgentEditor())
+    offs.forEach((o) => o())
   })
 })

@@ -21,7 +21,7 @@ import { decide, permissionFingerprint, permissionRows, RUN_WITHOUT_ASKING, setP
 import { agentFingerprint } from './agentDefinition'
 import { isGranted } from './agentStore'
 import { findPermission } from './permissions'
-import { findTool, STOPPED, type ToolEnv } from './toolRegistry'
+import { STOPPED, type ToolEnv, listTools, toolKey } from './toolRegistry'
 import { backgroundTools } from './backgroundTools'
 import { runAgent } from './run'
 
@@ -228,13 +228,15 @@ function makePermit(id: string, current: Current, signal: AbortSignal, asked: Se
     if (verdict === 'refuse') return 'refuse'
     // A forced ask (replacing a file) never rides on an allow row, and can't become one.
     if (verdict === 'allow' && !req.forceAsk) return 'allow'
+    const asking = permissionFingerprint(def, req.permissionId)
     const choice = await askUser(id, def, req.forceAsk ? { ...req, canAlways: false } : req, signal)
     if (choice === 'deny') return 'deny'
     const now = current() // edited while the card was open: the answer was about another definition
     if (!now) return 'refuse'
     asked.add(askedKey(req.permissionId, req.target?.key))
-    if (choice === 'always') {
-      const fp = permissionFingerprint(now, req.permissionId)
+    const fp = permissionFingerprint(now, req.permissionId)
+    // Changed while the card was open (its plugin went off or was updated): allow once, store nothing.
+    if (choice === 'always' && fp === asking) {
       const key = req.target?.key ?? '*'
       const kept = permissionRows(now.id, req.permissionId).filter((r) => r.fingerprint === fp && r.target !== key)
       await setPermissionRows(now.id, req.permissionId, [...kept, { target: key, label: req.target?.label ?? '', decision: 'allow', fingerprint: fp }])
@@ -327,7 +329,9 @@ async function execute(id: string): Promise<void> {
   try {
     if (!def) throw new Error('Unknown agent.')
     // Its instructions may depend on the tool, so don't run without it.
-    const missing = def.tools.filter((t) => !findTool(t))
+    // By key, as buildTools matches: another tool's model name doesn't count.
+    const have = new Set(listTools().map(toolKey))
+    const missing = def.tools.filter((t) => !have.has(t))
     if (missing.length) {
       throw new Error(`This agent uses a tool that isn't available: ${missing.join(', ')}. Turn on the plugin it comes from, or edit the agent and switch the tool off.`)
     }

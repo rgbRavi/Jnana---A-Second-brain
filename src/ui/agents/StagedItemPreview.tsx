@@ -24,7 +24,7 @@ export function StagedItemPreview({ title, spec, approveDisabledReason, onDiscar
       <div className={styles.modal} role="dialog" aria-modal="true" aria-label={title}>
         <h2 className={styles.title}>{title}</h2>
         <div className={styles.body}>
-          {spec.type === 'markdown' && <MarkdownLite content={spec.text} />}
+          {spec.type === 'markdown' && <MarkdownLite content={spec.text} inert />}
           {spec.type === 'fields' && spec.rows.map((r, i) => (
             <div key={i} className={styles.field}>
               <div className={styles.label}>{r.label}</div>

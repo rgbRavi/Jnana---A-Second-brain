@@ -555,6 +555,27 @@ describe('runManager', () => {
     })
   })
 
+  it('"Always" stores nothing when the permission changed while the card was open', async () => {
+    m.runAgent.mockImplementation((_c: unknown, _p: unknown, _h: unknown, _n: unknown, opts: never) => callTool(opts))
+    await saveUserAgent({ id: 'user:P', version: 1, source: 'user', name: 'P', icon: 'Bot', description: '', instructions: 'x', tools: ['test.open'], scope: 'optional', outputs: [], runs: ['chat'], limits: { maxSteps: 10 } })
+    const r = await launchRun('user:P', 'p', 'v', C)
+    await flush()
+    offs.shift()!() // test.perm: its plugin was turned off
+    answer(r.id, 'always')
+    await flush()
+    expect(perms.permissionRows('user:P', 'test.perm')).toEqual([])
+  })
+
+  describe('a missing tool is matched by key, not model name', () => {
+    it("another plugin's tool with the same model name doesn't count", async () => {
+      offs.push(registerTool({ id: 'create.quiz', label: 'Q', summary: '', source: 'P', make: () => null }))
+      await saveUserAgent({ id: 'user:Q', version: 1, source: 'user', name: 'Q', icon: 'Bot', description: '', instructions: 'x', tools: ['create_quiz'], scope: 'optional', outputs: [], runs: ['chat'], limits: { maxSteps: 10 } })
+      const r = await launchRun('user:Q', 'p', 'v', C)
+      await flush()
+      expect(getRuns().find((x) => x.id === r.id)).toMatchObject({ status: 'failed', error: expect.stringContaining("isn't available: create_quiz") })
+    })
+  })
+
   describe('a missing tool', () => {
     const M: AgentDefinition = {
       id: 'user:M', version: 1, source: 'user', name: 'Missing', icon: 'Bot', description: '', instructions: 'x',

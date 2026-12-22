@@ -683,3 +683,89 @@ describe('registerAgent', () => {
     expect(warns()).toHaveLength(2)
   })
 })
+
+describe('final review: permissions, names and caps', () => {
+  const targeted = { id: 'look', label: 'Look up', action: 'look up {target}', targetLabel: 'city' }
+
+  it('refuses a targeted permission used without targetArg', () => {
+    const { api } = parts()
+    api.registerPermission(targeted)
+    api.registerTool(tool({ permissions: [{ id: 'look' }] }))
+    api.registerTool(tool({ id: 'empty', permissions: [{ id: 'look', targetArg: '' }] }))
+    expect(findTool(KEY)).toBeUndefined()
+    expect(findTool(`${ID}.empty`)).toBeUndefined()
+    expect(warns()[0][1]).toContain('needs targetArg')
+  })
+
+  it.each(['Jnana', '  jNaNa  ', 'Wea\u202Ether', 'Weather\nJnana', 'x'.repeat(41), '   '])(
+    'shows the plugin id instead of the name %o',
+    (name) => {
+      const { api } = parts({ name })
+      api.registerPermission(targeted)
+      api.registerTool(tool())
+      api.registerOutput({ id: 'digest', label: 'D', summary: 's', tool: 'forecast', storage: { note: null } })
+      expect(findTool(KEY)!.source).toBe(ID)
+      expect(findOutput(`${ID}.digest`)!.source).toBe(ID)
+      expect(findPermission(`${ID}.look`)).toMatchObject({ source: ID })
+      expect(findPermission(`${ID}.look`)!.describe('Pune')).toBe(`look up Pune (${ID} plugin)`)
+    },
+  )
+
+  it('keeps a non-English name and labels', () => {
+    const { api } = parts({ name: '\u05DE\u05D6\u05D2 \u05D0\u05D5\u05D5\u05D9\u05E8' })
+    api.registerTool(tool({ label: '\u0645\u06CC\u200C\u0634\u0648\u062F', description: 'two\nlines' }))
+    expect(findTool(KEY)).toMatchObject({ source: '\u05DE\u05D6\u05D2 \u05D0\u05D5\u05D5\u05D9\u05E8', label: '\u0645\u06CC\u200C\u0634\u0648\u062F' })
+  })
+
+  it.each(['a\nb', 'a\u202Eb', 'a\u2066b', 'a\u0007b'])('refuses %o in text the user reads', (text) => {
+    const { api } = parts()
+    api.registerTool(tool({ label: text }))
+    api.registerTool(tool({ summary: text }))
+    api.registerPermission({ id: 'a', label: text, action: 'go' })
+    api.registerPermission({ id: 'b', label: 'x', action: text })
+    api.registerAgent({ id: 'n', name: text, description: 'd', instructions: 'i', tools: [] })
+    api.registerAgent({ id: 'd', name: 'N', description: text, instructions: 'i', tools: [] })
+    expect(findTool(KEY)).toBeUndefined()
+    expect(findPermission(`${ID}.a`) ?? findPermission(`${ID}.b`)).toBeUndefined()
+    expect(getAgents().filter((a) => a.source === `plugin:${ID}`)).toEqual([])
+    expect(warns()).toHaveLength(6)
+  })
+
+  it('refuses a target with control characters, and a draft title with them', async () => {
+    const { api } = parts()
+    api.registerPermission(targeted)
+    api.registerTool(tool({ permissions: [{ id: 'look', targetArg: 'city' }] }))
+    const permit = vi.fn(async () => 'allow' as const)
+    expect(await call({ permit }, { city: 'Pu\u202Ene' })).toBe('city has control characters.')
+    expect(permit).not.toHaveBeenCalled()
+  })
+
+  it('sees through spacing in a built-in agent name', () => {
+    parts().api.registerAgent({ id: 'w', name: 'Knowledge  base\u00A0creator', description: 'd', instructions: 'i', tools: [] })
+    expect(getAgents().filter((a) => a.source === `plugin:${ID}`)).toEqual([])
+    expect(warns()[0][1]).toContain('built-in agent')
+  })
+
+  it.each<[string, PluginAgentOutput, PluginAgentDraft, string]>([
+    ['a long title', output(), { title: 'x'.repeat(201) }, 'A title can be at most 200 characters.'],
+    ['a title with control characters', output(), { title: 'a\u202Eb' }, 'A title cannot contain control characters.'],
+    ['an oversize value from validate', item({ validate: () => ({ ok: true, value: 'x'.repeat(1_000_001) }) }), { title: 'x' }, 'That draft is too big.'],
+  ])('refuses %s', async (_why, o, draft, message) => {
+    expect(await emitting(o, draft).go()).toBe(message)
+    expect(createStagedNote).not.toHaveBeenCalled()
+    expect(createStagedItem).not.toHaveBeenCalled()
+  })
+
+  it("a plugin's own 'no longer exists' error does not end the run", async () => {
+    const t = emitting(item({ validate: () => ({ ok: false, error: 'Card 3 no longer exists' }) }), { title: 'Deck' })
+    expect(await t.go()).toBe('Card 3 no longer exists')
+  })
+
+  it.each(['item', 'folder'])('a review folder lost at %s still ends the run', async (where) => {
+    const gone = 'The review folder no longer exists.'
+    const t = emitting(item(), { title: 'Deck' })
+    if (where === 'item') vi.mocked(createStagedItem).mockRejectedValueOnce(gone)
+    else t.target.folder.mockRejectedValueOnce(gone)
+    await expect(t.go()).rejects.toThrow(FatalToolError)
+  })
+})

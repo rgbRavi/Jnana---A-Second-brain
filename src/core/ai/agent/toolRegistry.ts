@@ -114,6 +114,8 @@ function guarded(tool: AgentTool, needs: PermissionNeed[], env: ToolEnv): AgentT
           if (e instanceof ToolInputError) return e.message
           throw e
         }
+        // `*` is how the any-target answer is stored: as a target it would grant every one.
+        if (target?.key === '*') return 'Not allowed: "*" can\'t be used as a target.'
         if (need.target && !target) continue
         const action = findPermission(need.id)?.describe(target?.label) ?? need.id
         const force = target?.confirm ? { forceAsk: true, canAlways: false } : {}

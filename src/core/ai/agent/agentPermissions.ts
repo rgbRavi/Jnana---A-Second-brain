@@ -8,6 +8,7 @@ import { invoke } from '../../ipc'
 import type { AgentDefinition } from './agents'
 import { agentFingerprint } from './agentDefinition'
 import { findTool } from './toolRegistry'
+import { findPermission } from './permissions'
 
 export type Decision = 'ask' | 'allow' | 'refuse'
 export interface PermissionRow { target: string; label: string; decision: Decision; fingerprint: string }
@@ -34,13 +35,23 @@ export async function loadPermissions(): Promise<void> {
 export const permissionRows = (agentId: string, permissionId: string): PermissionRow[] =>
   rows.get(key(agentId, permissionId)) ?? []
 
-/** Run-without-asking covers tools and limits; any other permission covers just the tools that need it. */
+/** A plugin's permission that isn't registered has no action text, so its stored answers can't be judged. */
+const unjudged = (permissionId: string) => !permissionId.startsWith('jnana.') && !findPermission(permissionId)
+
+/** Run-without-asking covers tools and limits; any other permission covers the tools that need it,
+ *  plus what a plugin update could rewrite unseen: its agent's instructions and its permission's action.
+ *  Neither applies to a user's or built-in agent on a `jnana.` permission, whose fingerprint must not change. */
 export function permissionFingerprint(def: AgentDefinition, permissionId: string): string {
   if (permissionId === RUN_WITHOUT_ASKING) return agentFingerprint(def)
-  return def.tools
+  const tools = def.tools
     .filter((t) => findTool(t)?.permissions?.some((p) => p.id === permissionId))
     .sort()
     .join(',')
+  const rewritable = [
+    ...(def.source?.startsWith('plugin:') ? [{ instructions: def.instructions }] : []),
+    ...(permissionId.startsWith('jnana.') ? [] : [{ action: findPermission(permissionId)?.describe() }]),
+  ]
+  return rewritable.length ? JSON.stringify([tools, ...rewritable]) : tools
 }
 
 export function decide(
@@ -49,6 +60,7 @@ export function decide(
   target?: string,
   matches: (target: string, entry: string) => boolean = (a, b) => a === b,
 ): Decision {
+  if (unjudged(permissionId)) return 'ask'
   const fp = permissionFingerprint(def, permissionId)
   const live = permissionRows(def.id, permissionId).filter((r) => r.fingerprint === fp)
   const all = live.find((r) => r.target === '*')?.decision ?? 'ask'
@@ -70,6 +82,7 @@ export async function pruneStalePermissions(def: AgentDefinition): Promise<void>
   const prefix = def.id + '\u0000'
   for (const k of [...rows.keys()].filter((k) => k.startsWith(prefix))) {
     const permissionId = k.slice(prefix.length)
+    if (unjudged(permissionId)) continue // its plugin may only be off, or not loaded yet
     const all = rows.get(k) ?? []
     const fp = permissionFingerprint(def, permissionId)
     const live = all.filter((r) => r.fingerprint === fp)

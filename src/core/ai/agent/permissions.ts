@@ -7,6 +7,8 @@ export interface PermissionPart {
   id: string
   label: string
   scoped: boolean
+  /** the plugin that added it; absent on Jnana's own */
+  source?: string
   /** what a scoped entry names: 'app', 'folder', 'agent' */
   targetLabel?: string
   describe(targetLabel?: string): string

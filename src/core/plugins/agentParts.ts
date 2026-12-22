@@ -38,6 +38,11 @@ const LIMIT_REACHED = `Limit reached (${OUTPUT_CAP}). Stop creating these and gi
 const MAX_PERMISSIONS = 10
 const MAX_AGENTS = 10
 const DEFAULT_STEPS = 20
+const MAX_TITLE_CHARS = 200
+const MAX_NAME_CHARS = 40
+/** Control characters, line breaks and bidi embeddings/overrides/isolates: with them, what the user
+ *  reads isn't what is stored. Right-to-left text itself needs none of these. */
+const UNSAFE = /[\u0000-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069]/
 const LOCAL_ID = /^[a-z0-9_-]{1,40}$/
 const TURNED_OFF = 'its plugin was turned off.'
 
@@ -54,13 +59,18 @@ export interface AgentPartsHost {
   ownsNoteKind(kind: string): boolean
 }
 
-/** Why `value` can't be used as `what`, or undefined. */
-const badText = (what: string, value: unknown, max: number): string | undefined =>
+/** Why `value` can't be used as `what`, or undefined. `forModel`: never shown to the user. */
+const badText = (what: string, value: unknown, max: number, forModel = false): string | undefined =>
   typeof value !== 'string' || !value.trim()
     ? `${what} is missing`
     : value.length > max
       ? `${what} is over ${max} characters`
-      : undefined
+      : !forModel && UNSAFE.test(value)
+        ? `${what} has control characters`
+        : undefined
+
+/** A name as compared: case and spacing don't make it another one. */
+const plain = (name: string) => name.replace(/\s+/g, ' ').trim().toLowerCase()
 
 /** A plugin's preview, cut down to what the review card can safely show. */
 export function sanitizePreview(raw: unknown): PreviewSpec {
@@ -83,6 +93,9 @@ interface Call {
 
 export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; dispose(): void } {
   const { pluginId } = host
+  // What the user sees the parts as. A third party can't go by Jnana's name, or swamp a card.
+  const shownName =
+    host.trusted || (!badText('name', host.name, MAX_NAME_CHARS) && plain(host.name) !== 'jnana') ? host.name : pluginId
   const gone = new AbortController()
   const toolIds = new Set<string>()
   /** id -> does it have targets */
@@ -169,23 +182,38 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
     const d = (JSON.parse(json) ?? {}) as PluginAgentDraft
     const base = typeof d.title === 'string' ? d.title.trim() : ''
     if (!base) throw new Error('A draft needs a title.')
+    if (base.length > MAX_TITLE_CHARS) throw new Error(`A title can be at most ${MAX_TITLE_CHARS} characters.`)
+    if (UNSAFE.test(base)) throw new Error('A title cannot contain control characters.')
     const target = env.staged
     if (!target) throw new Error('This run has no review folder.')
     if (call.staged.n >= OUTPUT_CAP) throw new Error(LIMIT_REACHED)
     call.staged.n++ // reserved now, so parallel emits can't pass the cap
     let title = base
+    /** Only Jnana's own writes can find the review folder gone; the plugin's wording never ends a run. */
+    const store = async <T>(write: () => Promise<T>): Promise<T> => {
+      try {
+        return await write()
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e)
+        if (message.includes('no longer exists')) call.fatal = message
+        throw e
+      }
+    }
     try {
       /** The folder is made on first use, so only once there is something to put in it. */
       const folder = async () => {
-        const folderId = await target.folder()
+        const folderId = await store(target.folder)
         live()
         return folderId
       }
       if (out.storage === 'item') {
         const checked = await out.check(d.payload ?? null)
         if (!checked.ok) throw new Error(checked.error)
+        // What `validate` returns is what gets stored.
+        if ((JSON.stringify(checked.value) ?? '').length > MAX_EMIT_CHARS) throw new Error('That draft is too big.')
         live()
-        await createStagedItem(await folder(), id, title, checked.value)
+        const folderId = await folder()
+        await store(() => createStagedItem(folderId, id, title, checked.value))
       } else {
         const kind = out.storage.note ?? undefined
         if (kind && !host.ownsNoteKind(kind)) throw new Error(`This plugin has no note type called "${kind}".`)
@@ -194,7 +222,7 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
         const folderId = await folder()
         for (let i = 2; ; i++) {
           try {
-            await createStagedNote(folderId, title, content, tags, kind)
+            await store(() => createStagedNote(folderId, title, content, tags, kind))
             break
           } catch (e) {
             // Tauri invoke rejects with a plain string.
@@ -205,9 +233,7 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
       }
     } catch (e) {
       call.staged.n--
-      const message = e instanceof Error ? e.message : String(e)
-      if (message.includes('no longer exists')) call.fatal = message
-      throw new Error(message)
+      throw new Error(e instanceof Error ? e.message : String(e))
     }
     env.onOutput?.()
     return { title }
@@ -267,7 +293,7 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
     if (toolIds.size >= MAX_TOOLS) return refuse(part, `more than ${MAX_TOOLS} tools`)
     if (tool.name !== undefined && !host.trusted) return refuse(part, 'only built-in plugins may set a name')
     const bad =
-      badText('label', tool.label, 40) ?? badText('summary', tool.summary, 120) ?? badText('description', tool.description, 1000)
+      badText('label', tool.label, 40) ?? badText('summary', tool.summary, 120) ?? badText('description', tool.description, 1000, true)
     if (bad) return refuse(part, bad)
     if (typeof tool.run !== 'function') return refuse(part, 'run is missing')
     // A copy, so the plugin can't change it after these checks.
@@ -281,6 +307,8 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
         return refuse(part, `permission "${String(p.id)}" isn't one this plugin registered`)
       }
       if (p.targetArg && !permissionIds.get(permissionId)) return refuse(part, `permission "${p.id}" has no targets`)
+      // Without it the need has no target, and "Always allow" would cover every one.
+      if (!p.targetArg && permissionIds.get(permissionId)) return refuse(part, `permission "${p.id}" needs targetArg`)
       needs.push({ id: permissionId, targetArg: p.targetArg })
     }
 
@@ -293,7 +321,7 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
         name: tool.name,
         label,
         summary,
-        source: host.name,
+        source: shownName,
         permissions: needs.map(({ id: permissionId, targetArg }) => ({
           id: permissionId,
           // A missing target throws: undefined would skip the check.
@@ -303,6 +331,7 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
                 const key = typeof raw === 'string' ? raw.trim() : ''
                 if (!key) throw new ToolInputError(`${targetArg} is required.`)
                 if (key.length > MAX_TARGET_CHARS) throw new ToolInputError(`${targetArg} is too long.`)
+                if (UNSAFE.test(key)) throw new ToolInputError(`${targetArg} has control characters.`)
                 return { key, label: key }
               }
             : undefined,
@@ -341,7 +370,8 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
         label,
         scoped: !!targetLabel,
         targetLabel,
-        describe: (target) => `${action.split('{target}').join(target ?? targetLabel ?? '')} (${host.name} plugin)`,
+        source: shownName,
+        describe: (target) => `${action.split('{target}').join(target ?? targetLabel ?? '')} (${shownName} plugin)`,
       }),
     )
     permissionIds.set(id, !!targetLabel)
@@ -387,7 +417,7 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
         icon: typeof o.icon === 'string' ? o.icon : 'Bot',
         tool: toolKey(findTool(toolId)!),
         storage,
-        source: host.name,
+        source: shownName,
         ...(item && {
           validate: check,
           preview: async (value: unknown) => sanitizePreview(preview && (await ask((ended) => preview(value, ended)))),
@@ -428,6 +458,10 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
     if (unknown.length) return refuse(part, `not this plugin's or Jnana's: ${unknown.join(', ')}`)
 
     const { maxSteps = DEFAULT_STEPS, maxNotes, maxSearches, maxReads } = agent.limits ?? {}
+    // Name and description are what the user reads; instructions go to the model only.
+    if ([agent.name, agent.description].some((text) => typeof text === 'string' && UNSAFE.test(text.trim()))) {
+      return refuse(part, 'its name or description has control characters')
+    }
     const checked = validateAgentDefinition({
       name: agent.name,
       icon: agent.icon,
@@ -440,8 +474,8 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
       limits: { maxSteps, maxNotes, maxSearches, maxReads },
     })
     if (!checked.ok) return refuse(part, checked.errors.join(' '))
-    const name = checked.def.name.toLowerCase()
-    if (BUILTIN_AGENTS.some((a) => a.name.toLowerCase() === name)) return refuse(part, 'a built-in agent has that name')
+    const name = plain(checked.def.name)
+    if (BUILTIN_AGENTS.some((a) => plain(a.name) === name)) return refuse(part, 'a built-in agent has that name')
     offs.push(registerPluginAgent({ ...checked.def, id, source: `plugin:${pluginId}` }))
     agentIds.add(id)
   }

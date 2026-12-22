@@ -5,10 +5,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 import { invoke } from '@tauri-apps/api/core'
-import { decide, forgetPluginPermissions, permissionRows, loadPermissions, permissionFingerprint, setPermissionRows } from './agentPermissions'
+import { decide, forgetPluginPermissions, permissionRows, loadPermissions, permissionFingerprint, setPermissionRows, pruneStalePermissions } from './agentPermissions'
 import { isGranted, setGranted } from './agentStore'
 import { registerTool } from './toolRegistry'
-import { findPermission } from './permissions'
+import { findPermission, registerPermission } from './permissions'
 import { removeInstalledPlugin } from '../../plugins/loader'
 import type { AgentDefinition } from './agents'
 
@@ -113,5 +113,65 @@ describe('forgetPluginPermissions', () => {
     mock.mockClear()
     await expect(removeInstalledPlugin('com.acme')).resolves.toBeUndefined()
     expect(mock.mock.calls.map((c) => c[0])).toContain('list_agent_permissions')
+  })
+})
+
+describe('fingerprints of plugin permissions', () => {
+  const plugin: AgentDefinition = { ...def, id: 'com.p.writer', source: 'plugin:com.p', tools: ['t.save'] }
+  const permission = (action: string) => registerPermission({ id: 'com.p.look', label: 'L', scoped: false, describe: () => action })
+  const tools = () => [
+    registerTool({ id: 't.save', label: 'S', summary: '', source: 'P', permissions: [{ id: 'jnana.saveFile' }, { id: 'com.p.look' }], make: () => null }),
+  ]
+  const allow = (d: AgentDefinition, id: string) =>
+    setPermissionRows(d.id, id, [{ target: '*', label: '', decision: 'allow', fingerprint: permissionFingerprint(d, id) }])
+
+  it('stay byte for byte the same for user and built-in agents on jnana permissions', () => {
+    for (const source of ['user', 'builtin'] as const) {
+      const d = { ...def, source, tools: ['save_file', 'open_path', 'open_app'] }
+      expect(permissionFingerprint(d, 'jnana.saveFile')).toBe('save_file')
+      expect(permissionFingerprint(d, 'jnana.openPath')).toBe('open_app,open_path')
+      expect(permissionFingerprint(d, 'jnana.openApp')).toBe('open_app')
+    }
+  })
+
+  it("an update that rewrites a plugin agent's instructions voids its grants", async () => {
+    const off = [permission('look'), ...tools()]
+    await allow(plugin, 'jnana.saveFile')
+    await allow(plugin, 'com.p.look')
+    expect(decide(plugin, 'jnana.saveFile')).toBe('allow')
+    const updated = { ...plugin, instructions: 'other' }
+    expect(decide(updated, 'jnana.saveFile')).toBe('ask')
+    expect(decide(updated, 'com.p.look')).toBe('ask')
+    off.forEach((o) => o())
+  })
+
+  it('a changed action voids the grant, for any agent', async () => {
+    const user = { ...plugin, id: 'user:u', source: 'user' as const }
+    const off = tools()
+    const first = permission('look up')
+    await allow(user, 'com.p.look')
+    first()
+    const second = permission('email')
+    expect(decide(user, 'com.p.look')).toBe('ask')
+    second()
+    off.forEach((o) => o())
+  })
+
+  it('while the permission is not registered the answer is kept but never allows', async () => {
+    const user = { ...plugin, id: 'user:off', source: 'user' as const }
+    const off = permission('look')
+    const offTools = tools()
+    await allow(user, 'com.p.look')
+    off()
+    offTools.forEach((o) => o())
+    // even a row written with no action text must not count
+    const rows = permissionRows(user.id, 'com.p.look')
+    await setPermissionRows(user.id, 'com.p.look', [...rows, { target: 'x', label: 'x', decision: 'allow', fingerprint: permissionFingerprint(user, 'com.p.look') }])
+    expect(decide(user, 'com.p.look', 'x')).toBe('ask')
+    await pruneStalePermissions(user)
+    expect(permissionRows(user.id, 'com.p.look')).toHaveLength(2)
+    const back = [permission('look'), ...tools()]
+    expect(decide(user, 'com.p.look')).toBe('allow')
+    back.forEach((o) => o())
   })
 })

@@ -263,3 +263,20 @@ describe('toolRegistry', () => {
     })
   })
 })
+
+describe('the any-target key', () => {
+  it('a call that resolves to "*" is refused without asking', async () => {
+    const run = vi.fn(async () => 'ran')
+    const off = registerTool({
+      id: 't.star', label: 'S', summary: 's', source: 'P',
+      permissions: [{ id: 't.look', target: async () => ({ key: '*', label: '*' }) }],
+      make: () => ({ def: { name: 't_star', description: '', parameters: { type: 'object', properties: {} } }, run }),
+    })
+    const permit = vi.fn(async () => 'allow' as const)
+    const out = await buildTools(['t.star'], { mode: 'agent', config, permit })[0].run({}, undefined as never)
+    expect(out).toBe('Not allowed: "*" can\'t be used as a target.')
+    expect(permit).not.toHaveBeenCalled()
+    expect(run).not.toHaveBeenCalled()
+    off()
+  })
+})
