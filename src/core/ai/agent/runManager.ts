@@ -24,7 +24,7 @@ import { findPermission } from './permissions'
 import { STOPPED, type ToolEnv, listTools, toolKey } from './toolRegistry'
 import { backgroundTools } from './backgroundTools'
 import { runAgent } from './run'
-import { collectContext, CONTEXT_INTRO } from './contextRegistry'
+import { collectContext, withoutContext } from './contextRegistry'
 import './builtinContext'
 import { isGroundable } from '../../../lib/noteTypes'
 
@@ -167,10 +167,21 @@ export async function launchRun(
   saves.set(run.id, prev.then(() => saveAgentRun(run)).catch((e) => log.error('Saving agent run failed', e)))
   if (opts.history?.length) histories.set(run.id, opts.history)
   const def = agentById(agentId)
-  if (def?.context?.length && !(await addContext(run, def))) return run
-  queue.push(run.id)
-  await cacheProvider()
-  pump()
+  const enqueue = async () => {
+    queue.push(run.id)
+    await cacheProvider()
+    pump()
+  }
+  if (!def?.context?.length) await enqueue()
+  // Not awaited: the caller shows the run (and its Stop button) while the context is still being read.
+  else void addContext(run, def)
+    .catch((e) => {
+      log.error('Collecting agent context failed', e instanceof Error ? e.name : typeof e) // the message may quote a note
+      controllers.delete(run.id)
+      return find(run.id)?.status === 'queued' // queue it without context rather than leave it stuck
+    })
+    .then((go) => (go ? enqueue() : undefined))
+    .catch((e) => log.error('Queueing the agent run failed', e))
   return run
 }
 
@@ -371,7 +382,7 @@ async function execute(id: string): Promise<void> {
     const notes = await notesOfVault(run.vaultId)
     // Made on the first output, so a run that makes nothing leaves no folder behind.
     let creating: Promise<string> | undefined
-    const folder = async (): Promise<string> => find(id)?.reviewFolderId ?? (creating ??= createReviewFolder(run.vaultId, run.prompt.split(CONTEXT_INTRO)[0].trim().slice(0, 48) || def.name, id).then(
+    const folder = async (): Promise<string> => find(id)?.reviewFolderId ?? (creating ??= createReviewFolder(run.vaultId, withoutContext(run.prompt).slice(0, 48) || def.name, id).then(
       (f) => { patch(id, { reviewFolderId: f.id }); return f.id },
       (e) => { creating = undefined; throw e },
     ))

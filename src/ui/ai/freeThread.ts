@@ -16,6 +16,7 @@ import type { AgentRun } from '../../core/ai/agent/agents'
 import { buildPresetSystem } from '../../core/aiWorkspace'
 import type { AiPreset } from '../../types'
 import { neutralizeEmbeds } from '../../core/markdown/neutralizeEmbeds'
+import { withoutContext } from '../../core/ai/agent/contextRegistry'
 
 /** A grounded ("Focused") result rendered as an assistant card. Serializable
  *  data only (no React nodes) so it round-trips through the conversation JSON. */
@@ -82,7 +83,7 @@ export function agentReplyHistory(msgs: FreeMessage[], runs: AgentRun[], agentId
   return msgs
     .flatMap((m) => runs.filter((r) => r.id === m.agentRunId && r.agentId === agentId && r.answer))
     .slice(-6)
-    .flatMap((r) => [{ role: 'user' as const, content: r.prompt }, { role: 'assistant' as const, content: r.answer }])
+    .flatMap((r) => [{ role: 'user' as const, content: withoutContext(r.prompt) || '(started without a message)' }, { role: 'assistant' as const, content: r.answer }])
 }
 
 /** Every web source in the thread, deduped by URL keeping the first `n`. */

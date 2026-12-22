@@ -2,10 +2,11 @@
 // Copyright (c) 2026 Jnana Project
 
 import { describe, it, expect, vi } from 'vitest'
-import { attachedNotesBlock, settleAgentOffer, stripAgentOffer, settleVersions, showVersion, threadScrollKey, isNearBottom, versionsToKeep, nextPageNumber, priorWebSources, cycleWebMode, webModeAfterAgent, agentAfterWebMode, effectiveWebMode, markWebProposals, isToolUnsupportedError, TOOLS_UNSUPPORTED_NOTICE, toChatHistory, withWebResult, earlierPagesList, compactWebStep, webContextSteps, splitThinkTags, settleReasoning, setInflightPrompt, agentLeadingSystem, commitConvPromptEdit, withRunAnswers, appAwarenessSystem, type FreeMessage } from './freeThread'
+import { attachedNotesBlock, settleAgentOffer, stripAgentOffer, settleVersions, showVersion, threadScrollKey, isNearBottom, versionsToKeep, nextPageNumber, priorWebSources, cycleWebMode, webModeAfterAgent, agentAfterWebMode, effectiveWebMode, markWebProposals, isToolUnsupportedError, TOOLS_UNSUPPORTED_NOTICE, toChatHistory, withWebResult, earlierPagesList, compactWebStep, webContextSteps, splitThinkTags, settleReasoning, setInflightPrompt, agentLeadingSystem, commitConvPromptEdit, withRunAnswers, appAwarenessSystem, agentReplyHistory, type FreeMessage } from './freeThread'
 import type { ChatAttachment, ProposedAction } from '../../core/ai'
 import type { Note } from '../../types'
 import { emptyAttempt } from '../../core/ai/quizGrade'
+import { CONTEXT_INTRO } from '../../core/ai/agent/contextRegistry'
 
 const reply = (content: string, extra: Partial<FreeMessage> = {}): FreeMessage => ({ role: 'assistant', content, ...extra })
 
@@ -418,3 +419,14 @@ describe('appAwarenessSystem', () => {
   })
 })
 
+
+describe('agentReplyHistory', () => {
+  const run = (id: string, prompt: string) => ({ id, agentId: 'a', prompt, answer: `ans ${id}` }) as never
+  const msgs = [{ role: 'assistant', content: '', agentRunId: 'r1' }, { role: 'assistant', content: '', agentRunId: 'r2' }] as FreeMessage[]
+  const ctx = `${CONTEXT_INTRO}\n\n<reference from="Today">\nx\n</reference>`
+
+  it('sends earlier prompts without their context, and never an empty one', () => {
+    const history = agentReplyHistory(msgs, [run('r1', `quiz me\n\n${ctx}`), run('r2', ctx)], 'a')
+    expect(history.map((h) => h.content)).toEqual(['quiz me', 'ans r1', '(started without a message)', 'ans r2'])
+  })
+})

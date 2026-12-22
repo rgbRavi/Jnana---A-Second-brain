@@ -848,6 +848,31 @@ describe('context', () => {
     expect(m.runAgent.mock.calls[0][1]).toBe(prompt)
   })
 
+  it('returns while still collecting, and runs with the context once it is there', async () => {
+    let give!: (text: string) => void
+    collect.mockImplementation(() => new Promise((r) => { give = r }))
+    const a = await reader()
+    await launchRun(a.id, 'go', 'v', C)
+    await flush()
+    expect(getRuns()[0]).toMatchObject({ status: 'queued', prompt: 'go' })
+    expect(m.runAgent).not.toHaveBeenCalled()
+    give('facts')
+    await flush()
+    expect(m.runAgent.mock.calls[0][1]).toBe(`go\n\n${block}`)
+    expect(getRuns()[0].status).toBe('done')
+  })
+
+  it('runs without context when collecting fails unexpectedly', async () => {
+    registerNoteType({ id: 'test-bad', label: 'Bad', excludeFromGrounding: () => { throw new Error('boom') } } as never)
+    m.getAllNotes.mockResolvedValue([{ id: 'n', title: 'n', content: '', tags: [], createdAt: 1, updatedAt: 1, vaultId: 'v', kind: 'test-bad' }])
+    const a = await reader()
+    await launchRun(a.id, 'go', 'v', C)
+    await flush()
+    unregisterNoteType('test-bad')
+    expect(m.runAgent.mock.calls[0][1]).toBe('go')
+    expect(getRuns()[0].status).toBe('done')
+  })
+
   it('Stop while collecting cancels the run and never calls the model', async () => {
     let signal: AbortSignal | undefined
     collect.mockImplementation((r) => { signal = r.signal; return new Promise(() => {}) })
