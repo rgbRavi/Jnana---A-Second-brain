@@ -272,6 +272,10 @@ through Rust to only the host you configured.
   (Appearance → Motion). Installing one offers to back up first, and a launch that didn't close
   cleanly skips motion plugins for that session. Two built-in effects — crumple-to-bin on delete and
   a letter flying to Notes on save — are off by default (Settings → Plugins)
+- **Plugins can extend the AI** — with the `ai` permission, a plugin can add tools and agents (and
+  their permissions and outputs); what its tools make waits for your review, and an agent whose tool
+  isn't available refuses to run and names it
+  ([sample](examples/sample-agent-plugin/))
 - **A real sandbox** — a plugin can declare `"runtime": "worker"` and run in a Web Worker with no
   DOM, no file access and no network of its own: every capability is answered by Jnana, and one it
   wasn't granted is refused rather than quietly missing. These carry a **Sandboxed** badge, and you
@@ -281,7 +285,7 @@ through Rust to only the host you configured.
 - **Themes are plugins too** — a plugin can declare `"type": "theme"`, ship colour schemes and an
   animated backdrop, and ask for no permissions at all. They are grouped and badged as themes in
   Settings, and a "theme" that also wants your notes gets that pointed out before you install it
-- **Permissions you can take back** — `notes`, `media` (a note's attachments) and `network`
+- **Permissions you can take back** — `notes`, `media` (a note's attachments), `ai` and `network`
   (host-allowlisted) are granted at install and revocable per plugin afterwards, with a visible
   trail of what each plugin has actually read, written and requested
 - **Plugin manager** (Settings → Plugins) — enable/disable, per-plugin storage + "clear data", a live
