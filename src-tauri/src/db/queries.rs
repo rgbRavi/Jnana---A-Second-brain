@@ -1178,13 +1178,19 @@ pub fn count_vaults(conn: &Connection) -> Result<i64> {
 /// Never destroys notes — Jnana's philosophy. The caller guarantees at least one
 /// other vault exists to receive them.
 pub fn delete_vault(conn: &Connection, id: &str, reassign_to: &str) -> Result<()> {
-    conn.execute(
+    let tx = conn.unchecked_transaction()?;
+    // staged_items has no FK to folders, so the cascade below won't reach them.
+    tx.execute(
+        "DELETE FROM staged_items WHERE folder_id IN (SELECT id FROM folders WHERE vault_id = ?1)",
+        params![id],
+    )?;
+    tx.execute(
         "UPDATE notes SET vault_id = ?2, folder_id = NULL WHERE vault_id = ?1",
         params![id, reassign_to],
     )?;
     // Folders in this vault cascade via the FK when the vault row goes.
-    conn.execute("DELETE FROM vaults WHERE id = ?1", params![id])?;
-    Ok(())
+    tx.execute("DELETE FROM vaults WHERE id = ?1", params![id])?;
+    tx.commit()
 }
 
 // ─── Plugin KV store ────────────────────────────────────
@@ -2011,6 +2017,15 @@ mod tests {
         assert_eq!(n.kind.as_deref(), Some("quiz"));
         let n = create_staged_note(&conn, "p", "f", "Plain", "", "[]", None, 1).unwrap();
         assert_eq!(n.kind, None);
+    }
+
+    #[test]
+    fn deleting_a_vault_removes_its_staged_items() {
+        let conn = review_fixture();
+        create_staged_item(&conn, "i1", "f", "jnana.skill", "S", "{}", 2).unwrap();
+        delete_vault(&conn, "v2", "vault-default").unwrap();
+        let left: i64 = conn.query_row("SELECT COUNT(*) FROM staged_items", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0);
     }
 
     #[test]

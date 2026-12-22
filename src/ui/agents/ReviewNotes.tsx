@@ -26,6 +26,7 @@ import { StagedItemPreview } from './StagedItemPreview'
 import { isRunActive } from '../../core/ai/agent/runManager'
 import { notesLinkingTo } from '../../lib/noteLinks'
 import { eventBus } from '../../lib/eventBus'
+import { useApproving } from '../../lib/approving'
 import { toast } from '../../lib/toast'
 import { showConfirmDialog } from '../../lib/dialog'
 import { log } from '../../lib/logger'
@@ -51,13 +52,12 @@ export async function approveFolder(folder: Folder, live: Note[]): Promise<boole
     )
       return false
     try {
-      await approveReviewItems(folder.id)
+      return await approveReviewItems(folder.id, () => approveReviewFolder(folder.id))
     } catch (e) {
+      log.error('Approve review folder failed', e)
       toast.error(e instanceof Error ? e.message : 'Could not approve the folder.')
       return false
     }
-    await approveReviewFolder(folder.id)
-    return true
   } catch (e) {
     log.error('Approve review folder failed', e)
     toast.error('Could not approve the folder.')
@@ -109,6 +109,8 @@ export function ReviewNotes({ folder }: { folder: Folder }) {
   }, [folder.id, load])
 
   const active = isRunActive(folder.agentRunId)
+  const approving = useApproving(folder.id)
+  const blocked = active ? APPROVE_WAIT : approving ? 'Approving…' : undefined
 
   const discardNote = async (note: Note) => {
     const links = notesLinkingTo(note.title, note.vaultId ?? DEFAULT_VAULT_ID, staged, note.id).length
@@ -159,8 +161,8 @@ export function ReviewNotes({ folder }: { folder: Folder }) {
         <button
           type="button"
           className={styles.approve}
-          disabled={active}
-          title={active ? APPROVE_WAIT : undefined}
+          disabled={!!blocked}
+          title={blocked}
           onClick={() => void approveFolder(folder, live)}
         >
           Approve folder
@@ -186,7 +188,7 @@ export function ReviewNotes({ folder }: { folder: Folder }) {
         <StagedItemPreview
           title={openItem.title}
           spec={itemSpec ?? { type: 'fields', rows: [{ label: 'Details', value: 'This item can no longer be previewed.' }] }}
-          approveDisabledReason={active ? APPROVE_WAIT : undefined}
+          approveDisabledReason={blocked}
           onDiscard={() => void discardItem(openItem)}
           onApproveFolder={() => void approveFolder(folder, live).then((ok) => { if (ok) setOpenItem(null) })}
           onClose={() => setOpenItem(null)}
@@ -200,7 +202,7 @@ export function ReviewNotes({ folder }: { folder: Folder }) {
           reviewActions={{
             onDiscard: () => void discardNote(open),
             onApproveFolder: () => void approveFolder(folder, live).then((ok) => { if (ok) setOpen(null) }),
-            approveDisabledReason: active ? APPROVE_WAIT : undefined,
+            approveDisabledReason: blocked,
           }}
         />
       )}

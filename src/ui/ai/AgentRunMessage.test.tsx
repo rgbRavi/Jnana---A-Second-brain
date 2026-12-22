@@ -33,6 +33,7 @@ vi.mock('../agents/ReviewNotes', () => ({ ReviewNotes: () => <div>review-notes</
 vi.mock('../editor/MarkdownLite', () => ({ MarkdownLite: ({ content }: { content: string }) => <div>{content}</div> }))
 
 import { AgentRunMessage } from './AgentRunMessage'
+import { whileApproving } from '../../lib/approving'
 
 const agent = { id: 'a1', name: 'Knowledge base creator', icon: 'Bot', limits: { maxSteps: 10, maxNotes: 3 } }
 const run = (p: Partial<AgentRun>): AgentRun => ({
@@ -49,6 +50,20 @@ beforeEach(() => {
 })
 
 describe('AgentRunMessage', () => {
+  it('disables Approve all while an approve runs for its folder', async () => {
+    m.folders = [{ id: 'f1' }]
+    m.runs = [run({ reviewFolderId: 'f1' })]
+    m.listStagedNotes.mockResolvedValue([{ id: 'n1' }])
+    render(<AgentRunMessage runId="r1" />)
+    const button = (await screen.findByRole('button', { name: 'Approve all' })) as HTMLButtonElement
+    let finish!: () => void
+    const running = whileApproving('f1', () => new Promise<void>((r) => { finish = r }))
+    await waitFor(() => expect(button.disabled).toBe(true))
+    finish()
+    await running
+    await waitFor(() => expect(button.disabled).toBe(false))
+  })
+
   it('shows a running run and its latest step thought', () => {
     m.runs = [run({ status: 'running', steps: [{ tool: 'search_notes', thought: 'Looking around.', at: 1 }] })]
     render(<AgentRunMessage runId="r1" />)

@@ -11,15 +11,12 @@ export type DefinitionResult = { ok: true; def: AgentDefinition } | { ok: false;
 
 const isInt = (n: unknown, lo: number, hi: number): n is number => Number.isInteger(n) && (n as number) >= lo && (n as number) <= hi
 
-/** Keeps outputs and tools in step. Legacy `output` (no `outputs`): notes ⇒ jnana.note, plus any output whose tool is already listed.
- *  Then outputs win: a registered output tool not in outputs is dropped, a listed output's missing tool is appended. */
-export function normaliseOutputs(raw: { outputs?: unknown; output?: unknown; tools: string[] }): { outputs: string[]; tools: string[] } {
-  let outputs: string[]
-  if (Array.isArray(raw.outputs)) outputs = [...new Set(raw.outputs as string[])]
-  else {
-    const legacy = raw.output === 'notes' ? ['jnana.note'] : []
-    outputs = listOutputs().filter((o) => legacy.includes(o.id) || raw.tools.includes(o.tool)).map((o) => o.id)
-  }
+/** Keeps outputs and tools in step. No `outputs` (legacy agent): outputs are whatever its tools already make, and the
+ *  tools stay as they are — loading must never grant a tool. Otherwise outputs win: a registered output tool not in
+ *  outputs is dropped, a listed output's missing tool is appended. */
+export function normaliseOutputs(raw: { outputs?: unknown; tools: string[] }): { outputs: string[]; tools: string[] } {
+  if (!Array.isArray(raw.outputs)) return { outputs: listOutputs().filter((o) => raw.tools.includes(o.tool)).map((o) => o.id), tools: raw.tools }
+  const outputs = [...new Set(raw.outputs as string[])]
   const outTools = new Set(listOutputs().map((o) => o.tool))
   const wanted = outputs.map((id) => findOutput(id)?.tool).filter((t): t is string => !!t)
   const tools = raw.tools.filter((t) => !outTools.has(t) || wanted.includes(t))
@@ -47,7 +44,7 @@ export function validateAgentDefinition(raw: unknown): DefinitionResult {
   } else if (r.output === 'changes' || r.output === 'files') errors.push("Changes and files outputs aren't available yet.")
   else if (r.output !== 'answer' && r.output !== 'notes') errors.push('Output must be "answer" or "notes".')
   if (errors.length) return { ok: false, errors }
-  const norm = normaliseOutputs({ outputs: r.outputs, output: r.output, tools: r.tools })
+  const norm = normaliseOutputs({ outputs: r.outputs, tools: r.tools })
   const def: AgentDefinition = {
     id: typeof r.id === 'string' ? r.id : '',
     version: 1,

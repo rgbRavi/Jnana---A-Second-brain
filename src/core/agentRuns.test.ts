@@ -184,6 +184,16 @@ describe('approveReviewItems', () => {
     expect(mock).toHaveBeenCalledWith('delete_staged_item', { id: '1' })
   })
 
+  it('a second call while one runs for the folder does nothing', async () => {
+    approve.mockClear()
+    mock.mockImplementation(async (cmd: string) => (cmd === 'list_staged_items' ? [item('1', 'test.thing', 'A', { ok: true })] : undefined))
+    const then = vi.fn(async () => undefined)
+    expect(await Promise.all([approveReviewItems('f', then), approveReviewItems('f', then)])).toEqual([true, false])
+    expect(approve).toHaveBeenCalledTimes(1)
+    expect(then).toHaveBeenCalledTimes(1)
+    expect(await approveReviewItems('f')).toBe(true) // released afterwards
+  })
+
   it('stops with a titled error on an invalid item', async () => {
     approve.mockClear()
     mock.mockImplementation(async (cmd: string) => (cmd === 'list_staged_items' ? [item('1', 'test.thing', 'Bad', {})] : undefined))
@@ -198,5 +208,11 @@ describe('reviewSummary', () => {
     const i = (kind: string) => ({ kind }) as never
     expect(reviewSummary([n(), n(), n('quiz')], [i('jnana.agent')])).toBe('2 notes, 1 quiz, 1 agent')
     expect(reviewSummary([n()], [])).toBe('1 note')
+  })
+
+  it('counts unknown kinds last as other items', () => {
+    const i = (kind: string) => ({ kind }) as never
+    expect(reviewSummary([], [i('gone.kind')])).toBe('1 other item')
+    expect(reviewSummary([{ kind: undefined }], [i('a'), i('b')])).toBe('1 note, 2 other items')
   })
 })

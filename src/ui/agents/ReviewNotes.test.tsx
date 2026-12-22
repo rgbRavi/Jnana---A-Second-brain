@@ -9,6 +9,7 @@ import * as runs from '../../core/agentRuns'
 import { isRunActive } from '../../core/ai/agent/runManager'
 import { showConfirmDialog } from '../../lib/dialog'
 import '../../core/ai/agent/itemOutputs'
+import { whileApproving } from '../../lib/approving'
 import { toast } from '../../lib/toast'
 
 let live: Note[] = []
@@ -22,7 +23,7 @@ vi.mock('../../core/agentRuns', async (orig) => ({
   listStagedNotes: vi.fn(),
   listStagedItems: vi.fn(),
   deleteStagedItem: vi.fn(async () => undefined),
-  approveReviewItems: vi.fn(async () => undefined),
+  approveReviewItems: vi.fn(async (_id: string, then?: () => Promise<unknown>) => { await then?.(); return true }),
   approveReviewFolder: vi.fn(async () => []),
   discardStagedNote: vi.fn(async () => undefined),
   discardReviewFolder: vi.fn(async () => 0),
@@ -132,9 +133,21 @@ describe('ReviewNotes', () => {
   it('approves items before notes', async () => {
     vi.mocked(runs.listStagedNotes).mockResolvedValue([note('a', 'Alpha')])
     await approveFolder(folder, [])
-    expect(runs.approveReviewItems).toHaveBeenCalledWith('f1')
+    expect(runs.approveReviewItems).toHaveBeenCalledWith('f1', expect.any(Function))
     expect(vi.mocked(runs.approveReviewItems).mock.invocationCallOrder[0])
       .toBeLessThan(vi.mocked(runs.approveReviewFolder).mock.invocationCallOrder[0])
+  })
+
+  it('disables Approve folder while an approve runs', async () => {
+    vi.mocked(runs.listStagedNotes).mockResolvedValue([])
+    render(<ReviewNotes folder={folder} />)
+    const button = () => screen.getByRole('button', { name: 'Approve folder' }) as HTMLButtonElement
+    let finish!: () => void
+    const running = whileApproving('f1', () => new Promise<void>((r) => { finish = r }))
+    await waitFor(() => expect(button().disabled).toBe(true))
+    finish()
+    await running
+    await waitFor(() => expect(button().disabled).toBe(false))
   })
 
   it('toasts and leaves notes staged when an item cannot be approved', async () => {

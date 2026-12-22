@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   createReviewFolder: vi.fn(),
   discardReviewFolder: vi.fn(),
   listStagedNotes: vi.fn(),
+  listStagedItems: vi.fn(),
   saveAgentRun: vi.fn(),
   listAgentRuns: vi.fn(),
   deleteAgentRun: vi.fn(),
@@ -33,6 +34,7 @@ vi.mock('../../agentRuns', () => ({
   createReviewFolder: m.createReviewFolder,
   discardReviewFolder: m.discardReviewFolder,
   listStagedNotes: m.listStagedNotes,
+  listStagedItems: m.listStagedItems,
   saveAgentRun: m.saveAgentRun,
   listAgentRuns: m.listAgentRuns,
   deleteAgentRun: m.deleteAgentRun,
@@ -233,6 +235,15 @@ describe('runManager', () => {
       m.undoSavedFile.mockRejectedValueOnce('That file changed since the agent saved it \u2014 Jnana won\'t undo it.')
       await expect(undoRunFile(r.id, 1)).rejects.toBe('That file changed since the agent saved it \u2014 Jnana won\'t undo it.')
       expect(getRuns()[0].steps[1].file).toEqual(F)
+    })
+
+    it('discarding a run discards a review folder that holds only staged items', async () => {
+      m.listStagedNotes.mockResolvedValue([])
+      m.listStagedItems.mockResolvedValue([{ id: 'i1' }])
+      const a = await launchRun(KB, 'p', 'v', C)
+      await flush()
+      await discardRun(a.id)
+      expect(m.discardReviewFolder).toHaveBeenCalled()
     })
 
     it('discarding or forgetting a run deletes its file backups', async () => {

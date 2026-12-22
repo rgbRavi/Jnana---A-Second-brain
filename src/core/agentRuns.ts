@@ -15,6 +15,7 @@ import { inferTags, isAutoTag } from './tags'
 import { saveNote } from './notes'
 import { findOutput } from './ai/agent/outputRegistry'
 import { plural } from '../lib/plural'
+import { whileApproving } from '../lib/approving'
 
 export async function createReviewFolder(vaultId: string, name: string, runId: string): Promise<Folder> {
   const f = await invoke<Folder>('create_review_folder', { vaultId, name, runId })
@@ -46,8 +47,16 @@ export async function deleteStagedItem(id: string, folderId: string): Promise<vo
   eventBus.emit('review:changed', { folderId })
 }
 
-/** Approve every staged item in order; one that can't be approved stops the run (earlier ones stay approved). */
-export async function approveReviewItems(folderId: string): Promise<void> {
+/** Approve every staged item in order; one that can't be approved stops the run (earlier ones stay approved).
+ *  `then` (the notes' approval) runs under the same one-at-a-time guard; false = already being approved, nothing done. */
+export async function approveReviewItems(folderId: string, then?: () => Promise<unknown>): Promise<boolean> {
+  return whileApproving(folderId, async () => {
+    await approveItems(folderId)
+    await then?.()
+  })
+}
+
+async function approveItems(folderId: string): Promise<void> {
   for (const item of await listStagedItems(folderId)) {
     const out = findOutput(item.kind)
     const v = out?.validate?.(JSON.parse(item.payload))
@@ -65,7 +74,10 @@ export function reviewSummary(notes: Pick<Note, 'kind'>[], items: Pick<StagedIte
   const counts: Record<string, number> = {}
   for (const n of notes) { const k = n.kind === 'quiz' ? 'quiz' : 'note'; counts[k] = (counts[k] ?? 0) + 1 }
   for (const i of items) counts[i.kind] = (counts[i.kind] ?? 0) + 1
-  return KIND_WORDS.filter(([k]) => counts[k]).map(([k, one, many]) => plural(counts[k], one, many)).join(', ')
+  const parts = KIND_WORDS.filter(([k]) => counts[k]).map(([k, one, many]) => plural(counts[k], one, many))
+  const other = Object.keys(counts).filter((k) => !KIND_WORDS.some(([w]) => w === k)).reduce((n, k) => n + counts[k], 0)
+  if (other) parts.push(plural(other, 'other item', 'other items'))
+  return parts.join(', ')
 }
 
 export function listStagedNotes(folderId: string): Promise<Note[]> {

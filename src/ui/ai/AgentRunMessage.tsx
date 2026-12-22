@@ -15,6 +15,7 @@ import { openPath, type SavedFile } from '../../core/apps'
 import { listStagedItems, listStagedNotes, reviewSummary } from '../../core/agentRuns'
 import type { AgentRun } from '../../core/ai/agent/agents'
 import { eventBus } from '../../lib/eventBus'
+import { useApproving } from '../../lib/approving'
 import { plural } from '../../lib/plural'
 import { toast } from '../../lib/toast'
 import { showConfirmDialog } from '../../lib/dialog'
@@ -116,6 +117,7 @@ export function AgentRunMessage({ runId }: { runId: string }) {
   const folder = run?.reviewFolderId ? folders.find((f) => f.id === run.reviewFolderId) : undefined
   const folderId = folder?.id
   const status = run?.status
+  const approving = useApproving(folderId ?? '')
 
   const load = useCallback(async () => {
     if (!folderId) return
@@ -195,7 +197,7 @@ export function AgentRunMessage({ runId }: { runId: string }) {
               {open ? 'Hide' : 'Show'}
               {open ? <ChevronDown size={13} aria-hidden /> : <ChevronRight size={13} aria-hidden />}
             </button>
-            <button type="button" className={styles.btn} onMouseDown={keepFocus} disabled={live} title={live ? 'Wait for the run to finish.' : undefined} onClick={() => void approveFolder(folder, notes)}>Approve all</button>
+            <button type="button" className={styles.btn} onMouseDown={keepFocus} disabled={live || approving} title={live ? 'Wait for the run to finish.' : undefined} onClick={() => void approveFolder(folder, notes)}>Approve all</button>
           </div>
         </div>
       )}

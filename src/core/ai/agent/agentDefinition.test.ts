@@ -42,10 +42,16 @@ describe('outputs', () => {
     expect(r.ok && r.def.outputs).toEqual(['jnana.file'])
     expect(r.ok && r.def.tools).toEqual(['open_app', 'save_file'])
   })
-  it('reads legacy output notes as jnana.note and adds create_note when missing', () => {
+  it('never gives a legacy notes agent a tool it did not have', () => {
     const r = validateAgentDefinition({ ...b, tools: ['search_notes'], output: 'notes' })
+    expect(r.ok && r.def.outputs).toEqual([])
+    expect(r.ok && r.def.tools).toEqual(['search_notes'])
+    expect(r.ok && agentFingerprint(r.def)).toBe(JSON.stringify([['search_notes'], 5, null, null, null]))
+  })
+  it('reads legacy output notes with create_note as jnana.note, tools unchanged', () => {
+    const r = validateAgentDefinition({ ...b, tools: ['create_note'], output: 'notes' })
     expect(r.ok && r.def.outputs).toEqual(['jnana.note'])
-    expect(r.ok && r.def.tools).toEqual(['search_notes', 'create_note'])
+    expect(r.ok && r.def.tools).toEqual(['create_note'])
   })
   it('outputs win over tools: an output tool not in outputs is removed, a listed output adds its tool', () => {
     const r = validateAgentDefinition({ ...b, tools: ['create_note', 'search_notes'], outputs: ['jnana.file'] })

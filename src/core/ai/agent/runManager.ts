@@ -5,7 +5,7 @@
 // changes, execute up to a configurable number at once, and persist every change via saveAgentRun.
 
 import { stepLabel } from './stepLabel'
-import { createReviewFolder, deleteAgentRun, discardReviewFolder, listAgentRuns, listStagedNotes, markInterruptedRuns, saveAgentRun } from '../../agentRuns'
+import { createReviewFolder, deleteAgentRun, discardReviewFolder, listAgentRuns, listStagedItems, listStagedNotes, markInterruptedRuns, saveAgentRun } from '../../agentRuns'
 import { getAllNotes } from '../../notes'
 import { DEFAULT_VAULT_ID } from '../../../types'
 import { getAdvancedAiSettings } from '../../../hooks/useAdvancedAiSettings'
@@ -300,7 +300,8 @@ export async function undoRunFile(runId: string, stepIndex: number): Promise<voi
 
 export async function discardRun(id: string): Promise<void> {
   const run = find(id)
-  if (run?.reviewFolderId && (await listStagedNotes(run.reviewFolderId)).length > 0) await discardReviewFolder(run.reviewFolderId)
+  const folderId = run?.reviewFolderId
+  if (folderId && ((await listStagedNotes(folderId)).length > 0 || (await listStagedItems(folderId)).length > 0)) await discardReviewFolder(folderId)
   await forgetRun(id)
 }
 
