@@ -145,6 +145,20 @@ describe('runManager', () => {
     expect(m.createReviewFolder).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['Started automatically: You finish a quiz.\nThis comes from an event.\n\nmore', 'Started automatically: You finish a quiz.'],
+    ['Research the history of tea in China and how it reached Europe', 'Research the history of tea in China and how it '],
+  ])('names the review folder from the first line: %j', async (prompt, name) => {
+    m.createStagedNote.mockResolvedValue({ id: 'n' })
+    m.runAgent.mockImplementationOnce(async () => {
+      await makeStagedNoteTool(targetRef.v as StagedNoteTarget).run({ title: 'A', content: 'c' }, {} as never)
+      return { answer: 'ok', steps: [], proposals: [], reasoning: '' }
+    })
+    await launchRun(KB, prompt, 'v', C)
+    await flush()
+    expect(m.createReviewFolder.mock.calls[0][1]).toBe(name)
+  })
+
   it('the first note creates the review folder, the second reuses it', async () => {
     m.createStagedNote.mockResolvedValue({ id: 'n' })
     m.runAgent.mockImplementationOnce(async () => {

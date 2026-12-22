@@ -382,7 +382,7 @@ async function execute(id: string): Promise<void> {
     const notes = await notesOfVault(run.vaultId)
     // Made on the first output, so a run that makes nothing leaves no folder behind.
     let creating: Promise<string> | undefined
-    const folder = async (): Promise<string> => find(id)?.reviewFolderId ?? (creating ??= createReviewFolder(run.vaultId, withoutContext(run.prompt).slice(0, 48) || def.name, id).then(
+    const folder = async (): Promise<string> => find(id)?.reviewFolderId ?? (creating ??= createReviewFolder(run.vaultId, withoutContext(run.prompt).split('\n')[0].trim().slice(0, 48) || def.name, id).then(
       (f) => { patch(id, { reviewFolderId: f.id }); return f.id },
       (e) => { creating = undefined; throw e },
     ))
