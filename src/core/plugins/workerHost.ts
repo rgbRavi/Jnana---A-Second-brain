@@ -17,7 +17,7 @@
 import type { WorkerLike } from '../../lib/pluginWorkerProtocol'
 
 /** Source of the worker bootstrap. `__PLUGIN_URL__` is substituted at spawn. */
-const BOOTSTRAP = `
+export const BOOTSTRAP = `
 const PLUGIN_URL = __PLUGIN_URL__;
 const subs = new Map();
 const commands = new Map();
@@ -26,6 +26,9 @@ const panels = new Map();
 const cards = new Map();
 const fences = new Map();
 const pending = new Map();
+const aiTools = new Map();
+const aiOutputs = new Map();
+const aiCalls = new Map();
 let seq = 0;
 let plugin = null;
 let settingsChanged = null;
@@ -48,6 +51,43 @@ function rpc(ns, fn, args) {
     pending.set(id, { resolve, reject });
     say({ k: 'rpc', id, ns, fn, args });
   });
+}
+
+// Declare an agent part. The host gets it as plain data (JSON drops the functions)
+// and checks it; the original stays here, so its functions keep their \`this\`.
+const aiPart = (part, kept) => (def) => {
+  try {
+    const has = ['validate', 'preview', 'approve'].filter((fn) => def && typeof def[fn] === 'function');
+    say({ k: 'aiPart', part, def: JSON.parse(JSON.stringify(def)), has });
+    // First one wins, as on the host, which refuses an id it already has.
+    if (kept && def && !kept.has(def.id)) kept.set(def.id, def);
+  } catch (err) {
+    sayLog('warn', 'Refused ' + part + ': ' + message(err));
+  }
+};
+
+function aiCall(m) {
+  const abort = new AbortController();
+  aiCalls.set(m.id, abort);
+  const ask = (fn) => (...args) => rpc('aiRun', fn, [m.id, ...args]);
+  Promise.resolve()
+    .then(() => {
+      const part = (m.fn === 'run' ? aiTools : aiOutputs).get(m.partId);
+      if (!part || typeof part[m.fn] !== 'function') throw new Error('it has no ' + m.fn + ' function.');
+      if (m.fn !== 'run') return part[m.fn](m.arg);
+      return part.run(m.arg, {
+        vaultId: m.run.vaultId,
+        pages: m.run.pages,
+        signal: abort.signal,
+        emit: ask('emit'),
+        notes: m.run.notes ? { getAll: ask('getAll'), getById: ask('getById'), search: ask('search') } : undefined,
+      });
+    })
+    .then((value) => say({ k: 'aiResult', id: m.id, ok: true, value }))
+    // A value that can't be cloned throws above and lands here, so the host always hears back.
+    .catch((err) => say({ k: 'aiResult', id: m.id, ok: false, error: message(err) }))
+    .catch(() => say({ k: 'aiResult', id: m.id, ok: false, error: 'unknown error' }))
+    .finally(() => aiCalls.delete(m.id));
 }
 
 const renderErr = (what) =>
@@ -156,6 +196,14 @@ function buildContext(pluginId, granted) {
   if (granted.indexOf('network') !== -1) {
     ctx.net = { request: (url, init) => rpc('net', 'request', [url, init]) };
   }
+  if (granted.indexOf('ai') !== -1) {
+    ctx.ai = {
+      registerTool: aiPart('tool', aiTools),
+      registerOutput: aiPart('output', aiOutputs),
+      registerPermission: aiPart('permission'),
+      registerAgent: aiPart('agent'),
+    };
+  }
   return ctx;
 }
 
@@ -232,6 +280,10 @@ self.onmessage = (e) => {
       .then(() => (render ? render(m.source) : []))
       .then((blocks) => say({ k: 'renderResult', id: m.id, ok: true, blocks: blocks || [] }))
       .catch((err) => say({ k: 'renderResult', id: m.id, ok: false, error: message(err) }));
+  } else if (m.k === 'aiCall') {
+    aiCall(m);
+  } else if (m.k === 'aiAbort') {
+    aiCalls.get(m.id)?.abort();
   } else if (m.k === 'ping') {
     say({ k: 'pong', n: m.n });
   } else if (m.k === 'settingsChanged') {

@@ -3,7 +3,9 @@
 
 import { Plug } from 'lucide-react'
 import type { Plugin } from '../types'
-import type { PluginRegisterOptions, PluginLogApi } from './pluginApi'
+import type {
+  PluginAgentDefinition, PluginAgentOutput, PluginAgentPermission, PluginAgentRun, PluginAgentTool, PluginRegisterOptions, PluginLogApi,
+} from './pluginApi'
 import { eventBus, PluginBus } from './eventBus'
 import { registerNoteType, unregisterNoteType } from './noteTypes'
 import {
@@ -33,7 +35,7 @@ import { readPluginFile } from '../core/plugins/loader'
 import { sanitizeBlocks } from './pluginBlocks'
 import { setPluginEnabledState } from './pluginEnabled'
 import { clearPluginActivity } from './pluginActivity'
-import { chargePluginCall, resetPluginBudget } from '../core/plugins/guard'
+import { chargePluginCall, guard, resetPluginBudget } from '../core/plugins/guard'
 import { toast } from './toast'
 import { pluginLog, pluginWrite } from './pluginLog'
 import { logEvent, isLogLevelEnabled } from './logger'
@@ -41,7 +43,7 @@ import { makePluginStorage } from '../core/plugins/storage'
 import { makePluginNotesApi } from '../core/plugins/notesApi'
 import { makePluginNet } from '../core/plugins/net'
 import { makePluginMediaApi } from '../core/plugins/mediaApi'
-import { makePluginAgentParts } from '../core/plugins/agentParts'
+import { makePluginAgentParts, type AgentPartsHost } from '../core/plugins/agentParts'
 import { createMotionApi, disposeMotion } from './motion/runtime'
 import {
   findPluginAction,
@@ -55,6 +57,7 @@ import {
   HEARTBEAT_MS,
   HEARTBEAT_MISSES,
   RENDER_TIMEOUT_MS,
+  type HostToWorker,
   type WorkerLike,
   type WorkerToHost,
 } from './pluginWorkerProtocol'
@@ -110,6 +113,24 @@ function makeCtxLog(pluginId: string): PluginLogApi {
   }
   return { debug: write('debug'), info: write('info'), warn: write('warn'), error: write('error') }
 }
+
+/** `ctx.ai` for either runtime, or undefined when the plugin may not have it: plugins
+ *  add to the agents only with `ai`, and `jnana.` ids are Jnana's own. */
+function makeAgentParts(host: AgentPartsHost, granted: Set<string>) {
+  if (host.trusted) return makePluginAgentParts(host)
+  if (!granted.has('ai')) return undefined
+  if (host.pluginId === 'jnana' || host.pluginId.startsWith('jnana.')) {
+    pluginLog('warn', 'ctx.ai refused: ids starting with "jnana." are reserved', host.pluginId)
+    return undefined
+  }
+  return makePluginAgentParts(host)
+}
+
+type AiCall = Extract<HostToWorker, { k: 'aiCall' }>
+
+/** A worker's own words for what went wrong, safe to show and pass on. */
+const workerError = (error: unknown): Error =>
+  new Error(typeof error === 'string' && error ? error.slice(0, 1000) : 'unknown error')
 
 class PluginRegistry {
   private plugins = new Map<string, Plugin>()
@@ -259,6 +280,18 @@ class PluginRegistry {
     const notes = granted.has('notes') ? makePluginNotesApi(meta.id) : null
     const net = granted.has('network') ? makePluginNet(meta.id) : null
     const media = granted.has('media') ? makePluginMediaApi(meta.id) : null
+    // Never trusted, and a worker can't register note types.
+    const agentParts = makeAgentParts(
+      {
+        pluginId: meta.id, name: meta.name, trusted: false, sandboxed: true,
+        canReadNotes: granted.has('notes'), ownsNoteKind: () => false,
+      },
+      granted,
+    )
+    if (!agentParts) granted.delete('ai') // so the worker isn't handed a ctx.ai that does nothing
+    // Agent calls the worker hasn't answered. `run` is there only while a tool may use it.
+    const aiCalls = new Map<number, { run?: PluginAgentRun; settle(result: { value: unknown } | { error: Error }): void }>()
+    let aiSeq = 0
     const cleanups: Array<() => void> = []
     const commandIds: string[] = []
     const panelIds: string[] = []
@@ -287,6 +320,67 @@ class PluginRegistry {
     const deny = (why: string): Promise<never> => {
       pluginLog('warn', `Permission denied: ${why}`, meta.id)
       return Promise.reject(new Error(why))
+    }
+
+    /** Run one of the worker's agent functions. `ended` fires when the host gives up on it. */
+    const callWorker = (fn: AiCall['fn'], partId: string, arg: unknown, ended: AbortSignal, run?: PluginAgentRun) =>
+      new Promise<unknown>((resolve, reject) => {
+        const id = ++aiSeq
+        worker.postMessage({
+          k: 'aiCall', id, fn, partId, arg,
+          run: run && { vaultId: run.vaultId, pages: run.pages, notes: !!run.notes },
+        })
+        const settle = (result: { value: unknown } | { error: Error }) => {
+          aiCalls.delete(id)
+          if ('error' in result) reject(result.error)
+          else resolve(result.value)
+        }
+        aiCalls.set(id, { run, settle })
+        ended.addEventListener('abort', () => {
+          worker.postMessage({ k: 'aiAbort', id })
+          // The caller already has its answer. A tool's code may still be running, and its
+          // direct writes are refused until this settles, so that waits for the worker's reply
+          // (or for the plugin to be turned off). Its run is over now either way.
+          if (run) aiCalls.set(id, { settle })
+          else settle({ error: new Error('ended') })
+        })
+      })
+
+    /** Turn a worker's description of an agent part into the object an inline plugin would
+     *  pass, and register it. agentParts does every check, and charges the call. */
+    const registerAiPart = (m: { part?: unknown; def?: unknown; has?: unknown }) => {
+      const api = agentParts?.api
+      const def = { ...(m.def as object) } as Record<string, unknown>
+      const partId = def.id as string
+      if (api && m.part === 'tool') {
+        const run: PluginAgentTool['run'] = (args, r) => callWorker('run', partId, args, r.signal, r) as Promise<string>
+        api.registerTool({ ...def, run } as PluginAgentTool)
+      } else if (api && m.part === 'output') {
+        const has = Array.isArray(m.has) ? m.has : []
+        const fn = (name: 'validate' | 'preview' | 'approve') =>
+          has.includes(name) ? (value: unknown, ended: AbortSignal) => callWorker(name, partId, value, ended) : undefined
+        api.registerOutput({
+          ...def, validate: fn('validate'), preview: fn('preview'), approve: fn('approve'),
+        } as unknown as PluginAgentOutput)
+      } else if (api && m.part === 'permission') {
+        api.registerPermission(def as unknown as PluginAgentPermission)
+      } else if (api && m.part === 'agent') {
+        api.registerAgent(def as unknown as PluginAgentDefinition)
+      } else if (chargePluginCall(meta.id)) {
+        const why = api ? 'Refused an agent part of an unknown kind' : `Permission denied: "${meta.name}" can't add to the agents.`
+        pluginLog('warn', why, meta.id)
+      }
+    }
+
+    /** What a tool may do during its own call; `run` itself charges and checks each one. */
+    const callAiRun = (fn: string, [callId, ...args]: unknown[]): Promise<unknown> => {
+      const refuse = (why: string) => guard(meta.id, 'reads', () => Promise.reject(new Error(why)))
+      const run = aiCalls.get(callId as number)?.run
+      if (!run) return refuse('This tool call has already ended.')
+      if (fn === 'emit') return run.emit(args[0] as string, args[1] as Parameters<PluginAgentRun['emit']>[1])
+      if (fn !== 'getAll' && fn !== 'getById' && fn !== 'search') return refuse('Unknown plugin API on run.')
+      if (!run.notes) return guard(meta.id, 'reads', () => deny(`"${meta.name}" was not granted the notes permission.`))
+      return fn === 'getAll' ? run.notes.getAll() : run.notes[fn](args[0] as string)
     }
 
     const call = (ns: string, fn: string, args: unknown[]): Promise<unknown> => {
@@ -323,18 +417,18 @@ class PluginRegistry {
           return net.request(args[0] as string, args[1] as Parameters<typeof net.request>[1])
         }
       }
+      if (ns === 'aiRun') return callAiRun(fn, args)
       pluginLog('warn', `Invalid API call: "${ns}.${fn}" does not exist`, meta.id)
       return Promise.reject(new Error(`Unknown plugin API "${ns}.${fn}".`))
     }
 
-    worker.onmessage = (event: { data: WorkerToHost }) => {
-      const m = event.data
+    const receive = (m: WorkerToHost) => {
       // Everything a worker can say that costs the host something is charged to
       // its budget. `rpc` is excluded because `guard` charges it on the way
-      // through, and the bookkeeping answers (`pong`, `bye`, `renderResult`) are
-      // replies to messages the host itself sent — rate-limiting those would
-      // punish a plugin for answering.
-      const FREE: WorkerToHost['k'][] = ['rpc', 'pong', 'bye', 'renderResult', 'ready', 'fatal']
+      // through, `aiPart` because `ctx.ai` does, and the bookkeeping answers
+      // (`pong`, `bye`, `renderResult`, `aiResult`) are replies to messages the host
+      // itself sent — rate-limiting those would punish a plugin for answering.
+      const FREE: WorkerToHost['k'][] = ['rpc', 'aiPart', 'pong', 'bye', 'renderResult', 'aiResult', 'ready', 'fatal']
       if (!FREE.includes(m.k) && !chargePluginCall(meta.id)) return
       switch (m.k) {
         case 'subscribe': {
@@ -464,6 +558,13 @@ class PluginRegistry {
           resolve(m.ok ? m.blocks : [])
           return
         }
+        case 'aiPart':
+          registerAiPart(m)
+          return
+        case 'aiResult':
+          // Unasked for, or already answered: nothing is waiting under that id.
+          aiCalls.get(m.id)?.settle(m.ok === true ? { value: m.value } : { error: workerError(m.error) })
+          return
         case 'log':
           pluginWrite(meta.id, m.level, m.message, m.data)
           return
@@ -482,6 +583,17 @@ class PluginRegistry {
       }
     }
 
+    // Whatever the worker posts, however malformed, must not throw into the app.
+    worker.onmessage = (event: { data: WorkerToHost }) => {
+      try {
+        receive(event.data ?? ({} as WorkerToHost))
+      } catch (err) {
+        if (chargePluginCall(meta.id)) {
+          pluginLog('warn', `Malformed message ignored: ${err instanceof Error ? err.message : 'unknown'}`, meta.id)
+        }
+      }
+    }
+
     worker.onerror = (err: { message?: string }) => {
       console.error(`[PluginRegistry] Worker plugin "${meta.id}" threw an error:`, err)
       pluginLog('error', `Worker error: ${err.message ?? 'unknown'}`, meta.id)
@@ -490,6 +602,12 @@ class PluginRegistry {
     this.plugins.set(meta.id, { id: meta.id, name: meta.name, version: meta.version })
     this.workers.set(meta.id, worker)
     this.workerForwardCleanups.set(meta.id, cleanups)
+    if (agentParts) {
+      this.pluginAgentParts.set(meta.id, () => {
+        agentParts.dispose() // answers and aborts every call in flight
+        aiCalls.clear()
+      })
+    }
     this.pluginContribs.set(meta.id, {
       widgets: [],
       commands: commandIds,
@@ -580,20 +698,10 @@ class PluginRegistry {
     // Motion reaches into the live UI, so it is its own grant — `notes` doesn't
     // imply it, and a built-in gets it because it ships with the app.
     const canAnimate = trusted || granted.has('motion')
-    // Plugins add to the agents only with `ai`. `jnana.` ids are Jnana's own.
-    const wantsAi = trusted || granted.has('ai')
-    const reserved = !trusted && (plugin.id === 'jnana' || plugin.id.startsWith('jnana.'))
-    if (wantsAi && reserved) pluginLog('warn', 'ctx.ai refused: ids starting with "jnana." are reserved', plugin.id)
-    const agentParts =
-      wantsAi && !reserved
-        ? makePluginAgentParts({
-            pluginId: plugin.id,
-            name: plugin.name,
-            trusted,
-            canReadNotes,
-            ownsNoteKind: (kind) => registeredKinds.includes(kind),
-          })
-        : undefined
+    const agentParts = makeAgentParts(
+      { pluginId: plugin.id, name: plugin.name, trusted, canReadNotes, ownsNoteKind: (kind) => registeredKinds.includes(kind) },
+      granted,
+    )
     const contribWidgets: string[] = []
     const contribCommands: string[] = []
     const contribRailPanels: string[] = []

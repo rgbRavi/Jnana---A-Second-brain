@@ -46,6 +46,9 @@ export interface AgentPartsHost {
   name: string
   /** a built-in: may pass `jnana.` ids and tool names, and has no run timeout */
   trusted: boolean
+  /** its functions are the worker transport's: validate, preview and approve also get the
+   *  signal that says the host gave up on the call */
+  sandboxed?: boolean
   canReadNotes: boolean
   /** note kinds this plugin registered */
   ownsNoteKind(kind: string): boolean
@@ -101,15 +104,17 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
 
   /** Run a plugin function against stop, timeout and the plugin being turned off.
    *  It stays counted until the plugin's own promise settles, even if we gave up:
-   *  its code is still running, so its direct writes are still unreviewed. */
+   *  its code is still running, so its direct writes are still unreviewed.
+   *  The signal `fn` gets is aborted whenever we give up on it. */
   function callPlugin<T>(
-    fn: () => Promise<T> | T,
+    fn: (ended: AbortSignal) => Promise<T> | T,
     { signal, timeoutMs, countsAsRun = true }: { signal?: AbortSignal; timeoutMs?: number; countsAsRun?: boolean },
   ): Promise<T> {
     if (gone.signal.aborted) return Promise.reject(new Error(TURNED_OFF))
     if (signal?.aborted) return Promise.reject(new Error(STOPPED))
     return new Promise<T>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined
+      const ended = new AbortController()
       const onStop = () => fail(STOPPED)
       const onGone = () => fail(TURNED_OFF)
       const done = () => {
@@ -120,6 +125,7 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
       const fail = (why: string) => {
         done()
         reject(new Error(why))
+        ended.abort()
       }
       signal?.addEventListener('abort', onStop)
       gone.signal.addEventListener('abort', onGone)
@@ -128,7 +134,7 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
         held++
         countAgentCall(pluginId, 1)
       }
-      new Promise<T>((r) => r(fn()))
+      new Promise<T>((r) => r(fn(ended.signal)))
         .finally(() => {
           // After dispose the count was already released; a newer instance's isn't ours to lower.
           if (countsAsRun && !gone.signal.aborted) {
@@ -207,7 +213,7 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
     return { title }
   }
 
-  function agentRun(env: ToolEnv & { vaultId: string }, ctx: ToolContext, call: Call): PluginAgentRun {
+  function agentRun(env: ToolEnv & { vaultId: string }, ctx: ToolContext, call: Call, signal: AbortSignal): PluginAgentRun {
     const inVault = () => ctx.notes.filter((n) => noteInVault(n, env.vaultId))
     const read = <T>(pick: () => T) => guard(pluginId, 'reads', async () => pick())
     return {
@@ -224,7 +230,7 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
             search: (query) => read(() => matchNotes(inVault(), query).map((n) => ({ ...n }))),
           }
         : undefined,
-      signal: env.signal ?? new AbortController().signal,
+      signal,
       emit: (outputId, draft) => guard(pluginId, 'writes', () => emit(env, call, outputId, draft)),
     }
   }
@@ -235,7 +241,7 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
     const { vaultId } = env
     if (!vaultId) return 'This tool needs an open vault.'
     try {
-      const result = await callPlugin(() => tool.run(args, agentRun({ ...env, vaultId }, ctx, call)), {
+      const result = await callPlugin((ended) => tool.run(args, agentRun({ ...env, vaultId }, ctx, call, ended)), {
         signal: env.signal,
         timeoutMs: host.trusted ? undefined : RUN_TIMEOUT_MS,
       })
@@ -359,13 +365,15 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
     if (!item && kind !== null && typeof kind !== 'string') return refuse(part, "storage must be 'item' or { note }")
     if (item && typeof o.approve !== 'function') return refuse(part, 'an item output needs approve')
 
-    const validate = o.validate?.bind(o)
-    const preview = o.preview?.bind(o)
-    const approve = o.approve?.bind(o)
-    const ask = <T>(fn: () => Promise<T> | T) => callPlugin(fn, { timeoutMs: PART_TIMEOUT_MS })
+    const bind = <T>(fn: ((value: unknown, ended?: AbortSignal) => T) | undefined) =>
+      fn && ((value: unknown, ended: AbortSignal) => (host.sandboxed ? fn.call(o, value, ended) : fn.call(o, value)))
+    const validate = bind(o.validate)
+    const preview = bind(o.preview)
+    const approve = bind(o.approve)
+    const ask = <T>(fn: (ended: AbortSignal) => Promise<T> | T) => callPlugin(fn, { timeoutMs: PART_TIMEOUT_MS })
     const check = async (payload: unknown): Promise<Validated> => {
       if (!validate) return { ok: true, value: payload }
-      const r = await ask(() => validate(payload))
+      const r = await ask((ended) => validate(payload, ended))
       return r?.ok === true
         ? { ok: true, value: r.value ?? null }
         : { ok: false, error: String(r?.error ?? 'It is not valid.').slice(0, 300) }
@@ -382,11 +390,11 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
         source: host.name,
         ...(item && {
           validate: check,
-          preview: async (value: unknown) => sanitizePreview(preview && (await ask(() => preview(value)))),
+          preview: async (value: unknown) => sanitizePreview(preview && (await ask((ended) => preview(value, ended)))),
           approve: async (value: unknown) => {
             countApproval(pluginId, 1)
             try {
-              await callPlugin(() => approve!(value), { timeoutMs: PART_TIMEOUT_MS, countsAsRun: false })
+              await callPlugin((ended) => approve!(value, ended), { timeoutMs: PART_TIMEOUT_MS, countsAsRun: false })
             } finally {
               countApproval(pluginId, -1)
             }

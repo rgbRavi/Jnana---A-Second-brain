@@ -246,7 +246,7 @@ export interface PluginAgentRun {
   pages?: { n: number; url: string }[]
   /** Notes in the run's vault. Only with the `notes` permission. */
   notes?: Pick<PluginNotesApi, 'getAll' | 'getById' | 'search'>
-  /** Aborted when the user stops the run. */
+  /** Aborted when the user stops the run, the call times out or the plugin is turned off. */
   signal: AbortSignal
   /** Leave something in the review folder. */
   emit(outputId: string, draft: PluginAgentDraft): Promise<{ title: string }>

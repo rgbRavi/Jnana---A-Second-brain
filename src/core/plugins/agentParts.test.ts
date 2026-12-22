@@ -234,18 +234,17 @@ describe('running a tool', () => {
     expect(await call()).toBe('undefined')
   })
 
-  it('hands over the pages read, the signal, and no outputs yet', async () => {
-    const stop = new AbortController()
+  it('hands over the pages read, a live signal, and no outputs yet', async () => {
     let seen: unknown
     parts().api.registerTool(tool({
       run: async (_a, run) => {
-        seen = [run.vaultId, run.pages, run.signal]
+        seen = [run.vaultId, run.pages, run.signal.aborted]
         return run.emit('card', { title: 'x' }).then(() => '', (e: Error) => e.message)
       },
     }))
     const web = { state: { urlN: new Map([['https://a', 1]]) }, budgetTokens: 1 } as unknown as ToolEnv['web']
-    expect(await call({ web, signal: stop.signal })).toBe('This tool has no output called "card".')
-    expect(seen).toEqual(['A', [{ n: 1, url: 'https://a' }], stop.signal])
+    expect(await call({ web })).toBe('This tool has no output called "card".')
+    expect(seen).toEqual(['A', [{ n: 1, url: 'https://a' }], false])
   })
 
   it('a thrown error goes back to the model', async () => {
@@ -290,6 +289,27 @@ describe('stopping a tool', () => {
     expect(await result).toBe('Tool failed: it took too long.')
     expect(RUN_TIMEOUT_MS).toBe(300_000)
     settle()
+  })
+
+  it.each(['stop', 'timeout', 'plugin off'])('aborts run.signal on %s, not when the tool just finishes', async (how) => {
+    vi.useFakeTimers()
+    const signals: AbortSignal[] = []
+    const p = parts()
+    p.api.registerTool(tool({
+      run: (args, run) => {
+        signals.push(run.signal)
+        return args.quick ? 'ok' : new Promise(() => {})
+      },
+    }))
+    const stop = new AbortController()
+    await call({ signal: stop.signal }, { quick: true })
+    const result = call({ signal: stop.signal })
+    await vi.advanceTimersByTimeAsync(0)
+    if (how === 'stop') stop.abort()
+    else if (how === 'timeout') await vi.advanceTimersByTimeAsync(RUN_TIMEOUT_MS)
+    else p.dispose()
+    await result
+    expect(signals.map((s) => s.aborted)).toEqual([false, true])
   })
 
   it('a built-in has no timeout', async () => {

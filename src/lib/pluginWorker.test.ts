@@ -16,6 +16,13 @@ import { HEARTBEAT_MS, HEARTBEAT_MISSES, RENDER_TIMEOUT_MS } from './pluginWorke
 import { isPluginEnabled, setPluginEnabledState } from './pluginEnabled'
 import { listPluginActions, runPluginAction } from './pluginActions'
 import { toast } from './toast'
+import { createStagedItem, createStagedNote } from '../core/agentRuns'
+import { isInAgentCall, PART_TIMEOUT_MS, RUN_TIMEOUT_MS } from '../core/plugins/agentParts'
+import { getAgents } from '../core/ai/agent/agentStore'
+import { findOutput } from '../core/ai/agent/outputRegistry'
+import { findPermission } from '../core/ai/agent/permissions'
+import { buildTools, findTool, STOPPED, type ToolEnv } from '../core/ai/agent/toolRegistry'
+import type { AiConfig, Note } from '../types'
 import type { HostToWorker, WorkerLike, WorkerToHost } from './pluginWorkerProtocol'
 
 vi.mock('../core/plugins/storage', () => ({
@@ -35,7 +42,14 @@ vi.mock('../core/plugins/mediaApi', () => ({
   }),
 }))
 
-vi.mock('../core/plugins/notesApi', () => ({
+vi.mock('../core/agentRuns', async (original) => ({
+  ...(await original<object>()),
+  createStagedNote: vi.fn(async () => ({})),
+  createStagedItem: vi.fn(async () => ({})),
+}))
+
+vi.mock('../core/plugins/notesApi', async (original) => ({
+  ...(await original<object>()),
   makePluginNotesApi: () => ({
     getAll: async () => [{ id: 'n1' }],
     getById: async () => undefined,
@@ -457,5 +471,293 @@ describe('worker plugin runtime', () => {
     w.say({ k: 'actionFailed', actionId: 'count', message: 'boom' })
     expect(error).toHaveBeenCalledWith("Test Worker: that didn't work.")
     error.mockRestore()
+  })
+})
+
+type AiCall = Extract<HostToWorker, { k: 'aiCall' }>
+
+describe('ctx.ai from a worker', () => {
+  const ID = 'com.test.worker'
+  const OTHER = 'com.test.other'
+  const KEY = `${ID}.forecast`
+  const config = { enabled: true } as AiConfig
+  const note = (id: string, vaultId: string) => ({ id, vaultId, title: id, content: 'rain' }) as Note
+  const TOOL = {
+    id: 'forecast', label: 'Forecast', summary: 's', description: 'd', parameters: { type: 'object', properties: {} },
+  }
+  const CARD = { id: 'card', label: 'Card', summary: 's', tool: 'forecast', storage: 'item' }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.useRealTimers()
+    for (const id of [ID, OTHER, 'jnana', 'jnana.fake']) pluginRegistry.unregister(id)
+  })
+
+  const start = (granted = ['ai'], id = ID) => {
+    const w = new FakeWorker()
+    pluginRegistry.registerWorker({ ...meta(granted), id }, w)
+    return w
+  }
+  const part = (w: FakeWorker, kind: string, def: unknown, has: unknown = []) =>
+    w.say({ k: 'aiPart', part: kind, def, has } as WorkerToHost)
+  const run = (over: Partial<ToolEnv> = {}, notes: Note[] = [], id = ID) =>
+    buildTools([`${id}.forecast`], { mode: 'agent', config, vaultId: 'A', ...over })[0]
+      .run({ city: 'Pune' }, { config, notes, proposals: [], stage: vi.fn() })
+  const calls = (w: FakeWorker) => w.sent.filter((m): m is AiCall => m.k === 'aiCall')
+  /** The `n`th aiCall the worker was sent. */
+  const asked = async (w: FakeWorker, n = 0) => {
+    await vi.waitFor(() => expect(calls(w).length).toBeGreaterThan(n))
+    return calls(w)[n]
+  }
+  const staged = () => ({ folder: vi.fn(async () => 'f1') }) as unknown as ToolEnv['staged']
+  const logged = (text: string) => getPluginLog().filter((l) => l.message.includes(text)).length
+  const aiRun = (w: FakeWorker, id: number, fn: string, args: unknown) => {
+    w.say({ k: 'rpc', id, ns: 'aiRun', fn, args } as WorkerToHost)
+    return w.reply(id)
+  }
+
+  it('registers nothing without the ai grant, and says so', () => {
+    const w = start(['notes'])
+    const before = logged('Permission denied')
+    part(w, 'tool', TOOL)
+    expect(findTool(KEY)).toBeUndefined()
+    expect(logged('Permission denied')).toBe(before + 1)
+  })
+
+  it.each(['jnana', 'jnana.fake'])('is refused to a worker called %s, which is not told it has it', (id) => {
+    const w = start(['ai', 'notes'], id)
+    expect(w.sent[0]).toMatchObject({ granted: ['notes'] })
+    part(w, 'tool', TOOL)
+    expect(findTool(`${id}.forecast`)).toBeUndefined()
+    expect(getPluginLog()).toContainEqual(expect.objectContaining({
+      pluginId: id, message: 'ctx.ai refused: ids starting with "jnana." are reserved',
+    }))
+  })
+
+  it('sends a tool call to the worker and answers with its result', async () => {
+    const w = start(['ai', 'notes'])
+    part(w, 'tool', TOOL)
+    const ok = run()
+    const first = await asked(w)
+    expect(first).toEqual({
+      k: 'aiCall', id: first.id, fn: 'run', partId: 'forecast', arg: { city: 'Pune' },
+      run: { vaultId: 'A', pages: undefined, notes: true },
+    })
+    w.say({ k: 'aiResult', id: first.id, ok: true, value: 'sunny' })
+    expect(await ok).toBe('sunny')
+
+    const bad = run()
+    w.say({ k: 'aiResult', id: (await asked(w, 1)).id, ok: false, error: 'no signal' })
+    expect(await bad).toBe('Tool failed: no signal')
+    expect(isInAgentCall(ID)).toBe(false)
+  })
+
+  it('registers all four parts, and unregister takes them back', () => {
+    const w = start()
+    part(w, 'permission', { id: 'go', label: 'Go', action: 'go' })
+    part(w, 'tool', { ...TOOL, permissions: [{ id: 'go' }] })
+    part(w, 'output', CARD, ['approve'])
+    part(w, 'agent', { id: 'helper', name: 'Worker helper', description: 'd', instructions: 'i', tools: ['forecast'] })
+    const agent = () => getAgents().find((a) => a.id === `${ID}.helper`)
+    expect([findPermission(`${ID}.go`), findTool(KEY), findOutput(`${ID}.card`), agent()]).not.toContain(undefined)
+    pluginRegistry.unregister(ID)
+    expect([findPermission(`${ID}.go`), findTool(KEY), findOutput(`${ID}.card`), agent()]).toEqual(Array(4).fill(undefined))
+  })
+
+  it('can never pass a jnana. id, a tool name, or a note type of its own', async () => {
+    const w = start()
+    part(w, 'tool', { ...TOOL, id: 'jnana.forecast' })
+    part(w, 'tool', { ...TOOL, name: 'forecast' })
+    expect(findTool('jnana.forecast')).toBeUndefined()
+    expect(findTool(KEY)).toBeUndefined()
+
+    part(w, 'tool', TOOL)
+    part(w, 'output', { ...CARD, storage: { note: 'canvas' } })
+    const result = run({ staged: staged() })
+    const { id } = await asked(w)
+    expect(await aiRun(w, 1, 'emit', [id, 'card', { title: 'x' }])).toMatchObject({ ok: false })
+    expect(createStagedNote).not.toHaveBeenCalled()
+    w.say({ k: 'aiResult', id, ok: true, value: 'ok' })
+    await result
+  })
+
+  it('emit stages a draft only during its own call', async () => {
+    const w = start()
+    part(w, 'tool', TOOL)
+    part(w, 'output', { ...CARD, storage: { note: null } })
+    const other = start(['ai'], OTHER)
+    part(other, 'tool', TOOL)
+
+    const result = run({ staged: staged() })
+    const { id } = await asked(w)
+    const draft = { title: 'Pune', content: 'rain' }
+    expect(await aiRun(w, 1, 'emit', [id, 'card', draft])).toMatchObject({ ok: true, value: { title: 'Pune' } })
+    expect(createStagedNote).toHaveBeenCalledTimes(1)
+
+    expect(await aiRun(other, 1, 'emit', [id, 'card', draft])).toMatchObject({ ok: false })
+    expect(await aiRun(w, 2, 'emit', [id + 1, 'card', draft])).toMatchObject({ ok: false })
+    expect(await aiRun(w, 3, 'emit', null)).toMatchObject({ ok: false })
+    expect(await aiRun(w, 4, 'constructor', [id])).toMatchObject({ ok: false })
+    w.say({ k: 'aiResult', id, ok: true, value: 'done' })
+    expect(await result).toBe('done')
+    expect(await aiRun(w, 5, 'emit', [id, 'card', draft])).toMatchObject({ ok: false, error: 'This tool call has already ended.' })
+    expect(createStagedNote).toHaveBeenCalledTimes(1)
+  })
+
+  it("reads only the run's vault, and only with the notes grant", async () => {
+    const notes = [note('a', 'A'), note('b', 'B')]
+    const denied = start(['ai'])
+    part(denied, 'tool', TOOL)
+    void run({}, notes)
+    const first = await asked(denied)
+    expect(first.run?.notes).toBe(false)
+    expect(await aiRun(denied, 1, 'getAll', [first.id])).toMatchObject({ ok: false, error: expect.stringContaining('notes permission') })
+    pluginRegistry.unregister(ID)
+
+    const w = start(['ai', 'notes'])
+    part(w, 'tool', TOOL)
+    void run({}, notes)
+    const { id } = await asked(w)
+    expect(await aiRun(w, 1, 'getAll', [id])).toMatchObject({ ok: true, value: [{ id: 'a' }] })
+    expect(await aiRun(w, 2, 'getById', [id, 'b'])).toMatchObject({ ok: true, value: null })
+    expect(await aiRun(w, 3, 'search', [id, 'rain'])).toMatchObject({ ok: true, value: [{ id: 'a' }] })
+  })
+
+  it('stopping sends aiAbort and answers at once; the late result changes nothing', async () => {
+    const w = start(['ai', 'notes'])
+    part(w, 'tool', TOOL)
+    const stop = new AbortController()
+    const result = run({ signal: stop.signal })
+    const { id } = await asked(w)
+    stop.abort()
+    expect(await result).toBe(STOPPED)
+    expect(w.sent.filter((m) => m.k === 'aiAbort')).toEqual([{ k: 'aiAbort', id }])
+    expect(await aiRun(w, 1, 'getAll', [id])).toMatchObject({ ok: false })
+    // Its code may still be running, so its direct writes stay refused until it answers.
+    expect(isInAgentCall(ID)).toBe(true)
+    w.say({ k: 'aiResult', id, ok: true, value: 'late' })
+    await vi.waitFor(() => expect(isInAgentCall(ID)).toBe(false))
+    w.say({ k: 'aiResult', id, ok: true, value: 'later still' })
+  })
+
+  it('a run or a preview that never answers times out and is aborted', async () => {
+    vi.useFakeTimers()
+    const w = start()
+    // Answers pings, so only the call itself is stuck.
+    const post = w.postMessage.bind(w)
+    w.postMessage = (m) => {
+      post(m)
+      if (m.k === 'ping') w.say({ k: 'pong', n: m.n })
+    }
+    part(w, 'tool', TOOL)
+    part(w, 'output', CARD, ['preview', 'approve'])
+    const preview = expect(findOutput(`${ID}.card`)!.preview!({})).rejects.toThrow('too long')
+    await vi.advanceTimersByTimeAsync(PART_TIMEOUT_MS)
+    await preview
+    expect(isInAgentCall(ID)).toBe(false)
+    const result = run()
+    await vi.advanceTimersByTimeAsync(RUN_TIMEOUT_MS)
+    expect(await result).toBe('Tool failed: it took too long.')
+    expect(w.sent.filter((m) => m.k === 'aiAbort').map((m) => m.id)).toEqual(calls(w).map((c) => c.id))
+    pluginRegistry.unregister(ID)
+  })
+
+  it('validates, previews and approves an item through the worker', async () => {
+    const w = start()
+    part(w, 'tool', TOOL)
+    part(w, 'output', CARD, ['validate', 'preview', 'approve', 'constructor'])
+    const out = findOutput(`${ID}.card`)!
+
+    const result = run({ staged: staged() })
+    const { id } = await asked(w)
+    const emitted = aiRun(w, 1, 'emit', [id, 'card', { title: 'Pune', payload: 1 }])
+    const validate = await asked(w, 1)
+    expect(validate).toMatchObject({ fn: 'validate', partId: 'card', arg: 1 })
+    expect(validate.run).toBeUndefined()
+    // A validate call is not a run: nothing can be emitted through its id.
+    expect(await aiRun(w, 2, 'emit', [validate.id, 'card', { title: 'x' }])).toMatchObject({ ok: false })
+    w.say({ k: 'aiResult', id: validate.id, ok: true, value: { ok: true, value: 2 } })
+    expect(await emitted).toMatchObject({ ok: true })
+    expect(createStagedItem).toHaveBeenCalledWith('f1', `${ID}.card`, 'Pune', 2)
+    w.say({ k: 'aiResult', id, ok: true, value: 'ok' })
+    await result
+
+    const preview = out.preview!(2)
+    w.say({ k: 'aiResult', id: (await asked(w, 2)).id, ok: true, value: { type: 'html', text: '<b>' } })
+    expect(await preview).toEqual({ type: 'fields', rows: [] })
+    const approve = out.approve!(2)
+    const last = await asked(w, 3)
+    expect(last).toMatchObject({ fn: 'approve', arg: 2 })
+    w.say({ k: 'aiResult', id: last.id, ok: false, error: 'disk full' })
+    await expect(approve).rejects.toThrow('disk full')
+  })
+
+  it('refuses an item output with no approve', () => {
+    const w = start()
+    part(w, 'tool', TOOL)
+    part(w, 'output', { ...CARD, approve: 'yes' }, ['preview'])
+    expect(findOutput(`${ID}.card`)).toBeUndefined()
+  })
+
+  it('answers when the plugin is turned off mid-call', async () => {
+    const w = start()
+    part(w, 'tool', TOOL)
+    const result = run()
+    await asked(w)
+    pluginRegistry.unregister(ID)
+    expect(await result).toBe('Tool failed: its plugin was turned off.')
+    expect(isInAgentCall(ID)).toBe(false)
+  })
+
+  it('answers when the worker stops responding mid-call', async () => {
+    vi.useFakeTimers()
+    const w = start()
+    part(w, 'tool', TOOL)
+    const result = run()
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS * (HEARTBEAT_MISSES + 1))
+    expect(await result).toBe('Tool failed: its plugin was turned off.')
+    expect(isInAgentCall(ID)).toBe(false)
+    setPluginEnabledState(ID, true)
+  })
+
+  it('survives malformed messages', async () => {
+    const w = start()
+    const say = (m: unknown) => w.say(m as WorkerToHost)
+    const hostile = { toString: 1, valueOf: 1 } // String() of this throws
+    expect(() => {
+      say(null)
+      say('x')
+      for (const kind of ['tool', 'output', 'permission', 'agent']) {
+        for (const def of [null, undefined, 5, [], { id: hostile }]) part(w, kind, def, null)
+      }
+      for (const kind of ['x', 'constructor', '__proto__', null, hostile]) say({ k: 'aiPart', part: kind, def: TOOL, has: [] })
+      say({ k: 'aiPart' })
+      say({ k: 'aiResult', id: 999, ok: true, value: 'unasked' })
+      say({ k: 'aiResult' })
+    }).not.toThrow()
+    expect(findTool(KEY)).toBeUndefined()
+    expect(pluginRegistry.isRegistered(ID)).toBe(true)
+
+    part(w, 'tool', TOOL, 'nonsense')
+    const result = run()
+    say({ k: 'aiResult', id: (await asked(w)).id, ok: false, error: hostile })
+    expect(await result).toMatch(/^Tool failed: /)
+    const long = run()
+    say({ k: 'aiResult', id: (await asked(w, 1)).id, ok: false, error: 'x'.repeat(1e6) })
+    expect((await long).length).toBeLessThan(2000)
+  })
+
+  it('a worker at every cap is not rate-limited, and one that spams parts is', () => {
+    const w = start()
+    const limited = logged('Rate limited')
+    for (let i = 0; i < 20; i++) part(w, 'tool', { ...TOOL, id: `t${i}` })
+    for (let i = 0; i < 10; i++) part(w, 'permission', { id: `p${i}`, label: 'x', action: 'x' })
+    for (let i = 0; i < 10; i++) part(w, 'output', { ...CARD, id: `o${i}`, tool: `t${i}` }, ['approve'])
+    for (let i = 0; i < 25; i++) part(w, 'permission', { id: `p${i % 10}`, label: 'x', action: 'x' })
+    expect(findOutput(`${ID}.o9`)).toBeDefined()
+    expect(logged('Rate limited')).toBe(limited)
+    for (let i = 0; i < 200; i++) part(w, 'x', null)
+    expect(pluginRegistry.isRegistered(ID)).toBe(false)
+    setPluginEnabledState(ID, true)
   })
 })
