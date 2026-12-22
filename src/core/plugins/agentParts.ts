@@ -349,7 +349,9 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
     if (outputs.size >= MAX_OUTPUTS) return refuse(part, `more than ${MAX_OUTPUTS} outputs`)
     const bad = badText('label', o.label, 40) ?? badText('summary', o.summary, 120)
     if (bad) return refuse(part, bad)
-    const toolId = fullId(o.tool)
+    // A built-in may have named its tool, and then says that name.
+    const named = host.trusted ? findTool(o.tool) : undefined
+    const toolId = named && toolIds.has(named.id) ? named.id : fullId(o.tool)
     if (!toolId || !toolIds.has(toolId)) return refuse(part, `tool "${String(o.tool)}" isn't one this plugin registered`)
     if ([...outputs.values()].some((other) => other.toolId === toolId)) return refuse(part, 'that tool already has an output')
     const item = o.storage === 'item'

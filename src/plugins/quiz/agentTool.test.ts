@@ -5,16 +5,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('../../core/agentRuns', () => ({ createStagedNote: vi.fn(async () => ({})) }))
+vi.mock('../../core/ai/config', async (original) => ({ ...(await original<object>()), loadAiConfig: vi.fn(async () => ({})) }))
 vi.mock('../../core/ai/quiz', () => ({ generateQuiz: vi.fn() }))
 vi.mock('../../core/ai/quizOpen', () => ({ generateOpenQuiz: vi.fn() }))
 
 import { createStagedNote } from '../../core/agentRuns'
-import { validateAgentDefinition } from '../../core/ai/agent/agentDefinition'
+import { agentFingerprint, validateAgentDefinition } from '../../core/ai/agent/agentDefinition'
 import { findOutput } from '../../core/ai/agent/outputRegistry'
-import { findTool, type ToolEnv } from '../../core/ai/agent/toolRegistry'
+import { findTool, toolKey, type ToolEnv } from '../../core/ai/agent/toolRegistry'
 import { generateQuiz } from '../../core/ai/quiz'
 import { generateOpenQuiz } from '../../core/ai/quizOpen'
 import { FatalToolError } from '../../core/ai/agent/tools'
+import { makePluginAgentParts } from '../../core/plugins/agentParts'
+import { resetPluginBudget } from '../../core/plugins/guard'
 import { registerQuizAgentParts } from './agentTool'
 
 const q = (i: number) => ({ format: 'mcq', prompt: `Q${i}`, options: ['a', 'b'], answer: 0 }) as never
@@ -22,8 +25,14 @@ const env = (over: Partial<ToolEnv> = {}) =>
   ({ mode: 'agent', config: {}, staged: { folder: async () => 'f1' }, vaultId: 'v1', onOutput: vi.fn(), ...over }) as unknown as ToolEnv
 const ctx = { notes: [], config: {} } as never
 
+function register() {
+  const parts = makePluginAgentParts({ pluginId: 'jnana.quiz', name: 'Quiz', trusted: true, canReadNotes: true, ownsNoteKind: (k) => k === 'quiz' })
+  registerQuizAgentParts(parts.api, 'quiz')
+  return () => parts.dispose()
+}
+
 let off: () => void
-beforeEach(() => { vi.clearAllMocks(); off = registerQuizAgentParts('quiz') })
+beforeEach(() => { vi.clearAllMocks(); resetPluginBudget('jnana.quiz'); off = register() })
 afterEach(() => off())
 
 describe('create_quiz', () => {
@@ -120,6 +129,12 @@ describe('create_quiz', () => {
     expect(findTool('create_quiz')).toBeUndefined()
     expect(findOutput('jnana.quiz')).toBeUndefined()
     expect(validateAgentDefinition({ name: 'A', description: '', instructions: 'x', tools: [], outputs: ['jnana.quiz'], limits: { maxSteps: 5 } }).ok).toBe(true)
-    off = registerQuizAgentParts('quiz')
+    off = register()
+  })
+  it('keeps its stored names', () => {
+    expect(toolKey(findTool('create_quiz')!)).toBe('create_quiz')
+    expect(findOutput('jnana.quiz')?.tool).toBe('create_quiz')
+    const r = validateAgentDefinition({ name: 'A', description: 'd', instructions: 'x', tools: ['create_quiz'], output: 'answer', limits: { maxSteps: 20 } })
+    expect(r.ok ? agentFingerprint(r.def) : r.errors).toBe('[["create_quiz"],20,null,null,null]')
   })
 })

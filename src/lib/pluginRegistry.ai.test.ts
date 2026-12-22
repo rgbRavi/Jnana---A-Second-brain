@@ -8,7 +8,9 @@ vi.mock('./pluginLog', async (original) => ({ ...(await original<object>()), plu
 
 import { pluginRegistry } from './pluginRegistry'
 import { pluginLog } from './pluginLog'
-import { findTool } from '../core/ai/agent/toolRegistry'
+import { quizPlugin } from '../plugins/quiz'
+import { findOutput } from '../core/ai/agent/outputRegistry'
+import { findTool, listTools } from '../core/ai/agent/toolRegistry'
 import { findPermission } from '../core/ai/agent/permissions'
 import type { PluginContext } from './pluginApi'
 import type { Plugin } from '../types'
@@ -51,6 +53,17 @@ describe('ctx.ai', () => {
     pluginRegistry.unregister('a.parts')
     expect(findTool('a.parts.hello')).toBeUndefined()
     expect(findPermission('a.parts.go')).toBeUndefined()
+  })
+
+  it('turning the Quiz plugin off and on leaves exactly one create_quiz', () => {
+    pluginRegistry.register(quizPlugin)
+    pluginRegistry.unregister(quizPlugin.id)
+    expect(findTool('create_quiz')).toBeUndefined()
+    pluginRegistry.register(quizPlugin)
+    expect(listTools().filter((t) => t.name === 'create_quiz')).toHaveLength(1)
+    expect(findOutput('jnana.quiz')?.tool).toBe('create_quiz')
+    pluginRegistry.unregister(quizPlugin.id)
+    expect(findOutput('jnana.quiz')).toBeUndefined()
   })
 
   it('an init that throws leaves nothing registered', () => {

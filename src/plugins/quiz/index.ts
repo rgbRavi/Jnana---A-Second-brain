@@ -17,16 +17,13 @@ export const QUIZ_PLUGIN_ID = 'jnana.quiz'
 /** The note-type id a saved quiz carries in `note.kind`. */
 export const QUIZ_NOTE_KIND = 'quiz'
 
-let offAgentParts: (() => void) | null = null
-
 export const quizPlugin: Plugin = {
   id: QUIZ_PLUGIN_ID,
   name: 'Quiz',
   version: '1.0.0',
   init(ctx) {
     quizLog.bind(ctx.log)
-    offAgentParts?.()
-    offAgentParts = registerQuizAgentParts(QUIZ_NOTE_KIND)
+    registerQuizAgentParts(ctx.ai!, QUIZ_NOTE_KIND)
     ctx.registerNoteType({
       id: QUIZ_NOTE_KIND,
       label: 'Quiz',
@@ -40,8 +37,6 @@ export const quizPlugin: Plugin = {
     })
   },
   destroy() {
-    offAgentParts?.()
-    offAgentParts = null
     quizLog.bind(null)
   },
 }

@@ -377,6 +377,15 @@ describe('registerOutput', () => {
     expect(findOutput(`${ID}.digest`)).toBeUndefined()
   })
 
+  it("takes a built-in's tool by its exact name, and only one of its own", () => {
+    const { api } = parts({ pluginId: 'jnana.x', trusted: true })
+    api.registerTool(tool({ id: 'jnana.make_x', name: 'make_x' }))
+    api.registerOutput(output({ id: 'jnana.x', tool: 'create_note' }))
+    expect(findOutput('jnana.x')).toBeUndefined()
+    api.registerOutput(output({ id: 'jnana.x', tool: 'make_x' }))
+    expect(findOutput('jnana.x')?.tool).toBe('make_x')
+  })
+
   it.each<[string, Partial<PluginAgentOutput>]>([
     ['an item without approve', { storage: 'item' }],
     ["storage 'action'", { storage: 'action' as never }],
