@@ -10,6 +10,11 @@ import { confirmAgentLaunch } from './confirmLaunch'
 import { KNOWLEDGE_BASE_CREATOR } from '../../core/ai/agent/agents'
 import { registerTool } from '../../core/ai/agent/toolRegistry'
 import { registerLimit } from '../../core/ai/agent/limits'
+import { registerContext } from '../../core/ai/agent/contextRegistry'
+import { noteOpened } from '../../lib/activeNote'
+import { publishNotesApi } from '../../lib/notesBridge'
+import { setActiveVaultId } from '../../lib/activeVault'
+import type { Note } from '../../types'
 
 const msg = () => showConfirmDialog.mock.calls[showConfirmDialog.mock.calls.length - 1][0].message as string
 
@@ -49,7 +54,32 @@ describe('confirmAgentLaunch: context', () => {
     const plain = msg()
     expect(plain).not.toContain('It also sends')
     await confirmAgentLaunch({ ...KNOWLEDGE_BASE_CREATOR, context: ['jnana.openNote', 'jnana.today'] })
-    expect(msg()).toContain('It also sends: The note you last had open, Today.')
-    expect(msg().replace(' It also sends: The note you last had open, Today.', '')).toBe(plain)
+    const sends = ' It also sends: The note you last had open (none yet), Today.'
+    expect(msg()).toContain(sends)
+    // two parts of 4k tokens on each of the 40 steps
+    expect(msg().replace(sends, '').replace('560k', '240k')).toBe(plain)
+  })
+  it("puts what happened first, and names the plugin of a plugin's part", async () => {
+    const off = registerContext({ id: 'com.p.c', label: 'Today', summary: '', source: 'Acme', collect: () => '' })
+    await confirmAgentLaunch({ ...KNOWLEDGE_BASE_CREATOR, context: ['com.p.c', 'jnana.today'] }, 'You finish a quiz')
+    off()
+    expect(msg()).toContain(' It also sends: what happened (You finish a quiz), Today (Acme), Today. ')
+    await confirmAgentLaunch(KNOWLEDGE_BASE_CREATOR, 'You finish a quiz')
+    expect(msg()).toContain(' It also sends: what happened (You finish a quiz). ')
+  })
+  it("shows which note was last open in the run's vault", async () => {
+    const note = (id: string, title: string, vaultId: string) => ({ id, title, content: '', tags: [], createdAt: 1, updatedAt: 1, vaultId }) as Note
+    const [a, b] = [note('a', 'Biology', 'v1'), note('b', 'Diary', 'v2')]
+    publishNotesApi({ notes: [a, b], update: async () => undefined })
+    noteOpened(a)
+    noteOpened(b)
+    setActiveVaultId('v1')
+    await confirmAgentLaunch({ ...KNOWLEDGE_BASE_CREATOR, context: ['jnana.openNote', 'jnana.openFolder'] })
+    expect(msg()).toContain('It also sends: The note you last had open ("Biology"), Notes in that note\'s folder.')
+    await confirmAgentLaunch({ ...KNOWLEDGE_BASE_CREATOR, context: ['jnana.openFolder'] })
+    expect(msg()).toContain('It also sends: Notes in that note\'s folder (the note you last had open: "Biology").')
+    // a card keeps the vault its event fired in
+    await confirmAgentLaunch({ ...KNOWLEDGE_BASE_CREATOR, context: ['jnana.openNote'] }, undefined, 'v2')
+    expect(msg()).toContain('("Diary")')
   })
 })

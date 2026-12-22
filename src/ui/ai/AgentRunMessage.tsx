@@ -174,7 +174,7 @@ export function AgentRunMessage({ runId }: { runId: string }) {
       {!def && <div className={styles.muted}>This agent was deleted.</div>}
       {run.ask && (
         <div className={styles.ask} role="group" aria-label="Permission request">
-          <span>{def?.name ?? 'Agent'} wants to {run.ask.action}.</span>
+          <span>{def?.name ?? 'Agent'} wants to {run.ask.action}.{run.ask.sends && ` ${run.ask.sends}`}</span>
           {run.ask.target?.preview && <ContentPreview key={run.ask.id} {...run.ask.target.preview} />}
           <div className={styles.actions}>
             <button type="button" className={styles.btn} onMouseDown={keepFocus} onClick={() => void answer('once')}>Allow once</button>

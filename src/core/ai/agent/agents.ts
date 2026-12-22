@@ -23,7 +23,7 @@ export interface RunStep {
   noteIds?: string[]
 }
 
-export interface AskRequest { id: string; permissionId: string; target?: Target; action: string; canAlways: boolean }
+export interface AskRequest { id: string; permissionId: string; target?: Target; action: string; canAlways: boolean; /** what the agent it would start also sends */ sends?: string }
 
 export interface AgentRun {
   id: string
@@ -114,4 +114,5 @@ export const BUILTIN_AGENTS: AgentDefinition[] = [KNOWLEDGE_BASE_CREATOR]
 export const agentById = (id: string): AgentDefinition | undefined => getAgents().find((a) => a.id === id)
 
 // ponytail: flat per-step guess; replace with measured averages once runs record usage
-export const estimateRunTokens = (def: AgentDefinition): number => def.limits.maxSteps * 6000
+// Context is sent again on every step: a part is at most 16,000 characters, about 4,000 tokens.
+export const estimateRunTokens = (def: AgentDefinition): number => def.limits.maxSteps * (6000 + (def.context?.length ?? 0) * 4000)

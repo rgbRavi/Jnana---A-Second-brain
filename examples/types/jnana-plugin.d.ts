@@ -438,7 +438,8 @@ declare namespace Jnana {
      *  Honour it: in the sandbox, a stopped tool that never answers keeps your direct
      *  writes refused until the plugin is turned off and on. */
     signal: AbortSignal
-    /** Your editor section's values on this agent, defaults filled in; `{}` without a section. */
+    /** Your editor section's values on this agent, defaults filled in (a select without one:
+     *  its first option); `{}` without a section. */
     settings: Record<string, string | number | boolean>
     /** The limits this tool lists, counted over the whole run. */
     budget: {
@@ -546,7 +547,9 @@ declare namespace Jnana {
     label: string
     /** Up to 120 characters. */
     summary: string
-    /** '' = nothing to add. Has 10 seconds; text past 16,000 characters is cut. */
+    /** '' = nothing to add. Has 10 seconds; text past 16,000 characters is cut. Always settle, and
+     *  stop on `signal`: until your promise settles, also after the 10 seconds, your plugin counts
+     *  as in use by an agent, so its direct writes and `fireTrigger` are refused. */
     collect(run: Pick<PluginAgentRun, 'vaultId' | 'notes' | 'signal' | 'settings'>): MaybePromise<string>
   }
 
@@ -568,7 +571,9 @@ declare namespace Jnana {
      *  an agent of yours may list it too. */
     registerTrigger(t: { id: string; label: string; summary: string }): void
     /** Say that one of your triggers happened. `text` is sent to the user's AI provider as
-     *  reference data, cut at 16,000 characters. Ignored while an agent is using your plugin. */
+     *  reference data, cut at 16,000 characters. Ignored while an agent is using your plugin, also
+     *  while a `collect` or tool call that ran out of time hasn't settled. Fired from `init` it may
+     *  be too early for the user's agents to be loaded, and is then dropped. */
     fireTrigger(id: string, payload?: { text?: string }): void
     /** Your own settings on an agent, read back as `run.settings`. One section per plugin, 1 to 12
      *  fields; `title` up to 40 characters. The values are saved with the agent and **exported

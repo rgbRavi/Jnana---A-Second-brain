@@ -9,6 +9,7 @@ vi.mock('../../hooks/useAgents', async (orig) => {
   const real = await orig<{ useAgents: () => unknown[] }>()
   return { useAgents: () => m.agents ?? real.useAgents() }
 })
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
 vi.mock('../../core/chat', () => ({ listConversations: vi.fn(async () => m.convs) }))
 vi.mock('../../hooks/useAgentRuns', () => ({ useAgentRuns: () => m.runs }))
 vi.mock('../../hooks/useVaults', () => ({ useActiveVaultId: () => 'v1' }))
@@ -18,11 +19,15 @@ vi.mock('../../core/ai/agent/agentStore', async (orig) => ({
   ...(await orig<object>()),
   saveUserAgent: vi.fn(),
 }))
+const confirm = vi.hoisted(() => vi.fn())
+vi.mock('../../lib/dialog', async (orig) => ({ ...(await orig<object>()), showConfirmDialog: confirm }))
 vi.mock('../../lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }))
 
 import { AgentsPanel } from './AgentsPanel'
 import { pluginRegistry } from '../../lib/pluginRegistry'
-import { saveUserAgent } from '../../core/ai/agent/agentStore'
+import { isGranted, saveUserAgent, setGranted } from '../../core/ai/agent/agentStore'
+import '../../core/ai/agent/builtinContext'
+import { registerTrigger } from '../../core/ai/agent/triggerRegistry'
 import { listStagedNotes } from '../../core/agentRuns'
 import { toast } from '../../lib/toast'
 import { eventBus } from '../../lib/eventBus'
@@ -60,6 +65,59 @@ describe('AgentsPanel', () => {
       expect(screen.getByText(label)).toBeTruthy()
     }
     expect(screen.queryByText('Edit')).toBeNull()
+  })
+
+  describe('Allow to run without asking', () => {
+    const plugin = (id: string, more: object = {}) => ({ ...user(1, 'Coach'), id, source: 'plugin:com.acme', ...more }) as never
+    const press = async (def: never) => {
+      m.agents = [def]
+      const { unmount } = render(<AgentsPanel />)
+      fireEvent.contextMenu(screen.getByText('Coach').closest('li')!)
+      fireEvent.click(screen.getByText('Allow to run without asking'))
+      await new Promise((r) => setTimeout(r, 0))
+      unmount()
+    }
+
+    it('says what starts the agent and what each run sends before it is allowed', async () => {
+      const offs = [
+        registerTrigger({ id: 'jnana.quizFinished', label: 'You finish a quiz', summary: '', source: 'Quiz' }),
+        registerTrigger({ id: 'com.acme.mail', label: 'New mail', summary: '', source: 'Acme' }),
+      ]
+      const def = plugin('p:1', { triggers: ['jnana.quizFinished', 'com.acme.mail'], context: ['jnana.today'] })
+      confirm.mockResolvedValue(false)
+      await press(def)
+      expect(confirm).toHaveBeenCalledWith({
+        title: 'Let Coach run without asking?',
+        message: 'It will start by itself when: You finish a quiz, New mail (Acme), up to 5 times a day. Each run also sends: Today.',
+        confirmLabel: 'Allow',
+      })
+      expect(isGranted(def)).toBe(false)
+      confirm.mockResolvedValue(true)
+      await press(def)
+      expect(isGranted(def)).toBe(true)
+      confirm.mockClear()
+      await press(def)
+      expect(confirm).not.toHaveBeenCalled()
+      expect(isGranted(def)).toBe(false)
+      offs.forEach((off) => off())
+    })
+
+    it('leaves out the part that does not apply', async () => {
+      confirm.mockResolvedValue(false)
+      await press(plugin('p:2', { context: ['jnana.today'] }))
+      expect(confirm.mock.calls[0][0].message).toBe('Each run also sends: Today.')
+      // an id nobody has registered yet: its plugin may come back on
+      await press(plugin('p:2', { triggers: ['com.gone.t'], limits: { maxSteps: 5, maxAutoStarts: 1 } }))
+      expect(confirm.mock.calls[1][0].message).toBe('It will start by itself when: com.gone.t, up to 1 time a day.')
+    })
+
+    it('stays one click for an agent with neither', async () => {
+      const def = plugin('p:3')
+      await press(def)
+      expect(confirm).not.toHaveBeenCalled()
+      expect(isGranted(def)).toBe(true)
+      await setGranted(def, false)
+    })
   })
 
   it('click mentions the agent in the composer instead of opening the menu', () => {

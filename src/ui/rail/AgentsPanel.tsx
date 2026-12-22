@@ -9,11 +9,16 @@ import { useAgents } from '../../hooks/useAgents'
 import { useAgentRuns } from '../../hooks/useAgentRuns'
 import { useActiveVaultId } from '../../hooks/useVaults'
 import { agentTimes, duplicateAgent, isGranted, saveUserAgent, setGranted } from '../../core/ai/agent/agentStore'
+import { alsoSends, partName } from '../../core/ai/agent/contextRegistry'
+import '../../core/ai/agent/builtinContext'
+import { limitValue } from '../../core/ai/agent/limits'
+import { findTrigger } from '../../core/ai/agent/triggerRegistry'
 import { parseAgentFile } from '../../core/ai/agent/agentDefinition'
 import type { AgentDefinition, AgentRun } from '../../core/ai/agent/agents'
 import { listConversations } from '../../core/chat'
 import { listStagedItems, listStagedNotes } from '../../core/agentRuns'
 import type { ConversationMeta } from '../../types'
+import { showConfirmDialog } from '../../lib/dialog'
 import { eventBus } from '../../lib/eventBus'
 import { pluginRegistry } from '../../lib/pluginRegistry'
 import { toast } from '../../lib/toast'
@@ -42,6 +47,21 @@ const attempt = async (fn: () => Promise<unknown>, what: string) => {
   }
 }
 
+/** These agents have no editor to see it in: allowing one also lets its triggers start it and its context go along. */
+async function toggleGrant(def: AgentDefinition): Promise<void> {
+  const on = !isGranted(def)
+  if (on && (def.triggers?.length || def.context?.length)) {
+    const n = limitValue(def.limits, 'maxAutoStarts')
+    const starts = (def.triggers ?? []).map((id) => partName(id, findTrigger(id))).join(', ')
+    const message = [
+      starts && `It will start by itself when: ${starts}, up to ${n} ${n === 1 ? 'time' : 'times'} a day.`,
+      alsoSends(def.context, { lead: 'Each run also sends' }),
+    ].filter(Boolean).join(' ')
+    if (!(await showConfirmDialog({ title: `Let ${def.name} run without asking?`, message, confirmLabel: 'Allow' }))) return
+  }
+  await setGranted(def, on)
+}
+
 // Built-in and plugin agents have no editor, so their menu keeps Export and the grant; a user agent's live in its editor.
 function menuFor(def: AgentDefinition, pin: MenuItem): MenuItem[] {
   const dup = () => void attempt(() => duplicateAgent(def.id), 'duplicate the agent')
@@ -53,7 +73,7 @@ function menuFor(def: AgentDefinition, pin: MenuItem): MenuItem[] {
     {
       label: 'Allow to run without asking',
       checked: isGranted(def),
-      onClick: () => void attempt(() => setGranted(def, !isGranted(def)), 'change the setting'),
+      onClick: () => void attempt(() => toggleGrant(def), 'change the setting'),
     },
   ]
 }

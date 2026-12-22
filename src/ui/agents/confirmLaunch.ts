@@ -4,13 +4,30 @@
 import { DEFAULT_WEB_LIMITS } from '../../core/ai/agent/webTools'
 import { estimateRunTokens, type AgentDefinition } from '../../core/ai/agent/agents'
 import { limitValue } from '../../core/ai/agent/limits'
-import { findContext } from '../../core/ai/agent/contextRegistry'
+import { alsoSends } from '../../core/ai/agent/contextRegistry'
 import '../../core/ai/agent/builtinContext'
 import { findTool, limitsFor } from '../../core/ai/agent/toolRegistry'
+import { lastOpenNoteId } from '../../lib/activeNote'
+import { getActiveVaultId, noteInVault } from '../../lib/activeVault'
 import { showConfirmDialog } from '../../lib/dialog'
+import { getNotesApi } from '../../lib/notesBridge'
+import { noteDisplayTitle } from '../../lib/noteTypes'
 
-/** The cost-and-safety confirmation before any named-agent run starts. */
-export function confirmAgentLaunch(def: AgentDefinition): Promise<boolean> {
+/** Names the note itself, so a wrong one is seen before it is sent. */
+function openNoteNames(context: string[] | undefined, vaultId: string): Record<string, string> {
+  const id = lastOpenNoteId(vaultId)
+  const note = getNotesApi()?.notes.find((n) => n.id === id && noteInVault(n, vaultId))
+  const title = note ? `"${noteDisplayTitle(note)}"` : 'none yet'
+  return {
+    'jnana.openNote': `The note you last had open (${title})`,
+    // On its own, "that note" would name nothing.
+    ...(!context?.includes('jnana.openNote') && { 'jnana.openFolder': `Notes in that note's folder (the note you last had open: ${title})` }),
+  }
+}
+
+/** The cost-and-safety confirmation before any named-agent run starts. `event`: the trigger whose text
+ *  the run gets. `vaultId`: the run's, when it may not be the active one. */
+export function confirmAgentLaunch(def: AgentDefinition, event?: string, vaultId = getActiveVaultId()): Promise<boolean> {
   const { maxSteps, maxNotes } = def.limits
   const parts = [`${maxSteps} steps`]
   if (maxNotes) parts.push(`${maxNotes} notes`)
@@ -27,11 +44,10 @@ export function confirmAgentLaunch(def: AgentDefinition): Promise<boolean> {
     ? 'New notes go to a review folder, but plugin tools can change things without review.'
     : 'New notes go to a review folder; nothing changes in your vault until you approve it.'
   const from = def.source?.startsWith('plugin:') ? ' This agent comes from a plugin.' : ''
-  const context = (def.context ?? []).flatMap((id) => findContext(id)?.label ?? [])
-  const sends = context.length ? ` It also sends: ${context.join(', ')}.` : ''
+  const sends = alsoSends(def.context, { event, names: openNoteNames(def.context, vaultId) })
   return showConfirmDialog({
     title: `Run ${def.name}?`,
-    message: `Up to ${list} — roughly ${k}k tokens on your model.${sends} ${review}${from}`,
+    message: `Up to ${list} — roughly ${k}k tokens on your model.${sends && ` ${sends}`} ${review}${from}`,
     confirmLabel: 'Start',
   })
 }

@@ -27,6 +27,11 @@ describe('editor sections', () => {
     expect(sectionValues(section, undefined)).toEqual({ on: false, city: 'Pune', unit: 'c', days: 1 })
   })
 
+  it('a select without a default starts at its first option', () => {
+    const s = { ...section, fields: [{ key: 'unit', label: 'Unit', type: 'select' as const, options: [{ value: 'c', label: 'C' }] }] }
+    expect(sectionValues(s, undefined)).toEqual({ unit: 'c' })
+  })
+
   it("reads this plugin's saved values only", () => {
     const extras = { 'com.acme': { on: true, city: '', unit: 'f', days: 3, stray: 'x' }, 'com.other': { city: 'Goa' } }
     expect(sectionValues(section, extras)).toEqual({ on: true, city: '', unit: 'f', days: 3 })

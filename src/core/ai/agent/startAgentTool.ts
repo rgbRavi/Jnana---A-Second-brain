@@ -5,6 +5,7 @@
 // anything else is staged as a proposal card the user confirms with Start.
 import type { AgentTool } from './tools'
 import type { AgentDefinition } from './agents'
+import { alsoSends } from './contextRegistry'
 
 export function makeStartAgentTool(opts: {
   agents: AgentDefinition[]
@@ -34,7 +35,8 @@ export function makeStartAgentTool(opts: {
         await opts.launch(def.id, prompt)
         return `Started ${def.name}. Its progress shows in this chat.`
       }
-      ctx.stage({ id: crypto.randomUUID(), kind: 'agent', agentId: def.id, prompt, summary: `Start ${def.name}: ${prompt.slice(0, 80)}` })
+      const sends = alsoSends(def.context)
+      ctx.stage({ id: crypto.randomUUID(), kind: 'agent', agentId: def.id, prompt, summary: `Start ${def.name}: ${prompt.slice(0, 80)}${sends && ` — ${sends}`}` })
       return `Asked the user to confirm starting ${def.name}.`
     },
   }

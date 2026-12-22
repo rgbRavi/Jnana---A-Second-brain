@@ -3,6 +3,7 @@
 
 import { describe, it, expect, vi } from 'vitest'
 import { makeStartAgentTool } from './startAgentTool'
+import './builtinContext'
 import { agentFingerprint } from './agentDefinition'
 import type { AgentDefinition } from './agents'
 import type { AiConfig } from '../../../types'
@@ -31,6 +32,12 @@ describe('start_agent tool', () => {
     expect(launch).not.toHaveBeenCalled()
     expect(ctx.stage).toHaveBeenCalledWith(expect.objectContaining({ kind: 'agent', agentId: 'a1', prompt: 'go', summary: 'Start Scout: go' }))
     expect(out).toBe('Asked the user to confirm starting Scout.')
+  })
+  it('the card says what the agent also sends', async () => {
+    const ctx = mkCtx()
+    const t = makeStartAgentTool({ agents: [{ ...def('a1', 'Scout'), context: ['jnana.today'] }], isGranted: () => false, launch: vi.fn() })
+    await t.run({ agent: 'Scout', prompt: 'go' }, ctx)
+    expect(ctx.stage).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Start Scout: go — It also sends: Today.' }))
   })
   it('lists allowed names for an unknown agent', async () => {
     const t = makeStartAgentTool({ agents: [def('a1', 'Scout'), def('a2', 'Other')], isGranted: () => true, launch: vi.fn() })

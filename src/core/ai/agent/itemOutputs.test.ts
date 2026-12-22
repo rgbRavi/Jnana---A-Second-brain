@@ -37,9 +37,10 @@ describe('create_agent / create_skill', () => {
   })
   it('create_agent never stages context, triggers or extras the model wrote', async () => {
     const [t] = buildTools(['create_agent'], env())
-    await t.run({ ...good, context: ['jnana.today'], triggers: 'x', extras: { p: { a: 1 } } }, {} as never)
+    await t.run({ ...good, limits: { maxSteps: 7, maxAutoStarts: 50, 'com.p.calls': 9 }, context: ['jnana.today'], triggers: 'x', extras: { p: { a: 1 } } }, {} as never)
     const payload = vi.mocked(createStagedItem).mock.calls[0][3]
     for (const k of ['context', 'triggers', 'extras']) expect(payload).not.toHaveProperty(k)
+    expect(payload).toHaveProperty('limits', { maxSteps: 7 })
   })
   it('invalid agent stages nothing', async () => {
     const [t] = buildTools(['create_agent'], env())

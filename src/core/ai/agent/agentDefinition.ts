@@ -53,10 +53,14 @@ function idList(raw: unknown, notAList: string, tooMany: string, errors: string[
   return ids.length ? ids : undefined
 }
 
-/** For definitions a model wrote: only the user adds context, triggers or plugin settings. */
+/** Limits newer than the fingerprint's fixed slots: plugin ones and automatic starts. */
+const isAddedLimit = (id: string) => id.includes('.') || id === 'maxAutoStarts'
+
+/** For definitions a model wrote: only the user adds context, triggers, plugin settings or these limits. */
 export function withoutUserParts(raw: unknown): unknown {
   if (!raw || typeof raw !== 'object') return raw
   const { context: _c, triggers: _t, extras: _e, ...rest } = raw as Record<string, unknown>
+  if (rest.limits && typeof rest.limits === 'object') rest.limits = Object.fromEntries(Object.entries(rest.limits).filter(([k]) => !isAddedLimit(k)))
   return rest
 }
 
@@ -125,10 +129,10 @@ export function parseAgentFile(text: string): DefinitionResult {
   return r.ok ? { ok: true, def: { ...r.def, id: '' } } : r
 }
 
-/** Limits newer than the fingerprint's fixed slots: plugin ones and automatic starts, sorted by id. */
+/** The added limits in use, sorted by id. */
 const addedLimits = (limits: AgentDefinition['limits']) =>
   Object.entries(limits)
-    .filter(([k, v]) => (k.includes('.') || k === 'maxAutoStarts') && v !== undefined)
+    .filter(([k, v]) => isAddedLimit(k) && v !== undefined)
     .sort(([a], [b]) => (a < b ? -1 : 1))
 
 const byKey = <T>(o: Record<string, T>): [string, T][] => Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1))

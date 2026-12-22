@@ -679,7 +679,11 @@ describe('AgentEditor: context, triggers and plugin settings', () => {
     expect(screen.getByText('It asks you first unless "Run without asking" is set to Always allow.')).toBeInTheDocument()
     expect(screen.getByText('about com.acme.g1')).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: /^Event 1/ })).toHaveAccessibleName('Event 1Acme')
-    for (let i = 1; i <= 5; i++) fireEvent.click(screen.getByRole('switch', { name: new RegExp(`^Event ${i}`) }))
+    for (let i = 1; i <= 5; i++) {
+      expect(screen.queryByText(/^You can pick up to 5\./)).toBeNull()
+      fireEvent.click(screen.getByRole('switch', { name: new RegExp(`^Event ${i}`) }))
+    }
+    expect(screen.getByText('You can pick up to 5. It asks you first unless "Run without asking" is set to Always allow.')).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: /^Event 6/ })).toBeDisabled()
     expect(screen.getByRole('switch', { name: /^Event 5/ })).toBeEnabled()
     expect(summary('When it starts')).toHaveTextContent('5 on')

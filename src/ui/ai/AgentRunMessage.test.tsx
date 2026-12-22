@@ -174,6 +174,11 @@ describe('AgentRunMessage', () => {
   })
 
   describe('permission ask', () => {
+    it('says what the agent it would start also sends', () => {
+      m.runs = [run({ status: 'waiting', ask: { id: 'k', permissionId: 'jnana.startAgent', action: 'start Drafter', canAlways: true, sends: 'It also sends: Today.' } })]
+      render(<AgentRunMessage runId="r1" />)
+      expect(screen.getByRole('group', { name: 'Permission request' }).textContent).toMatch(/wants to start Drafter\. It also sends: Today\./)
+    })
     const ask = (canAlways: boolean) => run({ status: 'waiting', ask: { id: 'k', permissionId: 'p', action: 'open VS Code', canAlways } })
 
     it('shows the question and answers each way', () => {

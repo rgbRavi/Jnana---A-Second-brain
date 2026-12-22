@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronRight, Lock, Sparkles, X } from 'lucide-react'
 import { agentToolCatalogue, findTool, limitsFor, type CatalogueEntry } from '../../core/ai/agent/toolRegistry'
 import { findLimit, limitValue, listLimits } from '../../core/ai/agent/limits'
@@ -123,11 +123,13 @@ function PartSection({ title, none, parts, chosen, onChange, hint }: {
   parts: { id: string; label: string; summary: string; source?: string }[]
   chosen: string[]
   onChange: (next: string[]) => void
-  hint?: ReactNode
+  hint?: string
 }) {
   // Rows are built only while open: their names must not compete with the tool switches.
   const [open, setOpen] = useState(false)
   if (!parts.length && !chosen.length) return null
+  const full = chosen.length >= 5
+  const note = [full && 'You can pick up to 5.', hint].filter(Boolean).join(' ')
   const unknown = chosen.filter((c) => !parts.some((p) => p.id === c))
   const toggle = (partId: string, on: boolean) => onChange(on ? [...chosen, partId] : chosen.filter((c) => c !== partId))
   return (
@@ -142,7 +144,7 @@ function PartSection({ title, none, parts, chosen, onChange, hint }: {
             const on = chosen.includes(p.id)
             return (
               <div key={p.id} className={styles.tool}>
-                <SettingToggle checked={on} disabled={!on && chosen.length >= 5} onChange={(v) => toggle(p.id, v)} label={<>{p.label}{pluginBadge(p.id, p.source)}</>} />
+                <SettingToggle checked={on} disabled={!on && full} onChange={(v) => toggle(p.id, v)} label={<>{p.label}{pluginBadge(p.id, p.source)}</>} />
                 <span className={styles.toolDesc}>{p.summary}</span>
               </div>
             )
@@ -152,7 +154,7 @@ function PartSection({ title, none, parts, chosen, onChange, hint }: {
               <SettingToggle checked onChange={() => toggle(partId, false)} label={<>{partId}<span className={styles.badge}>Not available</span></>} />
             </div>
           ))}
-          {hint && <span className={styles.hint}>{hint}</span>}
+          {note && <span className={styles.hint}>{note}</span>}
         </div>
       )}
     </details>
@@ -252,10 +254,10 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
       const r = await draftAgent(describe.trim(), config, current)
       if (r.ok) {
         const next = toForm(r.def)
-        // The user's own parts stay; a limit the draft did name wins.
+        // The user's own parts stay.
         setForm((f) => ({
           ...next,
-          limits: { ...next.limits, ...addedLimits(f.limits), ...addedLimits(r.def.limits) },
+          limits: { ...next.limits, ...addedLimits(f.limits) },
           context: f.context,
           triggers: f.triggers,
           extras: f.extras,

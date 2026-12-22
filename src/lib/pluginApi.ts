@@ -243,7 +243,7 @@ export interface PluginAgentRun {
   notes?: Pick<PluginNotesApi, 'getAll' | 'getById' | 'search'>
   /** Aborted when the user stops the run, the call times out or the plugin is turned off. */
   signal: AbortSignal
-  /** This plugin's section of the agent's settings, defaults filled in. */
+  /** This plugin's section of the agent's settings, defaults filled in (a select without one: its first option). */
   settings: Record<string, string | number | boolean>
   /** Limits this tool lists, counted over the whole run. `take` counts one use; false once it is spent. */
   budget: {
@@ -259,7 +259,9 @@ export interface PluginAgentContext {
   id: string
   label: string
   summary: string
-  /** '' = nothing to add. Has 10 seconds; only the first 16,000 characters are used. */
+  /** '' = nothing to add. Has 10 seconds; only the first 16,000 characters are used. Until its promise settles,
+   *  also after those 10 seconds, the plugin counts as in use by an agent: its direct writes and
+   *  `fireTrigger` are refused. */
   collect(run: Pick<PluginAgentRun, 'vaultId' | 'notes' | 'signal' | 'settings'>): Promise<string> | string
 }
 
@@ -339,7 +341,9 @@ export interface PluginAiApi {
   registerContext(c: PluginAgentContext): void
   /** Something that can start an agent. The label completes "Coach can start now: …". */
   registerTrigger(t: { id: string; label: string; summary: string }): void
-  /** Say that one of this plugin's triggers happened. Ignored while an agent is using this plugin. */
+  /** Say that one of this plugin's triggers happened. Ignored while an agent is using this plugin, also while a
+   *  `collect` or tool call that ran out of time hasn't settled. Fired from `init` it may be too early for the
+   *  user's agents to be loaded, and is then dropped. */
   fireTrigger(id: string, payload?: { text?: string }): void
   /** This plugin's settings on an agent, read back as `run.settings`. One section per plugin. */
   registerEditorSection(s: { title: string; fields: PluginSettingField[] }): void

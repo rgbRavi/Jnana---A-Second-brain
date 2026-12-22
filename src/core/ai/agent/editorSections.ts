@@ -29,13 +29,13 @@ export const fits = (f: PluginSettingField, v: unknown): v is string | number | 
       : f.type === 'select' ? !!f.options?.some((o) => o.value === v)
         : typeof v === 'string'
 
-/** Saved values for the section's fields, defaults filled in; wrong types and
- *  unknown options fall back to the default, and numbers are kept inside the field's range. */
+/** Saved values for the section's fields, defaults filled in (a select without one
+ *  starts at its first option); wrong types and unknown options fall back to the default, and numbers are kept inside the field's range. */
 export function sectionValues(s: EditorSection, extras: AgentDefinition['extras']): Record<string, string | number | boolean> {
   const saved = extras?.[s.pluginId]
   return Object.fromEntries(s.fields.map((f) => {
     const v = saved?.[f.key]
     if (typeof v === 'number' && fits(f, v)) return [f.key, Math.min(f.max ?? Infinity, Math.max(f.min ?? -Infinity, v))]
-    return [f.key, fits(f, v) ? v : f.default ?? (f.type === 'toggle' ? false : f.type === 'number' ? (f.min ?? 0) : '')]
+    return [f.key, fits(f, v) ? v : f.default ?? (f.type === 'toggle' ? false : f.type === 'number' ? (f.min ?? 0) : f.type === 'select' ? (f.options?.[0]?.value ?? '') : '')]
   }))
 }

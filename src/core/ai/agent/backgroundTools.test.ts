@@ -106,5 +106,6 @@ describe('agents helpers', () => {
     expect(agentById('builtin:knowledge-base')).toBe(KNOWLEDGE_BASE_CREATOR)
     expect(agentById('nope')).toBeUndefined()
     expect(estimateRunTokens(KNOWLEDGE_BASE_CREATOR)).toBe(40 * 6000)
+    expect(estimateRunTokens({ ...KNOWLEDGE_BASE_CREATOR, context: ['a', 'b'] })).toBe(40 * (6000 + 2 * 4000))
   })
 })
