@@ -36,11 +36,18 @@ const listeners = new Set<() => void>()
 // ponytail: memory only, so empty after a restart until a note is opened; persist per vault if agents need it
 const lastOpen = new Map<string, string>()
 
-/** The note last published for this vault, even after its pane closed. */
+/** The note the user last opened in this vault, even after its pane closed. */
 export const lastOpenNoteId = (vaultId: string): string | undefined => lastOpen.get(vaultId)
 
-export function setActiveNote(next: ActiveNoteState, tok: object): void {
-  lastOpen.set(next.note.vaultId ?? DEFAULT_VAULT_ID, next.note.id)
+/** The user opened this note, or went back to it. Never call it for a staged or trashed note:
+ *  agents may be sent the note last opened. */
+export function noteOpened(note: Note): void {
+  lastOpen.set(note.vaultId ?? DEFAULT_VAULT_ID, note.id)
+}
+
+/** `opened` false: only drawn again, which isn't opening it. */
+export function setActiveNote(next: ActiveNoteState, tok: object, opened = true): void {
+  if (opened) noteOpened(next.note)
   token = tok
   state = next
   listeners.forEach((l) => l())

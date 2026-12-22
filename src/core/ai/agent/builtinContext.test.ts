@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import './builtinContext'
 import { findContext, type ContextRun } from './contextRegistry'
-import { clearActiveNote, setActiveNote, type ActiveNoteState } from '../../../lib/activeNote'
+import { clearActiveNote, lastOpenNoteId, noteOpened, setActiveNote, type ActiveNoteState } from '../../../lib/activeNote'
 import type { Note } from '../../../types'
 
 const note = (id: string, more: Partial<Note> = {}): Note => ({ id, title: `T ${id}`, content: `body ${id}`, tags: [], createdAt: 1, updatedAt: 1, vaultId: 'A', ...more })
@@ -35,13 +35,28 @@ describe('jnana.openNote', () => {
   })
 })
 
+describe('last open note', () => {
+  it('is the one opened last, not one a background pane publishes again', () => {
+    const pane = {}
+    setActiveNote({ note: note('desk') } as ActiveNoteState, pane)
+    noteOpened(note('popup'))
+    noteOpened(note('elsewhere', { vaultId: 'B' }))
+    setActiveNote({ note: note('desk', { content: 'typed' }) } as ActiveNoteState, pane, false)
+    expect([lastOpenNoteId('A'), lastOpenNoteId('B')]).toEqual(['popup', 'elsewhere'])
+    setActiveNote({ note: note('desk') } as ActiveNoteState, pane)
+    expect(lastOpenNoteId('A')).toBe('desk')
+    clearActiveNote(pane)
+  })
+})
+
 describe('jnana.openFolder', () => {
   it('lists up to 50 other notes of the same folder', async () => {
     const me = note('me', { folderId: 'f' })
     const others = Array.from({ length: 60 }, (_, i) => note(`s${i}`, { folderId: 'f' }))
     open(me)
     const lines = (await collect('jnana.openFolder', run([me, ...others, note('out', { folderId: 'g' })]))).split('\n')
-    expect(findContext('jnana.openFolder')!.label).toBe('Notes beside that note')
+    expect(findContext('jnana.openFolder')!.label).toBe("Notes in that note's folder")
+    expect(findContext('jnana.openFolder')!.summary).toBe('Titles of the notes in the same folder as the note you last had open')
     expect(lines).toHaveLength(50)
     expect(lines[0]).toBe('- "T s0" (id: s0)')
     expect(lines.join()).not.toMatch(/id: me|id: out/)

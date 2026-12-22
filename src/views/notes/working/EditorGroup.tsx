@@ -41,7 +41,7 @@ export function EditorGroup({
       {dropSide && <div className={Styles.dropZone} data-side={dropSide} aria-hidden="true" />}
       <TabStrip group={group} multiPane={multiPane} onBack={onBack} backLabel={backLabel} />
       {active ? (
-        <EditorPane key={active} noteId={active} />
+        <EditorPane key={active} noteId={active} active={isActive} />
       ) : (
         <div className={Styles.emptyGroup}>
           <p className={Styles.emptyGroupTitle}>Empty pane</p>

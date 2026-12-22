@@ -24,7 +24,7 @@ registerContext({
 })
 
 registerContext({
-  id: 'jnana.openFolder', label: 'Notes beside that note', summary: 'Titles of the notes in the same folder',
+  id: 'jnana.openFolder', label: "Notes in that note's folder", summary: 'Titles of the notes in the same folder as the note you last had open',
   collect: (run) => {
     const open = lastOpen(run)
     if (!open?.folderId) return ''
