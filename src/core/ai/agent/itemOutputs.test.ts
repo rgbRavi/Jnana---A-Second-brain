@@ -16,7 +16,7 @@ import { buildTools } from './toolRegistry'
 import { findOutput } from './outputRegistry'
 
 const config = {} as never
-const env = (onOutput?: () => void) => ({ mode: 'agent' as const, config, staged: { folderId: 'f1' } as never, onOutput })
+const env = (onOutput?: () => void) => ({ mode: 'agent' as const, config, staged: { folder: async () => 'f1' } as never, onOutput })
 const good = { name: 'Helper', instructions: 'Do it', tools: ['search_notes'], outputs: [] as string[] }
 
 describe('create_agent / create_skill', () => {
@@ -45,6 +45,11 @@ describe('create_agent / create_skill', () => {
     for (let i = 0; i < 5; i++) await t.run(good, {} as never)
     expect(await t.run(good, {} as never)).toBe('Limit reached (5). Stop creating these and give your final answer.')
     expect(createStagedItem).toHaveBeenCalledTimes(5)
+  })
+  it('a folder that could not be created is reported, not thrown', async () => {
+    const [t] = buildTools(['create_skill'], { mode: 'agent', config, staged: { folder: () => Promise.reject('disk full') } as never })
+    expect(await t.run({ name: 'S', body: 'b' }, {} as never)).toBe('Not created: disk full')
+    expect(createStagedItem).not.toHaveBeenCalled()
   })
   it('create_skill stages, and needs name and body', async () => {
     const [t] = buildTools(['create_skill'], env())

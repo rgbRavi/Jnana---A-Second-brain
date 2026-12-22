@@ -13,7 +13,7 @@ vi.mock('../../agentRuns', () => ({ createStagedNote: vi.fn() }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 
 const config = { enabled: true } as AiConfig
-const target = () => ({ folderId: 'f', maxNotes: 5, written: () => 0, onCreated: vi.fn() })
+const target = () => ({ folder: async () => 'f', maxNotes: 5, written: () => 0, onCreated: vi.fn() })
 
 describe('toolRegistry', () => {
   it('rejects an explicit tool name the model API would refuse', () => {

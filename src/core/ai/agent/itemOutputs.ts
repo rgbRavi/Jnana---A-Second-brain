@@ -8,7 +8,7 @@ import { newPreset, savePreset } from '../../aiWorkspace'
 import { validateAgentDefinition } from './agentDefinition'
 import { OUTPUT_CAP, registerOutput } from './outputRegistry'
 import type { ToolEnv, ToolPart } from './toolRegistry'
-import type { AgentTool } from './tools'
+import { FatalToolError, type AgentTool } from './tools'
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
 const obj = (properties: Record<string, unknown>, required: string[]) => ({ type: 'object', properties, required })
@@ -21,7 +21,14 @@ function creator(env: ToolEnv, def: AgentTool['def'], run: (a: Record<string, un
     def,
     run: async (a) => {
       if (made >= OUTPUT_CAP) return `Limit reached (${OUTPUT_CAP}). Stop creating these and give your final answer.`
-      const r = await run(a)
+      let r: string
+      try {
+        r = await run(a)
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e)
+        if (msg.includes('no longer exists')) throw new FatalToolError(msg)
+        return `Not created: ${msg}`
+      }
       if (r.startsWith('Created')) { made++; env.onOutput?.() }
       return r
     },
@@ -43,7 +50,7 @@ const createAgent = (env: ToolEnv) => creator(env, {
   const v = validateAgentDefinition({ ...a, outputs: a.outputs ?? [], limits: { maxSteps: 20, ...(a.limits as object) } })
   if (!v.ok) return `Not created: ${v.errors.join(' ')}`
   const { id: _id, source: _source, ...rest } = v.def
-  await createStagedItem(env.staged!.folderId, 'jnana.agent', v.def.name, rest)
+  await createStagedItem(await env.staged!.folder(), 'jnana.agent', v.def.name, rest)
   return `Created agent "${v.def.name}" for review.`
 })
 
@@ -54,7 +61,7 @@ const createSkill = (env: ToolEnv) => creator(env, {
 }, async (a) => {
   const name = str(a.name), body = str(a.body)
   if (!name || !body) return 'Not created: a skill needs a name and instructions.'
-  await createStagedItem(env.staged!.folderId, 'jnana.skill', name, { name, description: str(a.description), body })
+  await createStagedItem(await env.staged!.folder(), 'jnana.skill', name, { name, description: str(a.description), body })
   return `Created skill "${name}" for review.`
 })
 

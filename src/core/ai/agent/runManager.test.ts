@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const m = vi.hoisted(() => ({
   runAgent: vi.fn(),
   createReviewFolder: vi.fn(),
+  createStagedNote: vi.fn(),
   discardReviewFolder: vi.fn(),
   listStagedNotes: vi.fn(),
   listStagedItems: vi.fn(),
@@ -22,9 +23,10 @@ const m = vi.hoisted(() => ({
   settings: { noteContextTokens: 1000, agentRunsAtOnce: 1 },
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }))
+const targetRef = vi.hoisted(() => ({ v: undefined as unknown }))
 vi.mock('./run', () => ({ runAgent: m.runAgent }))
 vi.mock('./backgroundTools', () => ({
-  backgroundTools: (d: { id: string; tools: string[] }, _c: unknown, _t: unknown, _w: unknown, permit: ToolEnv['permit'], agents: Pick<ToolEnv, 'startAgent' | 'startAgentBlocked'>, signal?: AbortSignal, files?: Pick<ToolEnv, 'runId' | 'onFileSaved'>) => (permitRef.v = permit, filesRef.v = files, {
+  backgroundTools: (d: { id: string; tools: string[] }, _c: unknown, t: StagedNoteTarget, _w: unknown, permit: ToolEnv['permit'], agents: Pick<ToolEnv, 'startAgent' | 'startAgentBlocked'>, signal?: AbortSignal, files?: Pick<ToolEnv, 'runId' | 'onFileSaved'>) => (targetRef.v = t, permitRef.v = permit, filesRef.v = files, {
     tools: buildTools(d.tools.includes('start_agent') ? ['start_agent'] : ['test.open'], { mode: 'agent', agentId: d.id, config: {} as never, permit, signal, ...agents }),
     systemExtra: '',
   }),
@@ -32,6 +34,7 @@ vi.mock('./backgroundTools', () => ({
 vi.mock('../../chat', () => ({ saveConversation: m.saveConversation }))
 vi.mock('../../agentRuns', () => ({
   createReviewFolder: m.createReviewFolder,
+  createStagedNote: m.createStagedNote,
   discardReviewFolder: m.discardReviewFolder,
   listStagedNotes: m.listStagedNotes,
   listStagedItems: m.listStagedItems,
@@ -54,6 +57,7 @@ import * as perms from './agentPermissions'
 import { saveUserAgent, setGranted } from './agentStore'
 import type { AgentDefinition } from './agents'
 import { __resetRunManagerForTests, answerAsk, cancelRun, cancelRunsForConversation, discardRun, forgetRun, getRuns, initRunManager, isRateLimited, launchRun, resumeRun, runDepth, runsAtOnce, undoRunFile } from './runManager'
+import { makeStagedNoteTool, type StagedNoteTarget } from './stagedNoteTool'
 
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
 /** Answers the question the run is waiting on right now. */
@@ -130,6 +134,28 @@ describe('runManager', () => {
     await resumeRun('r1')
     await flush()
     expect(m.runAgent.mock.calls[0][4]).toMatchObject({ resume: T, maxSteps: 40 - 15 })
+  })
+
+  it('a run that makes nothing creates no review folder', async () => {
+    await launchRun(KB, 'p', 'v', C)
+    await flush()
+    expect(getRuns()[0]).toMatchObject({ status: 'done', reviewFolderId: null })
+    expect(m.createReviewFolder).not.toHaveBeenCalled()
+  })
+
+  it('the first note creates the review folder, the second reuses it', async () => {
+    m.createStagedNote.mockResolvedValue({ id: 'n' })
+    m.runAgent.mockImplementationOnce(async () => {
+      const t = makeStagedNoteTool(targetRef.v as StagedNoteTarget)
+      await t.run({ title: 'A', content: 'c' }, {} as never)
+      await t.run({ title: 'B', content: 'c' }, {} as never)
+      return { answer: 'ok', steps: [], proposals: [], reasoning: '' }
+    })
+    await launchRun(KB, 'p', 'v', C)
+    await flush()
+    expect(m.createReviewFolder).toHaveBeenCalledTimes(1)
+    expect(m.createStagedNote.mock.calls.map((c) => c[0])).toEqual(['f1', 'f1'])
+    expect(getRuns()[0].reviewFolderId).toBe('f1')
   })
 
   it('cancel keeps the review folder', async () => {
@@ -240,6 +266,7 @@ describe('runManager', () => {
     it('discarding a run discards a review folder that holds only staged items', async () => {
       m.listStagedNotes.mockResolvedValue([])
       m.listStagedItems.mockResolvedValue([{ id: 'i1' }])
+      m.runAgent.mockImplementationOnce(async () => { await (targetRef.v as StagedNoteTarget).folder(); return { answer: 'ok', steps: [], proposals: [], reasoning: '' } })
       const a = await launchRun(KB, 'p', 'v', C)
       await flush()
       await discardRun(a.id)

@@ -19,7 +19,7 @@ import { registerQuizAgentParts } from './agentTool'
 
 const q = (i: number) => ({ format: 'mcq', prompt: `Q${i}`, options: ['a', 'b'], answer: 0 }) as never
 const env = (over: Partial<ToolEnv> = {}) =>
-  ({ mode: 'agent', config: {}, staged: { folderId: 'f1' }, vaultId: 'v1', onOutput: vi.fn(), ...over }) as unknown as ToolEnv
+  ({ mode: 'agent', config: {}, staged: { folder: async () => 'f1' }, vaultId: 'v1', onOutput: vi.fn(), ...over }) as unknown as ToolEnv
 const ctx = { notes: [], config: {} } as never
 
 let off: () => void

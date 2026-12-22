@@ -47,6 +47,16 @@ describe('review folders', () => {
     expect(saved.map((n) => n.tags)).toEqual([['has:link'], ['has:link']])
   })
 
+  it('approving with no notes emits folder:deleted, so the tree drops the removed folder', async () => {
+    mock.mockResolvedValueOnce([])
+    const seen: string[] = []
+    const hs = ['folder:changed', 'folder:deleted'].map((e) => [e, () => seen.push(e)] as const)
+    hs.forEach(([e, h]) => eventBus.on(e, h))
+    await approveReviewFolder('f')
+    hs.forEach(([e, h]) => eventBus.off(e, h))
+    expect(seen).toEqual(['folder:deleted'])
+  })
+
   it('a failing save still emits note:saved with the original note', async () => {
     const a = { ...note('a', 'A'), tags: ['x'] } as Note
     mock.mockReset()

@@ -15,7 +15,7 @@ import { serializeAttempt } from './quizNote'
 
 const makeTool = (kind: string) => (env: ToolEnv): AgentTool | null => {
   if (env.mode !== 'agent' || !env.staged) return null
-  const folderId = env.staged.folderId
+  const { folder } = env.staged
   let made = 0
   return {
     def: {
@@ -45,6 +45,7 @@ const makeTool = (kind: string) => (env: ToolEnv): AgentTool | null => {
         if (questions.length === 0) return `No quiz made: ${reason ?? 'nothing to ask about'}.`
         let title = `Quiz — ${topic}`
         const content = serializeAttempt(emptyAttempt(questions, title, scoringOf(settings), meta))
+        const folderId = await folder()
         for (let i = 2; ; i++) {
           try {
             await createStagedNote(folderId, title, content, [], kind)

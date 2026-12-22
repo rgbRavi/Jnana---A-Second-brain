@@ -98,7 +98,8 @@ export async function approveReviewFolder(folderId: string): Promise<Note[]> {
       notes.push(note)
     }
   }
-  eventBus.emit('folder:changed', { id: folderId })
+  // Nothing approved into it: Rust removed the folder (unless the user had filed things there — a reload keeps it).
+  eventBus.emit(approved.length ? 'folder:changed' : 'folder:deleted', { id: folderId })
   eventBus.emit('review:changed', { folderId })
   return notes
 }

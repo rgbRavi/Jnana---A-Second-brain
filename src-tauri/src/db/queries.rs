@@ -817,10 +817,22 @@ pub fn approve_review_folder(conn: &mut Connection, folder_id: &str) -> Result<V
          WHERE folder_id = ?1 AND staged_at IS NOT NULL AND deleted_at IS NULL",
         params![folder_id],
     )?;
-    tx.execute(
-        "UPDATE folders SET review_expires_at = NULL WHERE id = ?1",
-        params![folder_id],
-    )?;
+    // Nothing approved into it: remove the folder rather than leave an empty one. Anything the
+    // user filed there themselves (notes, sub-folders) keeps it.
+    let removed = approved.is_empty()
+        && tx.execute(
+            "DELETE FROM folders WHERE id = ?1 AND review_expires_at IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM notes WHERE folder_id = ?1 AND deleted_at IS NULL)
+             AND NOT EXISTS (SELECT 1 FROM folders WHERE parent_id = ?1)
+             AND NOT EXISTS (SELECT 1 FROM staged_items WHERE folder_id = ?1)",
+            params![folder_id],
+        )? > 0;
+    if !removed {
+        tx.execute(
+            "UPDATE folders SET review_expires_at = NULL WHERE id = ?1",
+            params![folder_id],
+        )?;
+    }
     tx.commit()?;
     Ok(approved)
 }
@@ -1991,6 +2003,21 @@ mod tests {
         assert_eq!(fetch_all_notes(&conn).unwrap().len(), 2);
         let f = list_folders(&conn).unwrap().into_iter().find(|f| f.id == "f").unwrap();
         assert_eq!(f.review_expires_at, None);
+    }
+
+    #[test]
+    fn approve_removes_a_folder_that_would_be_left_empty() {
+        let mut conn = review_fixture();
+        assert!(approve_review_folder(&mut conn, "f").unwrap().is_empty());
+        assert!(list_folders(&conn).unwrap().iter().all(|f| f.id != "f"));
+
+        // ...but not one the user has put something in.
+        create_review_folder(&conn, "g", "v2", "Review", "run2", 1000).unwrap();
+        add_note(&conn, "mine", "Mine");
+        conn.execute("UPDATE notes SET folder_id = 'g' WHERE id = 'mine'", []).unwrap();
+        approve_review_folder(&mut conn, "g").unwrap();
+        let g = list_folders(&conn).unwrap().into_iter().find(|f| f.id == "g").unwrap();
+        assert_eq!(g.review_expires_at, None);
     }
 
     #[test]

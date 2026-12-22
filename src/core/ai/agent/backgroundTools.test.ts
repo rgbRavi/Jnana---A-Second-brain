@@ -13,7 +13,7 @@ vi.mock('../../agentRuns', () => ({ createStagedNote: vi.fn() }))
 
 const ctx = {} as ToolContext
 const onCreated = vi.fn()
-const target = (written = 0, maxNotes = 5) => ({ folderId: 'f', maxNotes, written: () => written, onCreated })
+const target = (written = 0, maxNotes = 5) => ({ folder: async () => 'f', maxNotes, written: () => written, onCreated })
 
 beforeEach(() => vi.clearAllMocks())
 
@@ -28,7 +28,7 @@ describe('makeStagedNoteTool', () => {
     const note = { id: 'n' } as Note
     vi.mocked(createStagedNote).mockResolvedValue(note)
     let n = 0
-    const tool = makeStagedNoteTool({ folderId: 'f', maxNotes: 3, written: () => n, onCreated: () => void n++ })
+    const tool = makeStagedNoteTool({ folder: async () => 'f', maxNotes: 3, written: () => n, onCreated: () => void n++ })
     expect(await tool.run({ title: ' A ', content: 'c', tags: 'x, y' }, ctx)).toBe('Created "A" for review (1 of 3).')
     expect(createStagedNote).toHaveBeenCalledWith('f', 'A', 'c', ['x', 'y'])
   })
@@ -43,6 +43,15 @@ describe('makeStagedNoteTool', () => {
   it('throws when the review folder is gone', async () => {
     vi.mocked(createStagedNote).mockRejectedValue('The review folder no longer exists, so the note was not created.')
     await expect(makeStagedNoteTool(target()).run({ title: 'X', content: 'y' }, ctx)).rejects.toBeInstanceOf(FatalToolError)
+  })
+})
+
+describe('makeStagedNoteTool folder', () => {
+  it('reports a folder that could not be created; a vanished one is fatal', async () => {
+    const run = (why: string) => makeStagedNoteTool({ ...target(), folder: () => Promise.reject(why) }).run({ title: 'X' }, ctx)
+    expect(await run('disk full')).toBe('Not created: disk full')
+    await expect(run('The review folder no longer exists')).rejects.toBeInstanceOf(FatalToolError)
+    expect(createStagedNote).not.toHaveBeenCalled()
   })
 })
 

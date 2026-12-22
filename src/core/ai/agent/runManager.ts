@@ -325,11 +325,12 @@ async function execute(id: string): Promise<void> {
     if (!config.enabled) throw new Error('AI is turned off. Turn it on in Settings → AI.')
     const run = find(id)!
     const notes = (await getAllNotes()).filter((n) => (n.vaultId ?? DEFAULT_VAULT_ID) === run.vaultId)
-    let folderId = run.reviewFolderId
-    if (!folderId) {
-      folderId = (await createReviewFolder(run.vaultId, run.prompt.trim().slice(0, 48), id)).id
-      patch(id, { reviewFolderId: folderId })
-    }
+    // Made on the first output, so a run that makes nothing leaves no folder behind.
+    let creating: Promise<string> | undefined
+    const folder = async (): Promise<string> => find(id)?.reviewFolderId ?? (creating ??= createReviewFolder(run.vaultId, run.prompt.trim().slice(0, 48), id).then(
+      (f) => { patch(id, { reviewFolderId: f.id }); return f.id },
+      (e) => { creating = undefined; throw e },
+    ))
     const asked = new Set<string>()
     // Tool calls run one at a time, so a file saved now belongs to the next step recorded.
     let savedFile: SavedFile | undefined
@@ -342,7 +343,7 @@ async function execute(id: string): Promise<void> {
       def,
       config,
       {
-        folderId,
+        folder,
         maxNotes: def.limits.maxNotes ?? 12,
         written: () => find(id)?.noteCount ?? 0,
         onCreated: () => { patch(id, { noteCount: (find(id)?.noteCount ?? 0) + 1 }) },

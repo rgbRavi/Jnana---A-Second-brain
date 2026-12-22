@@ -8,7 +8,8 @@ import { createStagedNote } from '../../agentRuns'
 import { FatalToolError, type AgentTool } from './tools'
 
 export type StagedNoteTarget = {
-  folderId: string
+  /** The run's review folder, created on first use. */
+  folder: () => Promise<string>
   maxNotes: number
   written: () => number
   onCreated: (n: Note) => void
@@ -34,7 +35,7 @@ export function makeStagedNoteTool(target: StagedNoteTarget): AgentTool {
       }
       const title = String(args.title ?? '').trim() || 'Untitled'
       try {
-        const note = await createStagedNote(target.folderId, title, String(args.content ?? ''), asTags(args.tags))
+        const note = await createStagedNote(await target.folder(), title, String(args.content ?? ''), asTags(args.tags))
         target.onCreated(note)
         return `Created "${title}" for review (${target.written()} of ${target.maxNotes}).`
       } catch (e) {
