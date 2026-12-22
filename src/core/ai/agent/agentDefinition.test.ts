@@ -170,3 +170,14 @@ describe('maxFileMB', () => {
     expect(agentFingerprint({ ...d, limits: { ...d.limits, maxFileMB: 5 } })).not.toBe(agentFingerprint({ ...d, limits: { ...d.limits, maxAgentStarts: 5 } }))
   })
 })
+
+describe('agentFingerprint and instructions', () => {
+  const def = { ...KNOWLEDGE_BASE_CREATOR, tools: ['b', 'a'], limits: { maxSteps: 5 } }
+  it("covers a plugin agent's instructions, so an update voids its grant", () => {
+    const plug = { ...def, source: 'plugin:com.acme' as const }
+    expect(agentFingerprint({ ...plug, instructions: 'new' })).not.toBe(agentFingerprint(plug))
+  })
+  it('is unchanged for a user agent', () => {
+    expect(agentFingerprint({ ...def, source: 'user', instructions: 'new' })).toBe('[["a","b"],5,null,null,null]')
+  })
+})

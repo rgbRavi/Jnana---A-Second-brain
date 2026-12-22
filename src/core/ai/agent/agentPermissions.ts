@@ -83,6 +83,18 @@ export function forgetAgentPermissions(agentId: string): void {
   notify()
 }
 
+/** Uninstall: drop every answer about this plugin's agents and permissions, so a reinstall starts at Ask. */
+export async function forgetPluginPermissions(pluginId: string): Promise<void> {
+  // `<pluginId>.<localId>`, and a local id has no dots: `com.acme` never takes `com.acme.tools`'s rows.
+  const prefix = pluginId + '.'
+  const theirs = (id: string) => !prefix.startsWith('jnana.') && id.startsWith(prefix) && !id.slice(prefix.length).includes('.')
+  await loadPermissions() // nothing may have loaded them yet
+  for (const k of [...rows.keys()]) {
+    const [agentId, permissionId] = k.split('\u0000')
+    if (theirs(agentId) || theirs(permissionId)) await setPermissionRows(agentId, permissionId, [])
+  }
+}
+
 export function subscribePermissions(l: () => void): () => void {
   listeners.add(l)
   return () => void listeners.delete(l)

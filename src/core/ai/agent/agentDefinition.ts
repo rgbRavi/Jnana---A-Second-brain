@@ -82,9 +82,11 @@ export function parseAgentFile(text: string): DefinitionResult {
   return r.ok ? { ok: true, def: { ...r.def, id: '' } } : r
 }
 
-/** What a standing approval covers: tools and limits. Editing either voids the grant. */
+/** What a standing approval covers: tools and limits, and a plugin agent's instructions. Changing any voids the grant. */
 // maxAgentStarts and maxFileMB are appended only when set, so grants saved before them keep their fingerprint.
 export const agentFingerprint = (def: AgentDefinition): string =>
   JSON.stringify([[...def.tools].sort(), def.limits.maxSteps, def.limits.maxNotes ?? null, def.limits.maxSearches ?? null, def.limits.maxReads ?? null,
     ...(def.limits.maxAgentStarts !== undefined ? [def.limits.maxAgentStarts] : []),
-    ...(def.limits.maxFileMB !== undefined ? [{ maxFileMB: def.limits.maxFileMB }] : [])])
+    ...(def.limits.maxFileMB !== undefined ? [{ maxFileMB: def.limits.maxFileMB }] : []),
+    // A plugin update can rewrite its agent without the user seeing it.
+    ...(def.source?.startsWith('plugin:') ? [{ instructions: def.instructions }] : [])])

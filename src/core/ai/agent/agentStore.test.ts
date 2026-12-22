@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 import { invoke } from '@tauri-apps/api/core'
-import { loadAgents, getAgents, saveUserAgent, duplicateAgent, isGranted, setGranted, deleteUserAgent } from './agentStore'
+import { loadAgents, getAgents, saveUserAgent, duplicateAgent, isGranted, setGranted, deleteUserAgent, registerPluginAgent, subscribeAgents } from './agentStore'
 import { KNOWLEDGE_BASE_CREATOR, agentById, type AgentDefinition } from './agents'
 
 const mock = vi.mocked(invoke)
@@ -64,6 +64,29 @@ describe('agent store', () => {
     expect(d.id.startsWith('user:')).toBe(true)
     expect(d.name).toBe('Knowledge base creator (copy)')
     expect(d.source).toBe('user')
+  })
+  const plug = (): AgentDefinition => ({ ...mk('Aaa'), id: 'com.acme.writer', source: 'plugin:com.acme' })
+  it('lists plugin agents after user agents, tells subscribers, and keeps them over a reload', async () => {
+    await saveUserAgent(mk('Zed'))
+    const told = vi.fn()
+    const unsubscribe = subscribeAgents(told)
+    const off = registerPluginAgent(plug())
+    expect(told).toHaveBeenCalledTimes(1)
+    await loadAgents()
+    expect(getAgents().map((a) => a.name)).toEqual(['Knowledge base creator', 'Zed', 'Aaa'])
+    told.mockClear()
+    off()
+    expect(told).toHaveBeenCalledTimes(1)
+    expect(getAgents().map((a) => a.name)).toEqual(['Knowledge base creator', 'Zed'])
+    unsubscribe()
+  })
+  it("can't save over a plugin agent, but can duplicate it", async () => {
+    const off = registerPluginAgent(plug())
+    await expect(saveUserAgent(plug())).rejects.toThrow("Plugin agents can't be edited. Duplicate it first.")
+    const d = await duplicateAgent('com.acme.writer')
+    expect(d.id.startsWith('user:')).toBe(true)
+    expect(d.source).toBe('user')
+    off()
   })
   it('deletes', async () => {
     const a = await saveUserAgent(mk('D'))

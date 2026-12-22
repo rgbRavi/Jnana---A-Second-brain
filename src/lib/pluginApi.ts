@@ -297,11 +297,26 @@ export interface PluginAgentOutput {
   approve?(value: unknown): MaybePromise<void>
 }
 
+export interface PluginAgentDefinition {
+  id: string
+  name: string
+  icon?: string
+  description: string
+  instructions: string
+  /** this plugin's local tool ids, or Jnana tool names such as 'search_notes' */
+  tools: string[]
+  /** this plugin's local output ids, or 'jnana.note' etc. */
+  outputs?: string[]
+  limits?: { maxSteps?: number; maxNotes?: number; maxSearches?: number; maxReads?: number }
+}
+
 /** Add parts to Jnana's agents. A refused part is logged, never thrown. */
 export interface PluginAiApi {
   registerTool(tool: PluginAgentTool): void
   registerPermission(p: PluginAgentPermission): void
   registerOutput(output: PluginAgentOutput): void
+  /** Register its tools and outputs first. */
+  registerAgent(agent: PluginAgentDefinition): void
 }
 
 export interface PluginContext {
@@ -324,7 +339,7 @@ export interface PluginContext {
    *  first-party plugins); never in the worker runtime — it has no DOM. Everything
    *  made through it is torn down when the plugin unloads. */
   motion?: MotionApi
-  /** Agent tools and permissions. Present only with the `ai` permission (always
+  /** Agents, their tools and permissions. Present only with the `ai` permission (always
    *  for trusted first-party plugins). */
   ai?: PluginAiApi
   /** Write-only logging (always present; no permission needed). */

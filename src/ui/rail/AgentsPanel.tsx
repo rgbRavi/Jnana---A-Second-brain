@@ -15,6 +15,7 @@ import { listConversations } from '../../core/chat'
 import { listStagedItems, listStagedNotes } from '../../core/agentRuns'
 import type { ConversationMeta } from '../../types'
 import { eventBus } from '../../lib/eventBus'
+import { pluginRegistry } from '../../lib/pluginRegistry'
 import { toast } from '../../lib/toast'
 import { ContextMenu, type MenuItem } from '../ContextMenu'
 import { agentIcon } from '../agents/agentIcon'
@@ -41,10 +42,10 @@ const attempt = async (fn: () => Promise<unknown>, what: string) => {
   }
 }
 
-// Built-ins have no editor, so their menu keeps Export and the grant; a user agent's live in its editor.
+// Built-in and plugin agents have no editor, so their menu keeps Export and the grant; a user agent's live in its editor.
 function menuFor(def: AgentDefinition, pin: MenuItem): MenuItem[] {
   const dup = () => void attempt(() => duplicateAgent(def.id), 'duplicate the agent')
-  if (def.source !== 'builtin') return [pin, { label: 'Edit', onClick: () => openAgentEditor(def) }, { label: 'Duplicate', onClick: dup }]
+  if (def.source === 'user') return [pin, { label: 'Edit', onClick: () => openAgentEditor(def) }, { label: 'Duplicate', onClick: dup }]
   return [
     pin,
     { label: 'Duplicate to edit', onClick: dup },
@@ -108,6 +109,11 @@ function useAgentDrag() {
 function mentionInComposer(def: AgentDefinition) {
   if (!document.querySelector('[data-agent-drop]')) return void toast.info('Open a chat to use an agent there.')
   eventBus.emit('agent:insertMention', { name: def.name })
+}
+
+const pluginName = (source: string) => {
+  const id = source.slice('plugin:'.length)
+  return pluginRegistry.get(id)?.name ?? id
 }
 
 const SHOWN = 5
@@ -323,6 +329,7 @@ export function AgentsPanel() {
                 <span className={styles.name}>{a.name}</span>
                 {pins.includes(a.id) && <Pin size={12} className={styles.pin} aria-label="Pinned" />}
                 {a.source === 'builtin' && <span className={styles.badge}>Built-in</span>}
+                {a.source.startsWith('plugin:') && <span className={styles.badge} title={`From ${pluginName(a.source)}`}>Plugin</span>}
               </li>
             )
           })}

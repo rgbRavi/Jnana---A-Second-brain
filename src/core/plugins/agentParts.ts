@@ -5,11 +5,14 @@
 // registries, and runs the plugin's functions under a stop, a timeout and a cap.
 
 import type {
-  PluginAgentDraft, PluginAgentOutput, PluginAgentPermission, PluginAgentRun, PluginAgentTool, PluginAiApi,
+  PluginAgentDefinition, PluginAgentDraft, PluginAgentOutput, PluginAgentPermission, PluginAgentRun, PluginAgentTool, PluginAiApi,
 } from '../../lib/pluginApi'
 import { noteInVault } from '../../lib/activeVault'
 import { pluginLog } from '../../lib/pluginLog'
 import { createStagedItem, createStagedNote } from '../agentRuns'
+import { validateAgentDefinition } from '../ai/agent/agentDefinition'
+import { BUILTIN_AGENTS } from '../ai/agent/agents'
+import { registerPluginAgent } from '../ai/agent/agentStore'
 import { OUTPUT_CAP, registerOutput, type PreviewSpec, type Validated } from '../ai/agent/outputRegistry'
 import { findTool, registerTool, STOPPED, toolKey, type ToolEnv } from '../ai/agent/toolRegistry'
 import { registerPermission, ToolInputError } from '../ai/agent/permissions'
@@ -33,6 +36,8 @@ const MAX_PREVIEW_ROWS = 50
 const MAX_PREVIEW_CHARS = 20_000
 const LIMIT_REACHED = `Limit reached (${OUTPUT_CAP}). Stop creating these and give your final answer.`
 const MAX_PERMISSIONS = 10
+const MAX_AGENTS = 10
+const DEFAULT_STEPS = 20
 const LOCAL_ID = /^[a-z0-9_-]{1,40}$/
 const TURNED_OFF = 'its plugin was turned off.'
 
@@ -80,6 +85,7 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
   /** id -> does it have targets */
   const permissionIds = new Map<string, boolean>()
   const outputs = new Map<string, { toolId: string; storage: PluginAgentOutput['storage']; check(payload: unknown): Promise<Validated> }>()
+  const agentIds = new Set<string>()
   /** this instance's share of the in-flight count */
   let held = 0
   const offs: Array<() => void> = []
@@ -389,6 +395,47 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
     outputs.set(id, { toolId, storage, check })
   }
 
+  function addAgent(agent: PluginAgentDefinition): void {
+    const part = `agent "${String(agent?.id)}"`
+    const id = fullId(agent?.id)
+    if (!id) return refuse(part, 'its id must be 1-40 of a-z, 0-9, _ or -')
+    if (agentIds.has(id)) return refuse(part, 'already registered')
+    if (agentIds.size >= MAX_AGENTS) return refuse(part, `more than ${MAX_AGENTS} agents`)
+
+    // Its own parts by local id; a name without a dot is Jnana's (a dot would be another plugin's).
+    const unknown: string[] = []
+    const own = (list: string[], mine: (id: string) => boolean, jnana: (name: string) => boolean) =>
+      list.map((entry) => {
+        const full = fullId(entry)
+        if (full && mine(full)) return full
+        if (!jnana(String(entry))) unknown.push(String(entry))
+        return entry
+      })
+    const tools = Array.isArray(agent.tools) ? own(agent.tools, (t) => toolIds.has(t), (t) => !t.includes('.')) : agent.tools
+    const wanted = Array.isArray(agent.outputs)
+      ? own(agent.outputs, (o) => outputs.has(o), (o) => o.startsWith('jnana.'))
+      : agent.outputs
+    if (unknown.length) return refuse(part, `not this plugin's or Jnana's: ${unknown.join(', ')}`)
+
+    const { maxSteps = DEFAULT_STEPS, maxNotes, maxSearches, maxReads } = agent.limits ?? {}
+    const checked = validateAgentDefinition({
+      name: agent.name,
+      icon: agent.icon,
+      description: agent.description,
+      instructions: agent.instructions,
+      tools,
+      outputs: wanted,
+      // With no outputs listed, they are whatever the tools make.
+      output: 'answer',
+      limits: { maxSteps, maxNotes, maxSearches, maxReads },
+    })
+    if (!checked.ok) return refuse(part, checked.errors.join(' '))
+    const name = checked.def.name.toLowerCase()
+    if (BUILTIN_AGENTS.some((a) => a.name.toLowerCase() === name)) return refuse(part, 'a built-in agent has that name')
+    offs.push(registerPluginAgent({ ...checked.def, id, source: `plugin:${pluginId}` }))
+    agentIds.add(id)
+  }
+
   /** Every registration is charged; a throw (a clash in the registry) is logged, never passed on. */
   const register =
     <T>(add: (part: T) => void) =>
@@ -402,7 +449,12 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
     }
 
   return {
-    api: { registerTool: register(addTool), registerPermission: register(addPermission), registerOutput: register(addOutput) },
+    api: {
+      registerTool: register(addTool),
+      registerPermission: register(addPermission),
+      registerOutput: register(addOutput),
+      registerAgent: register(addAgent),
+    },
     dispose() {
       gone.abort()
       for (; held > 0; held--) countAgentCall(pluginId, -1)

@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { mentionQuery, matchAgents, parseAgentMention } from './mention'
+import { getAgents, registerPluginAgent, saveUserAgent } from './agentStore'
 import type { AgentDefinition } from './agents'
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 
 const ag = (name: string) => ({ id: name, name, icon: 'Bot', description: '' }) as AgentDefinition
 const KB = ag('Knowledge base creator')
@@ -36,6 +39,13 @@ describe('parseAgentMention', () => {
   })
   it('needs a word boundary after the name', () => {
     expect(parseAgentMention('@Knowledge base creatorX', [KB])).toBeNull()
+  })
+  it("starts the user's agent when a plugin's has the same name", async () => {
+    const digest = { ...ag('Digest'), tools: [], limits: { maxSteps: 1 } }
+    const off = registerPluginAgent({ ...digest, id: 'com.acme.digest', source: 'plugin:com.acme' })
+    const mine = await saveUserAgent({ ...digest, id: '' })
+    expect(parseAgentMention('@Digest hi', getAgents())?.agent.id).toBe(mine.id)
+    off()
   })
   it('prefers the longest matching name', () => {
     const a = ag('A'), ab = ag('A B')

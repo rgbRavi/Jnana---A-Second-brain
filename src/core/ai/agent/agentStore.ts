@@ -13,18 +13,20 @@ import { RUN_WITHOUT_ASKING, decide, pruneStalePermissions, forgetAgentPermissio
 interface AgentRow { id: string; definition: string; createdAt: number; updatedAt: number }
 
 let userAgents: AgentDefinition[] = []
+let pluginAgents: AgentDefinition[] = []
 let rowTimes = new Map<string, { createdAt: number; updatedAt: number }>()
 // Lazy: agents.ts <-> agentStore.ts import each other, so BUILTIN_AGENTS is not safe at module eval.
 let snapshot: AgentDefinition[] | null = null
 const listeners = new Set<() => void>()
 
 function publish() {
-  const sorted = [...userAgents].sort((a, b) => a.name.localeCompare(b.name))
-  snapshot = [...BUILTIN_AGENTS, ...sorted]
+  snapshot = null
   listeners.forEach((l) => l())
 }
 
-export const getAgents = (): AgentDefinition[] => (snapshot ??= [...BUILTIN_AGENTS, ...userAgents])
+const byName = (agents: AgentDefinition[]) => [...agents].sort((a, b) => a.name.localeCompare(b.name))
+// This order is what `@Name` follows: built-in, then the user's, then a plugin's.
+export const getAgents = (): AgentDefinition[] => (snapshot ??= [...BUILTIN_AGENTS, ...byName(userAgents), ...byName(pluginAgents)])
 export function subscribeAgents(l: () => void): () => void {
   listeners.add(l)
   return () => void listeners.delete(l)
@@ -32,6 +34,16 @@ export function subscribeAgents(l: () => void): () => void {
 
 /** When a user agent was created / last saved; built-ins have none. */
 export const agentTimes = (id: string) => rowTimes.get(id)
+
+/** An agent a plugin ships: listed while the plugin runs, never saved. */
+export function registerPluginAgent(def: AgentDefinition): () => void {
+  pluginAgents = [...pluginAgents, def]
+  publish()
+  return () => {
+    pluginAgents = pluginAgents.filter((a) => a !== def)
+    publish()
+  }
+}
 
 export async function loadAgents(): Promise<void> {
   const [rows] = await Promise.all([invoke<AgentRow[]>('list_agents'), loadPermissions()])
@@ -54,6 +66,7 @@ export async function loadAgents(): Promise<void> {
 
 export async function saveUserAgent(def: AgentDefinition): Promise<AgentDefinition> {
   if (BUILTIN_AGENTS.some((a) => a.id === def.id)) throw new Error("Built-in agents can't be edited. Duplicate it first.")
+  if (pluginAgents.some((a) => a.id === def.id)) throw new Error("Plugin agents can't be edited. Duplicate it first.")
   const saved: AgentDefinition = { ...def, id: def.id || 'user:' + crypto.randomUUID(), source: 'user', version: 1 }
   const now = Date.now()
   const createdAt = rowTimes.get(saved.id)?.createdAt ?? now

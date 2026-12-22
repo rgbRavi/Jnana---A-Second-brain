@@ -555,6 +555,35 @@ describe('runManager', () => {
     })
   })
 
+  describe('a missing tool', () => {
+    const M: AgentDefinition = {
+      id: 'user:M', version: 1, source: 'user', name: 'Missing', icon: 'Bot', description: '', instructions: 'x',
+      tools: ['test.open'], scope: 'optional', outputs: [], runs: ['chat', 'background'], limits: { maxSteps: 10 },
+    }
+    const why = (ids: string) => `This agent uses a tool that isn't available: ${ids}. Turn on the plugin it comes from, or edit the agent and switch the tool off.`
+    const finish = async (tools: string[]) => {
+      await saveUserAgent({ ...M, tools })
+      const r = await launchRun(M.id, 'p', 'v', C)
+      await flush()
+      return getRuns().find((x) => x.id === r.id)!
+    }
+
+    it('fails the run without calling the model', async () => {
+      const r = await finish(['test.open', 'com.acme.weather.forecast'])
+      expect(r).toMatchObject({ status: 'failed', error: why('com.acme.weather.forecast') })
+      expect(m.runAgent).not.toHaveBeenCalled()
+    })
+
+    it('names every missing tool', async () => {
+      expect((await finish(['a.one', 'b.two'])).error).toBe(why('a.one, b.two'))
+    })
+
+    it('still runs an agent with web_search and no search provider', async () => {
+      expect((await finish(['web_search'])).status).toBe('done')
+      expect(m.runAgent).toHaveBeenCalled()
+    })
+  })
+
   describe('start_agent', () => {
     const R: AgentDefinition = {
       id: 'user:R', version: 1, source: 'user', name: 'Researcher', icon: 'Bot', description: '', instructions: 'RESEARCHER',

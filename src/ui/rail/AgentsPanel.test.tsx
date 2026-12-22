@@ -21,6 +21,7 @@ vi.mock('../../core/ai/agent/agentStore', async (orig) => ({
 vi.mock('../../lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }))
 
 import { AgentsPanel } from './AgentsPanel'
+import { pluginRegistry } from '../../lib/pluginRegistry'
 import { saveUserAgent } from '../../core/ai/agent/agentStore'
 import { listStagedNotes } from '../../core/agentRuns'
 import { toast } from '../../lib/toast'
@@ -47,6 +48,18 @@ describe('AgentsPanel', () => {
     expect(screen.queryByText('Export')).toBeNull()
     expect(screen.queryByText('Allow to run without asking')).toBeNull()
     expect(screen.queryByText('Delete')).toBeNull()
+  })
+
+  it('marks a plugin agent and gives it no editor', () => {
+    vi.spyOn(pluginRegistry, 'get').mockReturnValue({ name: 'Weather' } as never)
+    m.agents = [{ ...user(1, 'Writer'), source: 'plugin:com.acme.weather' }]
+    render(<AgentsPanel />)
+    expect(screen.getByText('Plugin').getAttribute('title')).toBe('From Weather')
+    fireEvent.contextMenu(screen.getByText('Writer').closest('li')!)
+    for (const label of ['Pin to top', 'Duplicate to edit', 'Export', 'Allow to run without asking']) {
+      expect(screen.getByText(label)).toBeTruthy()
+    }
+    expect(screen.queryByText('Edit')).toBeNull()
   })
 
   it('click mentions the agent in the composer instead of opening the menu', () => {

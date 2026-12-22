@@ -6,6 +6,7 @@ import type { Plugin } from '../../types'
 import { pluginRegistry } from '../../lib/pluginRegistry'
 import { pluginLog } from '../../lib/pluginLog'
 import { isPluginEnabled, setPluginEnabledState } from '../../lib/pluginEnabled'
+import { forgetPluginPermissions } from '../ai/agent/agentPermissions'
 import { rewritePluginImports } from './hostBridge'
 import { spawnPluginWorker } from './workerHost'
 import { policyRefusal } from '../../lib/pluginPolicy'
@@ -91,6 +92,11 @@ export async function installPlugin(consentToken: string): Promise<InstalledPlug
 export async function removeInstalledPlugin(id: string): Promise<void> {
   await invoke<void>('remove_plugin', { id })
   pluginLog('info', 'Removed from disk', id)
+  try {
+    await forgetPluginPermissions(id)
+  } catch (err) {
+    pluginLog('error', `Could not forget its agent permissions: ${err instanceof Error ? err.message : String(err)}`, id)
+  }
 }
 
 export function packagePlugin(srcDir: string, destZip: string): Promise<string> {

@@ -21,7 +21,7 @@ import { decide, permissionFingerprint, permissionRows, RUN_WITHOUT_ASKING, setP
 import { agentFingerprint } from './agentDefinition'
 import { isGranted } from './agentStore'
 import { findPermission } from './permissions'
-import { STOPPED, type ToolEnv } from './toolRegistry'
+import { findTool, STOPPED, type ToolEnv } from './toolRegistry'
 import { backgroundTools } from './backgroundTools'
 import { runAgent } from './run'
 
@@ -326,6 +326,11 @@ async function execute(id: string): Promise<void> {
   let error: string | null = null
   try {
     if (!def) throw new Error('Unknown agent.')
+    // Its instructions may depend on the tool, so don't run without it.
+    const missing = def.tools.filter((t) => !findTool(t))
+    if (missing.length) {
+      throw new Error(`This agent uses a tool that isn't available: ${missing.join(', ')}. Turn on the plugin it comes from, or edit the agent and switch the tool off.`)
+    }
     const config = await loadAiConfig()
     if (!config.enabled) throw new Error('AI is turned off. Turn it on in Settings → AI.')
     const run = find(id)!

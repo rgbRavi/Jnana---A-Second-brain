@@ -28,6 +28,22 @@ const wireRun = {
 beforeEach(() => mock.mockReset())
 
 describe('review folders', () => {
+  it('an approve that throws names the item, keeps it and skips then', async () => {
+    const off = registerOutput({
+      id: 'test.throws', label: 'T', summary: '', icon: 'Bot', tool: 't', storage: 'item',
+      validate: async (value) => ({ ok: true, value }),
+      preview: async () => ({ type: 'markdown', text: '' }),
+      approve: async () => { throw new Error('it took too long.') },
+    })
+    mock.mockImplementation(async (cmd: string) =>
+      cmd === 'list_staged_items' ? [{ id: 'i1', folderId: 'f', kind: 'test.throws', title: 'Digest', payload: '{}' }] : undefined)
+    const then = vi.fn()
+    await expect(approveReviewItems('f', then)).rejects.toThrow(`"Digest" can't be approved: it took too long.`)
+    off()
+    expect(then).not.toHaveBeenCalled()
+    expect(mock).not.toHaveBeenCalledWith('delete_staged_item', expect.anything())
+  })
+
   it('approveReviewFolder emits note:saved for every approved note, then folder/review changed', async () => {
     mock.mockResolvedValueOnce([note('a', 'A'), note('b', 'B')])
     mock.mockImplementation(async (cmd: string, args?: unknown) =>

@@ -15,6 +15,8 @@ vi.mock('../../lib/pluginLog', async (original) => ({ ...(await original<object>
 import { makePluginAgentParts, MAX_RESULT_CHARS, PART_TIMEOUT_MS, RUN_TIMEOUT_MS, sanitizePreview, type AgentPartsHost } from './agentParts'
 import { createStagedItem, createStagedNote } from '../agentRuns'
 import { findOutput, listOutputs } from '../ai/agent/outputRegistry'
+import { getAgents } from '../ai/agent/agentStore'
+import { validateAgentDefinition } from '../ai/agent/agentDefinition'
 import { makePluginNotesApi } from './notesApi'
 import { makePluginMediaApi } from './mediaApi'
 import { resetPluginBudget } from './guard'
@@ -24,7 +26,7 @@ import { findPermission, listPermissions } from '../ai/agent/permissions'
 import type { ToolContext } from '../ai/agent/tools'
 import { pluginLog } from '../../lib/pluginLog'
 import { setActiveVaultId } from '../../lib/activeVault'
-import type { PluginAgentDraft, PluginAgentOutput, PluginAgentRun, PluginAgentTool } from '../../lib/pluginApi'
+import type { PluginAgentDefinition, PluginAgentDraft, PluginAgentOutput, PluginAgentRun, PluginAgentTool } from '../../lib/pluginApi'
 import type { AiConfig, Note } from '../../types'
 
 const ID = 'com.acme.weather'
@@ -593,5 +595,62 @@ describe('sanitizePreview', () => {
 
   it.each([{ type: 'noteView' }, null, 'x', { type: 'html', text: '<b>' }])('turns %o into empty fields', (raw) => {
     expect(sanitizePreview(raw)).toEqual({ type: 'fields', rows: [] })
+  })
+})
+
+describe('registerAgent', () => {
+  const agent = (over: Partial<PluginAgentDefinition> = {}): PluginAgentDefinition => ({
+    id: 'writer', name: 'Writer', description: 'Writes', instructions: 'Write a digest.',
+    tools: ['make_digest', 'search_notes'], outputs: ['digest'], ...over,
+  })
+  const withDigest = (over: Partial<AgentPartsHost> = {}) => {
+    const p = parts(over)
+    p.api.registerTool(tool({ id: 'make_digest' }))
+    p.api.registerOutput({ id: 'digest', label: 'Digest', summary: 'A digest', tool: 'make_digest', storage: 'item', approve: async () => {} })
+    return p
+  }
+  const mine = () => getAgents().filter((a) => a.source === `plugin:${ID}`)
+
+  it('stores full ids, the plugin as source and 20 steps; dispose removes it', () => {
+    const p = withDigest()
+    p.api.registerAgent(agent())
+    expect(mine()).toEqual([expect.objectContaining({
+      id: `${ID}.writer`,
+      source: `plugin:${ID}`,
+      tools: [`${ID}.make_digest`, 'search_notes'],
+      outputs: [`${ID}.digest`],
+      limits: { maxSteps: 20 },
+    })])
+    expect(validateAgentDefinition(mine()[0]).ok).toBe(true)
+    p.dispose()
+    expect(mine()).toEqual([])
+  })
+
+  it('derives outputs from the tools when none are listed', () => {
+    withDigest().api.registerAgent(agent({ outputs: undefined }))
+    expect(mine()[0]).toMatchObject({ outputs: [`${ID}.digest`], tools: [`${ID}.make_digest`, 'search_notes'] })
+  })
+
+  it.each<[string, Partial<PluginAgentDefinition>, RegExp]>([
+    ['a dotted id', { id: 'a.b' }, /its id/],
+    ['a blank instructions', { instructions: ' ' }, /Instructions are required/],
+    ['zero steps', { limits: { maxSteps: 0 } }, /Max steps/],
+    ["a built-in agent's name", { name: 'knowledge BASE creator' }, /built-in agent/],
+    ["another plugin's tool", { tools: ['com.other.tool'] }, /com\.other\.tool/],
+    ["another plugin's output", { outputs: ['com.other.out'] }, /com\.other\.out/],
+  ])('refuses %s and logs why', (_why, over, reason) => {
+    withDigest().api.registerAgent(agent(over))
+    expect(mine()).toEqual([])
+    expect(warns()).toHaveLength(1)
+    expect(warns()[0][1]).toMatch(reason)
+  })
+
+  it('refuses the same id twice and an 11th agent', () => {
+    const { api } = withDigest()
+    api.registerAgent(agent())
+    api.registerAgent(agent())
+    for (let i = 1; i < 11; i++) api.registerAgent(agent({ id: `a${i}` }))
+    expect(mine()).toHaveLength(10)
+    expect(warns()).toHaveLength(2)
   })
 })

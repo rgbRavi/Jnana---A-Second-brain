@@ -5,10 +5,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 import { invoke } from '@tauri-apps/api/core'
-import { decide, loadPermissions, permissionFingerprint, setPermissionRows } from './agentPermissions'
+import { decide, forgetPluginPermissions, permissionRows, loadPermissions, permissionFingerprint, setPermissionRows } from './agentPermissions'
 import { isGranted, setGranted } from './agentStore'
 import { registerTool } from './toolRegistry'
 import { findPermission } from './permissions'
+import { removeInstalledPlugin } from '../../plugins/loader'
 import type { AgentDefinition } from './agents'
 
 const mock = vi.mocked(invoke)
@@ -80,5 +81,37 @@ describe('agent permissions', () => {
     expect(isGranted({ ...def, limits: { maxSteps: 11 } })).toBe(false)
     await setGranted(def, false)
     expect(isGranted(def)).toBe(false)
+  })
+})
+
+describe('forgetPluginPermissions', () => {
+  const row = (agentId: string, permissionId: string) => ({ agentId, permissionId, target: '*', label: '', decision: 'allow', fingerprint: 'f' })
+  const stored = [
+    row('com.acme.writer', 'jnana.openApp'),
+    row('user:1', 'com.acme.send'),
+    row('com.acme.tools.writer', 'jnana.openApp'),
+    row('user:1', 'com.acme.tools.send'),
+  ]
+
+  it("clears the plugin's agents and permissions, not those of a plugin whose id extends it", async () => {
+    mock.mockImplementation((async (cmd: string) => (cmd === 'list_agent_permissions' ? stored : null)) as any)
+    await forgetPluginPermissions('com.acme')
+    const writes = mock.mock.calls.filter((c) => c[0] === 'set_agent_permissions').map((c) => c[1])
+    expect(writes).toEqual([
+      { agentId: 'com.acme.writer', permissionId: 'jnana.openApp', rows: [] },
+      { agentId: 'user:1', permissionId: 'com.acme.send', rows: [] },
+    ])
+    expect(permissionRows('com.acme.tools.writer', 'jnana.openApp')).toHaveLength(1)
+    expect(permissionRows('user:1', 'com.acme.tools.send')).toHaveLength(1)
+  })
+
+  it('an uninstall still counts when forgetting fails', async () => {
+    mock.mockImplementation((async (cmd: string) => {
+      if (cmd === 'list_agent_permissions') throw new Error('db is locked')
+      return null
+    }) as any)
+    mock.mockClear()
+    await expect(removeInstalledPlugin('com.acme')).resolves.toBeUndefined()
+    expect(mock.mock.calls.map((c) => c[0])).toContain('list_agent_permissions')
   })
 })

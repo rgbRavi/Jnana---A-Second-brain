@@ -64,7 +64,11 @@ async function approveItems(folderId: string): Promise<void> {
       throw new Error(`"${item.title}" can't be approved: the plugin that made it isn't running. Turn it on, or discard the item.`)
     }
     if (!v.ok) throw new Error(`"${item.title}" can't be approved: ${v.error}`)
-    await out.approve(v.value)
+    try {
+      await out.approve(v.value)
+    } catch (e) {
+      throw new Error(`"${item.title}" can't be approved: ${e instanceof Error ? e.message : String(e)}`)
+    }
     await deleteStagedItem(item.id, folderId)
   }
 }
