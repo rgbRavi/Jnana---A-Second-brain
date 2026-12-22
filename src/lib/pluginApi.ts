@@ -243,8 +243,24 @@ export interface PluginAgentRun {
   notes?: Pick<PluginNotesApi, 'getAll' | 'getById' | 'search'>
   /** Aborted when the user stops the run, the call times out or the plugin is turned off. */
   signal: AbortSignal
+  /** This plugin's section of the agent's settings, defaults filled in. */
+  settings: Record<string, string | number | boolean>
+  /** Limits this tool lists, counted over the whole run. `take` counts one use; false once it is spent. */
+  budget: {
+    get(limitId: string): Promise<{ used: number; max: number }>
+    take(limitId: string): Promise<boolean>
+  }
   /** Leave something in the review folder. */
   emit(outputId: string, draft: PluginAgentDraft): Promise<{ title: string }>
+}
+
+/** Something an agent can read before it starts. */
+export interface PluginAgentContext {
+  id: string
+  label: string
+  summary: string
+  /** '' = nothing to add. Has 10 seconds; only the first 16,000 characters are used. */
+  collect(run: Pick<PluginAgentRun, 'vaultId' | 'notes' | 'signal' | 'settings'>): Promise<string> | string
 }
 
 export interface PluginAgentDraft {
@@ -263,6 +279,8 @@ export interface PluginAgentTool {
   /** This plugin's own permissions. `targetArg`: the argument naming what the call acts on;
    *  required for a permission with a `targetLabel`. */
   permissions?: { id: string; targetArg?: string }[]
+  /** this plugin's local limit ids; the user sets them on agents that use the tool */
+  limits?: string[]
   /** Built-in plugins only: the exact model-facing name. */
   name?: string
   run(args: Record<string, unknown>, run: PluginAgentRun): Promise<string> | string
@@ -303,7 +321,12 @@ export interface PluginAgentDefinition {
   tools: string[]
   /** this plugin's local output ids, or 'jnana.note' etc. */
   outputs?: string[]
-  limits?: { maxSteps?: number; maxNotes?: number; maxSearches?: number; maxReads?: number }
+  /** also takes this plugin's local limit ids */
+  limits?: { maxSteps?: number; maxNotes?: number; maxSearches?: number; maxReads?: number; [limitId: string]: number | undefined }
+  /** this plugin's local context ids, or 'jnana.openNote' etc. */
+  context?: string[]
+  /** this plugin's local trigger ids, or 'jnana.quizFinished' etc. It still asks before it starts. */
+  triggers?: string[]
 }
 
 /** Add parts to Jnana's agents. A refused part is logged, never thrown. */
@@ -311,7 +334,16 @@ export interface PluginAiApi {
   registerTool(tool: PluginAgentTool): void
   registerPermission(p: PluginAgentPermission): void
   registerOutput(output: PluginAgentOutput): void
-  /** Register its tools and outputs first. */
+  /** A number the user sets per agent. Register it before the tools that list it. */
+  registerLimit(l: { id: string; label: string; min: number; max: number; default: number; unit?: string }): void
+  registerContext(c: PluginAgentContext): void
+  /** Something that can start an agent. The label completes "Coach can start now: …". */
+  registerTrigger(t: { id: string; label: string; summary: string }): void
+  /** Say that one of this plugin's triggers happened. Ignored while an agent is using this plugin. */
+  fireTrigger(id: string, payload?: { text?: string }): void
+  /** This plugin's settings on an agent, read back as `run.settings`. One section per plugin. */
+  registerEditorSection(s: { title: string; fields: PluginSettingField[] }): void
+  /** Register its other parts first. */
   registerAgent(agent: PluginAgentDefinition): void
 }
 

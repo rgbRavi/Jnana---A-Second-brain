@@ -35,4 +35,9 @@ describe('editor sections', () => {
   it('falls back to the default for a wrong type or an unknown option', () => {
     expect(sectionValues(section, { 'com.acme': { on: 'yes', city: 4, unit: 'k', days: '3' } })).toEqual({ on: false, city: 'Pune', unit: 'c', days: 1 })
   })
+
+  it('keeps a saved number inside the range', () => {
+    expect(sectionValues(section, { 'com.acme': { days: 99 } }).days).toBe(7)
+    expect(sectionValues(section, { 'com.acme': { days: -3 } }).days).toBe(1)
+  })
 })

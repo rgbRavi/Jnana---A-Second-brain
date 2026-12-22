@@ -31,6 +31,8 @@ export interface ToolEnv {
   limits?: AgentDefinition['limits']
   /** uses counted per limit id in this run (takeBudget) */
   used?: Map<string, number>
+  /** plugins' settings on the agent, keyed by plugin id */
+  extras?: AgentDefinition['extras']
   /** absent = no web tools */
   web?: { state: WebToolState; budgetTokens: number }
   /** agent-mode create_note target */

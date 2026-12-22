@@ -516,7 +516,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
                   onChange={(v) => setPerm(RUN_WITHOUT_ASKING, { mode: v as Choice })}
                   options={[{ value: 'ask', label: 'Ask before each run' }, { value: 'allow', label: 'Always allow' }]}
                 />
-                <span className={styles.hint}>Skips the confirm step before a run. Changing its tools or limits turns this off.</span>
+                <span className={styles.hint}>Skips the confirm step before a run. Changing its tools, limits, settings, what it reads or when it starts turns this off.</span>
               </div>
               {blocks.map((p) => {
                 const st = eff(p.id)

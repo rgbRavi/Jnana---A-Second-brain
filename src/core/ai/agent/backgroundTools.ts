@@ -33,6 +33,7 @@ export function backgroundTools(
     config,
     limits: def.limits,
     used: new Map(),
+    extras: def.extras,
     staged: target,
     permit,
     signal,

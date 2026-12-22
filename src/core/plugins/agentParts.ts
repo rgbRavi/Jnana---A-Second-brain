@@ -5,20 +5,26 @@
 // registries, and runs the plugin's functions under a stop, a timeout and a cap.
 
 import type {
-  PluginAgentDefinition, PluginAgentDraft, PluginAgentOutput, PluginAgentPermission, PluginAgentRun, PluginAgentTool, PluginAiApi,
+  PluginAgentContext, PluginAgentDefinition, PluginAgentDraft, PluginAgentOutput, PluginAgentPermission, PluginAgentRun,
+  PluginAgentTool, PluginAiApi, PluginSettingField,
 } from '../../lib/pluginApi'
+import type { Note } from '../../types'
 import { noteInVault } from '../../lib/activeVault'
 import { pluginLog } from '../../lib/pluginLog'
 import { createStagedItem, createStagedNote } from '../agentRuns'
 import { validateAgentDefinition } from '../ai/agent/agentDefinition'
 import { BUILTIN_AGENTS } from '../ai/agent/agents'
 import { registerPluginAgent } from '../ai/agent/agentStore'
+import { registerContext } from '../ai/agent/contextRegistry'
+import { fits, registerEditorSection, sectionValues, type EditorSection } from '../ai/agent/editorSections'
+import { limitValue, registerLimit, takeBudget } from '../ai/agent/limits'
 import { OUTPUT_CAP, registerOutput, type PreviewSpec, type Validated } from '../ai/agent/outputRegistry'
 import { findTool, registerTool, STOPPED, toolKey, type ToolEnv } from '../ai/agent/toolRegistry'
 import { registerPermission, ToolInputError } from '../ai/agent/permissions'
+import { fireTrigger, registerTrigger } from '../ai/agent/triggerRegistry'
 import { FatalToolError, type ToolContext } from '../ai/agent/tools'
 import { chargePluginCall, guard } from './guard'
-import { countAgentCall, countApproval } from './agentCalls'
+import { countAgentCall, countApproval, isInAgentCall } from './agentCalls'
 import { matchNotes } from './notesApi'
 
 export { isInAgentCall } from './agentCalls'
@@ -37,6 +43,14 @@ const MAX_PREVIEW_CHARS = 20_000
 const LIMIT_REACHED = `Limit reached (${OUTPUT_CAP}). Stop creating these and give your final answer.`
 const MAX_PERMISSIONS = 10
 const MAX_AGENTS = 10
+const MAX_LIMITS = 10
+const MAX_LIMIT_VALUE = 10_000
+const MAX_CONTEXTS = 10
+const MAX_TRIGGERS = 10
+const MAX_FIELDS = 12
+const MAX_OPTIONS = 50
+/** as long as the agent editor lets the user type */
+const MAX_TEXT_DEFAULT = 2000
 const DEFAULT_STEPS = 20
 const MAX_TITLE_CHARS = 200
 const MAX_NAME_CHARS = 40
@@ -44,6 +58,7 @@ const MAX_NAME_CHARS = 40
  *  reads isn't what is stored. Right-to-left text itself needs none of these. */
 const UNSAFE = /[\u0000-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069]/
 const LOCAL_ID = /^[a-z0-9_-]{1,40}$/
+const FIELD_KEY = /^[A-Za-z0-9_-]{1,40}$/
 const TURNED_OFF = 'its plugin was turned off.'
 
 export interface AgentPartsHost {
@@ -81,9 +96,38 @@ export function sanitizePreview(raw: unknown): PreviewSpec {
   return { type: 'fields', rows: rows.map((row) => ({ label: cut(row?.label), value: cut(row?.value) })) }
 }
 
+/** Why `f` can't be a form field, or undefined. */
+function badField(f: PluginSettingField): string | undefined {
+  if (typeof f?.key !== 'string' || !FIELD_KEY.test(f.key)) return 'a field key must be 1-40 of A-Z, a-z, 0-9, _ or -'
+  const bad = badText('label', f.label, 40) ?? (f.hint === undefined ? undefined : badText('hint', f.hint, 200))
+  if (bad) return `field "${f.key}": ${bad}`
+  const why = (text: string) => `field "${f.key}": ${text}`
+  if (!['toggle', 'text', 'select', 'number'].includes(f.type)) return why('its type must be toggle, text, select or number')
+  if (f.type === 'select') {
+    if (!Array.isArray(f.options) || !f.options.length || f.options.length > MAX_OPTIONS) return why(`a select needs 1-${MAX_OPTIONS} options`)
+    for (const o of f.options) {
+      // An empty value is fine: that is how a "None" is written.
+      const wrong = badText('option label', o?.label, 100) ?? (o.value === '' ? undefined : badText('option value', o.value, 100))
+      if (wrong) return why(wrong)
+    }
+  }
+  if (f.type === 'number') {
+    if ([f.min, f.max, f.step].some((n) => !Number.isFinite(n))) return why('min, max and step must be numbers')
+    if (f.min! > f.max! || f.step! <= 0) return why('min must not be over max, and step must be over 0')
+  }
+  if (f.default === undefined) return undefined
+  const v = f.default
+  if (!fits(f, v)) return why("its default doesn't fit its type")
+  if (typeof v === 'number' && (v < f.min! || v > f.max!)) return why('its default is outside min and max')
+  if (f.type === 'text' && v !== '') return badText('default', v, MAX_TEXT_DEFAULT) && why('its default is too long, blank or has control characters')
+  return undefined
+}
+
 /** What one call of a tool may still do. */
 interface Call {
   toolId: string
+  /** full ids of the limits its tool lists */
+  limits: string[]
   /** drafts this tool has staged in this run, shared by its calls */
   staged: { n: number }
   ended: boolean
@@ -102,6 +146,10 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
   const permissionIds = new Map<string, boolean>()
   const outputs = new Map<string, { toolId: string; storage: PluginAgentOutput['storage']; check(payload: unknown): Promise<Validated> }>()
   const agentIds = new Set<string>()
+  const limitIds = new Set<string>()
+  const contextIds = new Set<string>()
+  const triggerIds = new Set<string>()
+  let section: EditorSection | undefined
   /** this instance's share of the in-flight count */
   let held = 0
   const offs: Array<() => void> = []
@@ -168,10 +216,12 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
     })
   }
 
+  function mustBeLive(env: ToolEnv, call: Call): void {
+    if (call.ended || env.signal?.aborted || gone.signal.aborted) throw new Error('This tool call has already ended.')
+  }
+
   async function emit(env: ToolEnv, call: Call, outputId: string, draft: PluginAgentDraft): Promise<{ title: string }> {
-    const live = () => {
-      if (call.ended || env.signal?.aborted || gone.signal.aborted) throw new Error('This tool call has already ended.')
-    }
+    const live = () => mustBeLive(env, call)
     live()
     const id = fullId(outputId)
     const out = id ? outputs.get(id) : undefined
@@ -240,24 +290,46 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
     return { title }
   }
 
-  function agentRun(env: ToolEnv & { vaultId: string }, ctx: ToolContext, call: Call, signal: AbortSignal): PluginAgentRun {
-    const inVault = () => ctx.notes.filter((n) => noteInVault(n, env.vaultId))
-    const read = <T>(pick: () => T) => guard(pluginId, 'reads', async () => pick())
+  const read = <T>(pick: () => T) => guard(pluginId, 'reads', async () => pick())
+
+  /** The notes of the run's vault, or undefined without the `notes` permission. */
+  function runNotes(notes: Note[], vaultId: string): PluginAgentRun['notes'] {
+    if (!host.canReadNotes) return undefined
+    const inVault = () => notes.filter((n) => noteInVault(n, vaultId))
+    // Copies: the run's notes are the app's own objects.
     return {
-      vaultId: env.vaultId,
+      getAll: () => read(() => inVault().map((n) => ({ ...n }))),
+      getById: (id) => read(() => {
+        const found = inVault().find((n) => n.id === id)
+        return found && { ...found }
+      }),
+      search: (query) => read(() => matchNotes(inVault(), query).map((n) => ({ ...n }))),
+    }
+  }
+
+  /** This plugin's own settings on the agent; no other plugin's. */
+  const settingsOf = (extras: ToolEnv['extras']): PluginAgentRun['settings'] => (section ? sectionValues(section, extras) : {})
+
+  function agentRun(env: ToolEnv, vaultId: string, ctx: ToolContext, call: Call, signal: AbortSignal): PluginAgentRun {
+    const limitOf = (limitId: string): string => {
+      mustBeLive(env, call)
+      const id = fullId(limitId)
+      if (!id || !call.limits.includes(id)) throw new Error(`This tool has no limit called "${limitId}".`)
+      return id
+    }
+    return {
+      vaultId,
       pages: env.web ? [...env.web.state.urlN].map(([url, n]) => ({ n, url })) : undefined,
-      // Copies: the run's notes are the app's own objects.
-      notes: host.canReadNotes
-        ? {
-            getAll: () => read(() => inVault().map((n) => ({ ...n }))),
-            getById: (id) => read(() => {
-              const found = inVault().find((n) => n.id === id)
-              return found && { ...found }
-            }),
-            search: (query) => read(() => matchNotes(inVault(), query).map((n) => ({ ...n }))),
-          }
-        : undefined,
+      notes: runNotes(ctx.notes, vaultId),
       signal,
+      settings: settingsOf(env.extras),
+      budget: {
+        get: (limitId) => read(() => {
+          const id = limitOf(limitId)
+          return { used: env.used?.get(id) ?? 0, max: limitValue(env.limits, id) }
+        }),
+        take: (limitId) => read(() => takeBudget(env, limitOf(limitId))),
+      },
       emit: (outputId, draft) => guard(pluginId, 'writes', () => emit(env, call, outputId, draft)),
     }
   }
@@ -268,7 +340,7 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
     const { vaultId } = env
     if (!vaultId) return 'This tool needs an open vault.'
     try {
-      const result = await callPlugin((ended) => tool.run(args, agentRun({ ...env, vaultId }, ctx, call, ended)), {
+      const result = await callPlugin((ended) => tool.run(args, agentRun(env, vaultId, ctx, call, ended)), {
         signal: env.signal,
         timeoutMs: host.trusted ? undefined : RUN_TIMEOUT_MS,
       })
@@ -313,6 +385,11 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
       needs.push({ id: permissionId, targetArg: p.targetArg })
     }
 
+    const limits = [...new Set(tool.limits ?? [])].map((l) => ({ given: l, id: fullId(l) }))
+    const foreign = limits.find((l) => !l.id || !limitIds.has(l.id))
+    if (foreign) return refuse(part, `limit "${String(foreign.given)}" isn't one this plugin registered`)
+    const toolLimits = limits.map((l) => l.id!)
+
     const { label, summary, description, run } = tool
     const own: PluginAgentTool = { id: tool.id, label, summary, description, parameters: JSON.parse(json), run: run.bind(tool) }
     let name = ''
@@ -323,6 +400,7 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
         label,
         summary,
         source: shownName,
+        limits: toolLimits,
         permissions: needs.map(({ id: permissionId, targetArg }) => ({
           id: permissionId,
           // A missing target throws: undefined would skip the check.
@@ -343,7 +421,7 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
           return {
             def: { name, description, parameters: own.parameters },
             run: async (args, ctx) =>
-              staged.n >= OUTPUT_CAP ? LIMIT_REACHED : runTool(own, { toolId: id, staged, ended: false }, args, env, ctx),
+              staged.n >= OUTPUT_CAP ? LIMIT_REACHED : runTool(own, { toolId: id, limits: toolLimits, staged, ended: false }, args, env, ctx),
           }
         },
       }),
@@ -436,6 +514,106 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
     outputs.set(id, { toolId, storage, check })
   }
 
+  /** The full id for a new part, or undefined once the refusal is logged. */
+  function newId(part: string, raw: unknown, taken: Set<string>, max: number): string | undefined {
+    const id = fullId(raw)
+    const why = !id
+      ? 'its id must be 1-40 of a-z, 0-9, _ or -'
+      : taken.has(id)
+        ? 'already registered'
+        : taken.size >= max
+          ? `more than ${max} of these`
+          : undefined
+    if (why) refuse(part, why)
+    return why ? undefined : id
+  }
+
+  function addLimit(l: Parameters<PluginAiApi['registerLimit']>[0]): void {
+    const part = `limit "${String(l?.id)}"`
+    const id = newId(part, l?.id, limitIds, MAX_LIMITS)
+    if (!id) return
+    const { label, min, max, default: start, unit } = l
+    const bad = badText('label', label, 40) ?? (unit === undefined ? undefined : badText('unit', unit, 20))
+    if (bad) return refuse(part, bad)
+    if (![min, max, start].every(Number.isInteger) || min < 0 || max > MAX_LIMIT_VALUE || min > start || start > max) {
+      return refuse(part, `min, default and max must be whole numbers in that order, from 0 to ${MAX_LIMIT_VALUE}`)
+    }
+    const format = (n: number) => (unit ? `${n} ${unit}` : `${label}: ${n}`)
+    offs.push(registerLimit({ id, label, min, max, default: start, source: shownName, format }))
+    limitIds.add(id)
+  }
+
+  function addContext(c: PluginAgentContext): void {
+    const part = `context "${String(c?.id)}"`
+    const id = newId(part, c?.id, contextIds, MAX_CONTEXTS)
+    if (!id) return
+    const { label, summary } = c
+    const bad = badText('label', label, 40) ?? badText('summary', summary, 120)
+    if (bad) return refuse(part, bad)
+    if (typeof c.collect !== 'function') return refuse(part, 'collect is missing')
+    const collect = c.collect.bind(c)
+    offs.push(
+      registerContext({
+        id,
+        label,
+        summary,
+        source: shownName,
+        collect: async ({ vaultId, notes, extras, signal: stop }) => {
+          const text: unknown = await callPlugin(
+            (signal) => collect({ vaultId, notes: runNotes(notes, vaultId), signal, settings: settingsOf(extras) }),
+            { signal: stop, timeoutMs: PART_TIMEOUT_MS },
+          )
+          // collectContext turns any throw into "Not available: <label>."
+          if (typeof text !== 'string') throw new Error('collect must return text.')
+          return text
+        },
+      }),
+    )
+    contextIds.add(id)
+  }
+
+  function addTrigger(t: Parameters<PluginAiApi['registerTrigger']>[0]): void {
+    const part = `trigger "${String(t?.id)}"`
+    const id = newId(part, t?.id, triggerIds, MAX_TRIGGERS)
+    if (!id) return
+    const { label, summary } = t
+    const bad = badText('label', label, 40) ?? badText('summary', summary, 120)
+    if (bad) return refuse(part, bad)
+    offs.push(registerTrigger({ id, label, summary, source: shownName }))
+    triggerIds.add(id)
+  }
+
+  function fire(id: string, payload?: { text?: string }): void {
+    if (gone.signal.aborted || !chargePluginCall(pluginId)) return
+    const part = `trigger "${String(id)}"`
+    const full = fullId(id)
+    if (!full || !triggerIds.has(full)) return refuse(part, "it isn't one this plugin registered")
+    // Else an agent's own tool could start agents.
+    if (isInAgentCall(pluginId)) return refuse(part, 'an agent is using this plugin right now')
+    const text: unknown = payload?.text
+    fireTrigger(full, { text: typeof text === 'string' ? text : undefined })
+  }
+
+  function addSection(s: Parameters<PluginAiApi['registerEditorSection']>[0]): void {
+    const part = 'editor section'
+    if (section) return refuse(part, 'a plugin can have only one')
+    const { title, fields: raw } = s
+    const bad = badText('title', title, 40)
+    if (bad) return refuse(part, bad)
+    if (!Array.isArray(raw) || !raw.length || raw.length > MAX_FIELDS) return refuse(part, `it needs 1-${MAX_FIELDS} fields`)
+    // Copied first, so what was checked is what gets shown.
+    const fields = (JSON.parse(JSON.stringify(raw)) as PluginSettingField[]).map((f) =>
+      // The bounds the slider would use anyway, so saved values are kept inside them too.
+      f?.type === 'number' ? { ...f, min: f.min === undefined ? 0 : f.min, max: f.max === undefined ? 100 : f.max, step: f.step === undefined ? 1 : f.step } : f,
+    )
+    const wrong = fields.map(badField).find(Boolean)
+    if (wrong) return refuse(part, wrong)
+    if (new Set(fields.map((f) => f.key)).size < fields.length) return refuse(part, 'two fields have the same key')
+    const made: EditorSection = { pluginId, title, source: shownName, fields }
+    offs.push(registerEditorSection(made))
+    section = made
+  }
+
   function addAgent(agent: PluginAgentDefinition): void {
     const part = `agent "${String(agent?.id)}"`
     const id = fullId(agent?.id)
@@ -456,9 +634,16 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
     const wanted = Array.isArray(agent.outputs)
       ? own(agent.outputs, (o) => outputs.has(o), (o) => o.startsWith('jnana.'))
       : agent.outputs
+    const isJnana = (name: string) => name.startsWith('jnana.')
+    const context = Array.isArray(agent.context) ? own(agent.context, (c) => contextIds.has(c), isJnana) : agent.context
+    const triggers = Array.isArray(agent.triggers) ? own(agent.triggers, (t) => triggerIds.has(t), isJnana) : agent.triggers
     if (unknown.length) return refuse(part, `not this plugin's or Jnana's: ${unknown.join(', ')}`)
 
     const { maxSteps = DEFAULT_STEPS, maxNotes, maxSearches, maxReads } = agent.limits ?? {}
+    const ownLimits = Object.entries(agent.limits ?? {}).flatMap(([key, value]) => {
+      const full = fullId(key)
+      return full && limitIds.has(full) ? [[full, value] as const] : []
+    })
     // Name and description are what the user reads; instructions go to the model only.
     if ([agent.name, agent.description].some((text) => typeof text === 'string' && UNSAFE.test(text.trim()))) {
       return refuse(part, 'its name or description has control characters')
@@ -472,7 +657,9 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
       outputs: wanted,
       // With no outputs listed, they are whatever the tools make.
       output: 'answer',
-      limits: { maxSteps, maxNotes, maxSearches, maxReads },
+      limits: { maxSteps, maxNotes, maxSearches, maxReads, ...Object.fromEntries(ownLimits) },
+      context,
+      triggers,
     })
     if (!checked.ok) return refuse(part, checked.errors.join(' '))
     const name = plain(checked.def.name)
@@ -498,6 +685,11 @@ export function makePluginAgentParts(host: AgentPartsHost): { api: PluginAiApi; 
       registerTool: register(addTool),
       registerPermission: register(addPermission),
       registerOutput: register(addOutput),
+      registerLimit: register(addLimit),
+      registerContext: register(addContext),
+      registerTrigger: register(addTrigger),
+      fireTrigger: fire,
+      registerEditorSection: register(addSection),
       registerAgent: register(addAgent),
     },
     dispose() {

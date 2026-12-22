@@ -17,6 +17,11 @@ import { createStagedItem, createStagedNote } from '../agentRuns'
 import { findOutput, listOutputs } from '../ai/agent/outputRegistry'
 import { getAgents } from '../ai/agent/agentStore'
 import { validateAgentDefinition } from '../ai/agent/agentDefinition'
+import { decide, permissionFingerprint, RUN_WITHOUT_ASKING, setPermissionRows } from '../ai/agent/agentPermissions'
+import { collectContext, findContext, listContexts, type ContextRun } from '../ai/agent/contextRegistry'
+import { listEditorSections } from '../ai/agent/editorSections'
+import { findLimit, listLimits } from '../ai/agent/limits'
+import { findTrigger, listTriggers, onTrigger } from '../ai/agent/triggerRegistry'
 import { makePluginNotesApi } from './notesApi'
 import { makePluginMediaApi } from './mediaApi'
 import { resetPluginBudget } from './guard'
@@ -26,7 +31,9 @@ import { findPermission, listPermissions } from '../ai/agent/permissions'
 import type { ToolContext } from '../ai/agent/tools'
 import { pluginLog } from '../../lib/pluginLog'
 import { setActiveVaultId } from '../../lib/activeVault'
-import type { PluginAgentDefinition, PluginAgentDraft, PluginAgentOutput, PluginAgentRun, PluginAgentTool } from '../../lib/pluginApi'
+import type {
+  PluginAgentContext, PluginAgentDefinition, PluginAgentDraft, PluginAgentOutput, PluginAgentRun, PluginAgentTool, PluginAiApi, PluginSettingField,
+} from '../../lib/pluginApi'
 import type { AiConfig, Note } from '../../types'
 
 const ID = 'com.acme.weather'
@@ -768,5 +775,336 @@ describe('final review: permissions, names and caps', () => {
     if (where === 'item') vi.mocked(createStagedItem).mockRejectedValueOnce(gone)
     else t.target.folder.mockRejectedValueOnce(gone)
     await expect(t.go()).rejects.toThrow(FatalToolError)
+  })
+})
+
+const limit = (over: object = {}) => ({ id: 'calls', label: 'Max calls', min: 0, max: 5, default: 2, ...over })
+const context = (over: Partial<PluginAgentContext> = {}): PluginAgentContext =>
+  ({ id: 'sky', label: 'The sky', summary: 'What it looks like', collect: () => 'blue', ...over })
+const trigger = (over: object = {}) => ({ id: 'rain', label: 'It rains', summary: 'Sends the forecast', ...over })
+const section = (fields: unknown = [{ key: 'city', label: 'City', type: 'text', default: 'Pune' }], title = 'Weather') =>
+  ({ title, fields: fields as PluginSettingField[] })
+
+describe('limits, context, triggers and editor sections', () => {
+  const count = () => listLimits().length + listContexts().length + listTriggers().length + listEditorSections().length
+
+  it('are stored under the plugin, named after it, and gone after dispose', () => {
+    const before = count()
+    const p = parts()
+    p.api.registerLimit(limit())
+    p.api.registerContext(context())
+    p.api.registerTrigger(trigger())
+    p.api.registerEditorSection(section())
+    expect(findLimit(`${ID}.calls`)).toMatchObject({ source: 'Weather', label: 'Max calls', min: 0, max: 5, default: 2 })
+    expect(findContext(`${ID}.sky`)).toMatchObject({ source: 'Weather', label: 'The sky' })
+    expect(findTrigger(`${ID}.rain`)).toEqual({ id: `${ID}.rain`, label: 'It rains', summary: 'Sends the forecast', source: 'Weather' })
+    expect(listEditorSections()).toEqual([expect.objectContaining({ pluginId: ID, title: 'Weather', source: 'Weather' })])
+    p.dispose()
+    expect(count()).toBe(before)
+  })
+
+  it('formats a limit with or without a unit', () => {
+    const { api } = parts()
+    api.registerLimit(limit({ unit: 'lookups' }))
+    api.registerLimit(limit({ id: 'plain' }))
+    expect(findLimit(`${ID}.calls`)!.format(3)).toBe('3 lookups')
+    expect(findLimit(`${ID}.plain`)!.format(3)).toBe('Max calls: 3')
+  })
+
+  it.each<[string, (api: PluginAiApi) => void]>([
+    ['a limit with a dotted id', (a) => a.registerLimit(limit({ id: 'a.b' }))],
+    ["Jnana's limit id", (a) => a.registerLimit(limit({ id: 'maxSteps' }))],
+    ['a limit with a long label', (a) => a.registerLimit(limit({ label: 'x'.repeat(41) }))],
+    ['a limit with a long unit', (a) => a.registerLimit(limit({ unit: 'x'.repeat(21) }))],
+    ['a limit with control characters', (a) => a.registerLimit(limit({ unit: 'a\u202Eb' }))],
+    ['min over max', (a) => a.registerLimit(limit({ min: 6 }))],
+    ['a default outside the range', (a) => a.registerLimit(limit({ default: 6 }))],
+    ['a negative min', (a) => a.registerLimit(limit({ min: -1 }))],
+    ['a huge max', (a) => a.registerLimit(limit({ max: 10_001 }))],
+    ['a fraction', (a) => a.registerLimit(limit({ default: 1.5 }))],
+    ['a limit that is nothing', (a) => a.registerLimit(undefined as never)],
+    ["Jnana's context id", (a) => a.registerContext(context({ id: 'jnana.openNote' }))],
+    ['a context with a long summary', (a) => a.registerContext(context({ summary: 'x'.repeat(121) }))],
+    ['a context with control characters', (a) => a.registerContext(context({ label: 'a\nb' }))],
+    ['a context without collect', (a) => a.registerContext(context({ collect: undefined }))],
+    ["Jnana's trigger id", (a) => a.registerTrigger(trigger({ id: 'jnana.quizFinished' }))],
+    ['a trigger with a long label', (a) => a.registerTrigger(trigger({ label: 'x'.repeat(41) }))],
+    ['a trigger with control characters', (a) => a.registerTrigger(trigger({ summary: 'a\u0007' }))],
+    ['a section with a long title', (a) => a.registerEditorSection(section(undefined, 'x'.repeat(41)))],
+  ])('refuses %s with a log', (_why, add) => {
+    const before = count()
+    expect(() => add(parts().api)).not.toThrow()
+    expect(count()).toBe(before)
+    expect(warns()).toHaveLength(1)
+  })
+
+  it('refuses the 11th limit, context and trigger, repeats, and a second section', () => {
+    const { api } = parts()
+    const before = count()
+    for (let i = 0; i < 11; i++) {
+      api.registerLimit(limit({ id: `l${i}` }))
+      api.registerContext(context({ id: `c${i}` }))
+      api.registerTrigger(trigger({ id: `t${i}` }))
+    }
+    expect(count()).toBe(before + 30)
+    api.registerEditorSection(section())
+    api.registerEditorSection(section())
+    expect(count()).toBe(before + 31)
+    expect(warns()).toHaveLength(4)
+    const other = parts({ pluginId: 'com.acme.other' })
+    other.api.registerLimit(limit())
+    other.api.registerLimit(limit())
+    expect(warns()).toHaveLength(5)
+    resetPluginBudget('com.acme.other')
+  })
+
+  const field = (over: object = {}) => ({ key: 'a', label: 'A', type: 'text', ...over })
+  it.each<[string, unknown]>([
+    ['no list', 'x'],
+    ['no fields', []],
+    ['13 fields', Array.from({ length: 13 }, (_, i) => field({ key: `k${i}` }))],
+    ['a repeated key', [field(), field()]],
+    ['a bad key', [field({ key: 'a.b' })]],
+    ['a long key', [field({ key: 'x'.repeat(41) })]],
+    ['an unknown type', [field({ type: 'html' })]],
+    ['a long label', [field({ label: 'x'.repeat(41) })]],
+    ['a long hint', [field({ hint: 'x'.repeat(201) })]],
+    ['a hint with control characters', [field({ hint: 'a\u202Eb' })]],
+    ['a select without options', [field({ type: 'select' })]],
+    ['a select with empty options', [field({ type: 'select', options: [] })]],
+    ['51 options', [field({ type: 'select', options: Array.from({ length: 51 }, (_, i) => ({ value: `${i}`, label: 'x' })) })]],
+    ['a long option', [field({ type: 'select', options: [{ value: 'x'.repeat(101), label: 'x' }] })]],
+    ['an option without a label', [field({ type: 'select', options: [{ value: 'x' }] })]],
+    ['a default that is no option', [field({ type: 'select', options: [{ value: 'x', label: 'X' }], default: 'y' })]],
+    ['a text default on a toggle', [field({ type: 'toggle', default: 'yes' })]],
+    ['a number default on text', [field({ default: 3 })]],
+    ['a long text default', [field({ default: 'x'.repeat(2001) })]],
+    ['a number default out of range', [field({ type: 'number', min: 1, max: 5, default: 6 })]],
+    ['number bounds the wrong way round', [field({ type: 'number', min: 5, max: 1 })]],
+    ['a bound that is no number', [field({ type: 'number', max: Infinity })]],
+    ['a step of 0', [field({ type: 'number', step: 0 })]],
+  ])('refuses a section with %s', (_why, fields) => {
+    parts().api.registerEditorSection(section(fields))
+    expect(listEditorSections()).toEqual([])
+    expect(warns()).toHaveLength(1)
+  })
+
+  it('keeps a copy of the fields', () => {
+    const fields = [field({ type: 'select', options: [{ value: '', label: 'None' }, { value: 'x', label: 'X' }], default: 'x' })]
+    parts().api.registerEditorSection(section(fields))
+    fields[0].label = 'a\u202Eb'
+    ;(fields[0] as unknown as PluginSettingField).options!.length = 0
+    expect(listEditorSections()[0].fields).toEqual([
+      { key: 'a', label: 'A', type: 'select', options: [{ value: '', label: 'None' }, { value: 'x', label: 'X' }], default: 'x' },
+    ])
+  })
+})
+
+describe('run.budget and run.settings', () => {
+  it.each(['nope', 'maxNotes', 'com.other.calls'])('refuses a tool with the limit %s', (name) => {
+    parts().api.registerTool(tool({ limits: [name] }))
+    expect(findTool(KEY)).toBeUndefined()
+    expect(warns()).toHaveLength(1)
+  })
+
+  it("shares a limit between the plugin's tools within a run, not between runs", async () => {
+    const { api } = parts()
+    const run = async (_a: unknown, r: PluginAgentRun) => `${await r.budget.take('calls')} ${JSON.stringify(await r.budget.get('calls'))}`
+    api.registerLimit(limit())
+    api.registerTool(tool({ limits: ['calls'], run }))
+    api.registerTool(tool({ id: 'other', limits: ['calls'], run }))
+    expect(findTool(KEY)!.limits).toEqual([`${ID}.calls`])
+    // `used` is left out on purpose: a run without it must still count.
+    const go = (e: ToolEnv) => {
+      const [a, b] = buildTools([KEY, `${ID}.other`], e)
+      return async () => [await a.run({}, ctx()), await b.run({}, ctx()), await a.run({}, ctx())]
+    }
+    const first = ['true {"used":1,"max":2}', 'true {"used":2,"max":2}', 'false {"used":2,"max":2}']
+    expect(await go(env())()).toEqual(first)
+    expect(await go(env())()).toEqual(first)
+    expect((await go(env({ limits: { maxSteps: 5, [`${ID}.calls`]: 1 } }))())[1]).toBe('false {"used":1,"max":1}')
+  })
+
+  it("rejects a limit the tool doesn't list, and any use after the call", async () => {
+    const { api } = parts()
+    let kept: PluginAgentRun | undefined
+    api.registerLimit(limit())
+    api.registerLimit(limit({ id: 'other' }))
+    api.registerTool(tool({
+      limits: ['calls'],
+      run: async (_a, r) => {
+        kept = r
+        return [await r.budget.take('other').catch(fail), await r.budget.get('maxSteps').catch(fail)].join('|')
+      },
+    }))
+    expect(await call()).toBe('This tool has no limit called "other".|This tool has no limit called "maxSteps".')
+    await expect(kept!.budget.take('calls')).rejects.toThrow('This tool call has already ended.')
+    await expect(kept!.budget.get('calls')).rejects.toThrow('This tool call has already ended.')
+  })
+
+  it("gives the plugin's own settings only, defaults filled in, fresh each call", async () => {
+    const { api } = parts()
+    const seen: PluginAgentRun['settings'][] = []
+    api.registerTool(tool({ run: (_a, r) => { seen.push({ ...r.settings }); r.settings.city = 'changed'; return '' } }))
+    const extras = { [ID]: { city: 'Goa', stray: 1 }, 'com.other': { city: 'secret' } }
+    await call({ extras })
+    api.registerEditorSection(section([{ key: 'city', label: 'City', type: 'text' }, { key: 'days', label: 'Days', type: 'number', default: 3 }]))
+    await call({ extras })
+    await call({ extras: { 'com.other': { city: 'secret' } } })
+    expect(seen).toEqual([{}, { city: 'Goa', days: 3 }, { city: '', days: 3 }])
+    expect(extras[ID].city).toBe('Goa')
+  })
+})
+
+describe('collecting context', () => {
+  const run = (over: Partial<ContextRun> = {}): ContextRun =>
+    ({ vaultId: 'A', agentId: 'x', notes: [note('a1', 'A'), note('b1', 'B')], signal: new AbortController().signal, ...over })
+  const collect = (over: Partial<ContextRun> = {}) => collectContext([`${ID}.sky`], run(over))
+
+  it("hands over copies of the run's vault's notes and the plugin's settings", async () => {
+    const { api } = parts()
+    const given = run({ extras: { [ID]: { city: 'Goa' }, 'com.other': { city: 'secret' } } })
+    api.registerEditorSection(section())
+    api.registerContext(context({
+      collect: async (r) => {
+        const notes = await r.notes!.getAll()
+        notes[0].title = 'changed'
+        return JSON.stringify([r.vaultId, notes.length, await r.notes!.getById('b1') ?? null, r.settings, r.signal.aborted, Object.keys(r).sort()])
+      },
+    }))
+    expect(await collectContext([`${ID}.sky`], given))
+      .toContain('["A",1,null,{"city":"Goa"},false,["notes","settings","signal","vaultId"]]')
+    expect(given.notes[0].title).toBe('a1')
+  })
+
+  it('has no notes without the notes permission', async () => {
+    parts({ canReadNotes: false }).api.registerContext(context({ collect: (r) => String(r.notes) }))
+    expect(await collect()).toContain('\nundefined\n')
+  })
+
+  it.each([5, null, { a: 1 }, ['x']])('a result of %o is a failure', async (result) => {
+    parts().api.registerContext(context({ collect: () => result as unknown as string }))
+    expect(await collect()).toContain('Not available: The sky.')
+  })
+
+  it('gives up after 10 seconds, or when the run is stopped, and says so to the plugin', async () => {
+    vi.useFakeTimers()
+    const signals: AbortSignal[] = []
+    parts().api.registerContext(context({ collect: (r) => { signals.push(r.signal); return new Promise(() => {}) } }))
+    const slow = collect()
+    await vi.advanceTimersByTimeAsync(PART_TIMEOUT_MS)
+    expect(await slow).toContain('Not available: The sky.')
+    const stop = new AbortController()
+    const stopped = collect({ signal: stop.signal })
+    await vi.advanceTimersByTimeAsync(0)
+    stop.abort()
+    expect(await stopped).toContain('Not available: The sky.')
+    expect(signals.map((s) => s.aborted)).toEqual([true, true])
+  })
+
+  it('refuses direct note writes while it runs', async () => {
+    const notes = makePluginNotesApi(ID)
+    parts().api.registerContext(context({ collect: () => notes.create('t').then(() => 'made', fail) }))
+    expect(await collect()).toContain(REFUSED)
+  })
+})
+
+describe('fireTrigger', () => {
+  const fired = vi.fn()
+  let off: () => void
+  beforeEach(() => { off = onTrigger((part, text) => fired(part.id, text)) })
+  afterEach(() => { off(); fired.mockClear() })
+
+  it("fires the plugin's own trigger, with text only when it is a string", () => {
+    const { api } = parts()
+    api.registerTrigger(trigger())
+    api.fireTrigger('rain', { text: 'soon' })
+    api.fireTrigger('rain')
+    api.fireTrigger('rain', { text: { a: 1 } as unknown as string })
+    expect(fired.mock.calls).toEqual([[`${ID}.rain`, 'soon'], [`${ID}.rain`, ''], [`${ID}.rain`, '']])
+  })
+
+  it("refuses anyone else's trigger, without logging the text", () => {
+    parts({ pluginId: 'com.acme.other' }).api.registerTrigger(trigger())
+    const { api } = parts()
+    for (const id of ['rain', 'com.acme.other.rain', 'jnana.quizFinished']) api.fireTrigger(id, { text: 'private' })
+    expect(fired).not.toHaveBeenCalled()
+    expect(warns()).toHaveLength(3)
+    expect(JSON.stringify(warns())).not.toContain('private')
+    resetPluginBudget('com.acme.other')
+  })
+
+  it('is charged, and does nothing after dispose', () => {
+    const p = parts()
+    p.api.registerTrigger(trigger())
+    for (let i = 0; i < 110; i++) p.api.fireTrigger('rain')
+    expect(fired.mock.calls.length).toBeLessThan(110)
+    resetPluginBudget(ID)
+    fired.mockClear()
+    p.dispose()
+    p.api.fireTrigger('rain')
+    expect(fired).not.toHaveBeenCalled()
+  })
+
+  it("is ignored while an agent is using one of the plugin's functions", async () => {
+    const { api } = parts()
+    api.registerTrigger(trigger())
+    api.registerTool(tool({ run: () => { api.fireTrigger('rain', { text: 'private' }); return 'ok' } }))
+    expect(await call()).toBe('ok')
+    expect(fired).not.toHaveBeenCalled()
+    expect(warns()).toHaveLength(1)
+    expect(JSON.stringify(warns())).not.toContain('private')
+    await new Promise((r) => setTimeout(r))
+    api.fireTrigger('rain')
+    expect(fired).toHaveBeenCalledOnce()
+  })
+})
+
+describe('agents with context, triggers and limits', () => {
+  const agent = (over: Partial<PluginAgentDefinition> = {}): PluginAgentDefinition =>
+    ({ id: 'writer', name: 'Writer', description: 'Writes', instructions: 'Write.', tools: [], ...over })
+  const mine = () => getAgents().find((a) => a.source === `plugin:${ID}`)
+  const withParts = () => {
+    const p = parts()
+    p.api.registerLimit(limit())
+    p.api.registerContext(context())
+    p.api.registerTrigger(trigger())
+    return p
+  }
+
+  it("may list its own and Jnana's, and arrives at Ask", () => {
+    withParts().api.registerAgent(agent({
+      context: ['sky', 'jnana.openNote'], triggers: ['rain', 'jnana.quizFinished'], limits: { maxSteps: 9, calls: 4 },
+    }))
+    expect(mine()).toMatchObject({
+      context: [`${ID}.sky`, 'jnana.openNote'],
+      triggers: [`${ID}.rain`, 'jnana.quizFinished'],
+      limits: { maxSteps: 9, [`${ID}.calls`]: 4 },
+    })
+    expect(decide(mine()!, RUN_WITHOUT_ASKING)).toBe('ask')
+  })
+
+  it('an update that adds a trigger voids Run without asking', async () => {
+    const old = withParts()
+    old.api.registerAgent(agent())
+    const fingerprint = permissionFingerprint(mine()!, RUN_WITHOUT_ASKING)
+    await setPermissionRows(mine()!.id, RUN_WITHOUT_ASKING, [{ target: '*', label: '', decision: 'allow', fingerprint }])
+    expect(decide(mine()!, RUN_WITHOUT_ASKING)).toBe('allow')
+    old.dispose()
+    withParts().api.registerAgent(agent({ triggers: ['rain'] }))
+    expect(decide(mine()!, RUN_WITHOUT_ASKING)).toBe('ask')
+    await setPermissionRows(mine()!.id, RUN_WITHOUT_ASKING, [])
+  })
+
+  it.each<[string, Partial<PluginAgentDefinition>]>([
+    ["another plugin's context", { context: ['com.other.sky'] }],
+    ['an unknown context', { context: ['nope'] }],
+    ["another plugin's trigger", { triggers: ['com.other.rain'] }],
+    ['a trigger list that is no list', { triggers: 'rain' as never }],
+    ['a limit out of range', { limits: { calls: 6 } }],
+  ])('refuses %s', (_why, over) => {
+    withParts().api.registerAgent(agent(over))
+    expect(mine()).toBeUndefined()
+    expect(warns()).toHaveLength(1)
   })
 })

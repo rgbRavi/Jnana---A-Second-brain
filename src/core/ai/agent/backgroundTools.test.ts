@@ -7,6 +7,7 @@ import type { ToolContext } from './tools'
 import { FatalToolError } from './tools'
 import { makeStagedNoteTool, backgroundTools } from './backgroundTools'
 import { KNOWLEDGE_BASE_CREATOR, agentById, estimateRunTokens } from './agents'
+import { registerTool, type ToolEnv } from './toolRegistry'
 import { createStagedNote } from '../../agentRuns'
 
 vi.mock('../../agentRuns', () => ({ createStagedNote: vi.fn() }))
@@ -86,6 +87,17 @@ describe('backgroundTools web pairing', () => {
     const def = { ...KNOWLEDGE_BASE_CREATOR, tools: ['web_search'] }
     const cfg = { enabled: true, webSearchProvider: 'searxng', webSearchBaseUrl: 'http://x' } as AiConfig
     expect(backgroundTools(def, cfg, target(), 1000).tools.map((t) => t.def.name)).toEqual(['web_search', 'read_page'])
+  })
+})
+
+describe('backgroundTools extras', () => {
+  it("hands the agent's plugin settings to its tools", () => {
+    let seen: ToolEnv | undefined
+    const off = registerTool({ id: 'com.acme.t', label: 'T', summary: 's', source: 'Acme', make: (env) => ((seen = env), null) })
+    const extras = { 'com.acme': { city: 'Goa' } }
+    backgroundTools({ ...KNOWLEDGE_BASE_CREATOR, tools: ['com.acme.t'], extras }, { enabled: true } as AiConfig, target(), 1000)
+    off()
+    expect(seen?.extras).toEqual(extras)
   })
 })
 
