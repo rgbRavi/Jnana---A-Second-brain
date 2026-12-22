@@ -21,14 +21,14 @@ const makeTool = (kind: string) => (env: ToolEnv): AgentTool | null => {
   return {
     def: {
       name: 'create_quiz',
-      description: 'Make a quiz for the user to review. It is only kept once they approve it. from "web" builds the quiz from pages you already read with read_page — pass their URLs in links (up to 5).',
+      description: 'Make a quiz for the user to review. It is only kept once they approve it. from "web" builds the quiz from the pages you read with read_page this run (all of them, up to 5, unless you list some in links).',
       parameters: {
         type: 'object',
         properties: {
           topic: { type: 'string' },
           count: { type: 'integer', minimum: 1, maximum: 20, description: 'number of questions' },
           from: { type: 'string', enum: ['notes', 'knowledge', 'web'], description: "'notes' (default) quizzes the user's notes; 'knowledge' uses general knowledge; 'web' uses pages you read" },
-          links: { type: 'array', items: { type: 'string' }, maxItems: 5, description: "URLs of pages read with read_page (only with from 'web')" },
+          links: { type: 'array', items: { type: ['string', 'number'] }, maxItems: 5, description: "URLs or page numbers of pages read with read_page (only with from 'web'; omit to use all)" },
         },
         required: ['topic'],
       },
@@ -45,9 +45,14 @@ const makeTool = (kind: string) => (env: ToolEnv): AgentTool | null => {
         if (!env.web) return "No quiz made: web search isn't set up for this agent."
         // urlN holds the requested and final url of every page read_page read in this run.
         const read = env.web.state.urlN
-        links = (Array.isArray(a.links) ? a.links : [])
-          .filter((l): l is string => typeof l === 'string' && read.has(normUrl(l) ?? ''))
-          .slice(0, 5)
+        // First url per page number is the requested one; Map order is read order.
+        const byN = new Map<number, string>()
+        for (const [url, num] of read) if (!byN.has(num)) byN.set(num, url)
+        const asked: unknown[] = Array.isArray(a.links) ? a.links : []
+        links = (asked.length === 0
+          ? [...byN.values()]
+          : asked.map((l) => byN.get(Number(l)) ?? (typeof l === 'string' && read.has(normUrl(l) ?? '') ? l : '')).filter(Boolean)
+        ).slice(0, 5)
         if (links.length === 0) return 'No quiz made: read the pages with read_page first, then pass their links.'
       }
       try {

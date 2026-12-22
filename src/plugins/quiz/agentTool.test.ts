@@ -69,6 +69,25 @@ describe('create_quiz', () => {
     await t.run({ topic: 'GATE', from: 'web', links: ['https://A.com/pyq', 'https://b.com/unread'] }, ctx)
     expect(vi.mocked(generateOpenQuiz).mock.calls[0][0]).toEqual({ origin: 'web', topic: 'GATE', links: ['https://A.com/pyq'] })
   })
+  it('uses the pages read this run when no links are given', async () => {
+    vi.mocked(generateOpenQuiz).mockResolvedValue({ questions: [q(1)] } as never)
+    // two read_page calls; the first redirected, so its requested and final url share a number
+    const urlN = new Map([['https://a.com/old', 1], ['https://a.com/new', 1], ['https://b.com/', 2]])
+    const t = findTool('create_quiz')!.make(env({ web: { state: { urlN } } } as never))!
+    await t.run({ topic: 'GATE', from: 'web' }, ctx)
+    await t.run({ topic: 'GATE', from: 'web', links: [] }, ctx)
+    await t.run({ topic: 'GATE', from: 'web', links: [2, '1'] }, ctx)
+    expect(vi.mocked(generateOpenQuiz).mock.calls.map((c) => c[0].links)).toEqual([
+      ['https://a.com/old', 'https://b.com/'],
+      ['https://a.com/old', 'https://b.com/'],
+      ['https://b.com/', 'https://a.com/old'],
+    ])
+  })
+  it('refuses web when nothing was read', async () => {
+    const r = await findTool('create_quiz')!.make(webEnv([]))!.run({ topic: 'GATE', from: 'web' }, ctx)
+    expect(r).toBe('No quiz made: read the pages with read_page first, then pass their links.')
+    expect(generateOpenQuiz).not.toHaveBeenCalled()
+  })
   it('refuses web when no link was read', async () => {
     const t = findTool('create_quiz')!.make(webEnv([]))!
     const r = await t.run({ topic: 'GATE', from: 'web', links: ['https://b.com/unread'] }, ctx)
