@@ -408,9 +408,17 @@ declare namespace Jnana {
   //
   // Ids are local ones matching ^[a-z0-9_-]{1,40}$; Jnana stores them as
   // `<your plugin id>.<id>`. A refused part is logged as a warning, never thrown.
-  // Per plugin: 20 tools, 10 outputs, 10 permissions, 10 agents. Text over its
-  // limit is refused, not cut. Register permissions, then tools, then outputs,
-  // then agents: each may only name what is already registered.
+  // Per plugin: 20 tools, 10 outputs, 10 permissions, 10 agents, 10 limits,
+  // 10 contexts, 10 triggers and 1 editor section. Text over its limit is
+  // refused, not cut. Each part may only name what is already registered, so
+  // register permissions and limits, then tools, then outputs, then contexts,
+  // triggers and the editor section, then agents.
+  //
+  // Older versions of Jnana don't have `registerLimit`, `registerContext`,
+  // `registerTrigger`, `fireTrigger` or `registerEditorSection`: call them as
+  // `ctx.ai?.registerLimit?.(…)`, don't list a part you couldn't register (a tool
+  // naming an unknown limit is refused), and read `run.settings?.` and
+  // `run.budget?.`.
 
   type MaybePromise<T> = T | Promise<T>
   /** How an item is shown on the review card: at most 50 rows, 20,000 characters each. */
@@ -430,6 +438,14 @@ declare namespace Jnana {
      *  Honour it: in the sandbox, a stopped tool that never answers keeps your direct
      *  writes refused until the plugin is turned off and on. */
     signal: AbortSignal
+    /** Your editor section's values on this agent, defaults filled in; `{}` without a section. */
+    settings: Record<string, string | number | boolean>
+    /** The limits this tool lists, counted over the whole run. */
+    budget: {
+      get(limitId: string): Promise<{ used: number; max: number }>
+      /** Counts one use; false once the limit is spent. Throws for a limit the tool doesn't list. */
+      take(limitId: string): Promise<boolean>
+    }
     /** Leave a draft in the review folder. Only for an output this tool makes, at most
      *  1,000,000 characters as JSON. `title` is the one used (a number is added if taken).
      *  While an agent is using your tool, `ctx.notes` and `ctx.media` writes are refused:
@@ -460,6 +476,8 @@ declare namespace Jnana {
      *  acts on, required for a permission with a `targetLabel`. A call without it, over 200
      *  characters, holding control characters, or equal to `*` is refused. */
     permissions?: { id: string; targetArg?: string }[]
+    /** Your own local limit ids. The user sets them on agents that use this tool. */
+    limits?: string[]
     /** One call may take 5 minutes. A result over 16,000 characters is cut. */
     run(args: Record<string, unknown>, run: PluginAgentRun): MaybePromise<string>
   }
@@ -510,7 +528,26 @@ declare namespace Jnana {
     tools: string[]
     /** Your local output ids, or 'jnana.note' etc. */
     outputs?: string[]
-    limits?: { maxSteps?: number; maxNotes?: number; maxSearches?: number; maxReads?: number }
+    /** Also takes your own local limit ids. */
+    limits?: { maxSteps?: number; maxNotes?: number; maxSearches?: number; maxReads?: number; [limitId: string]: number | undefined }
+    /** What it reads before it starts: your local context ids, or `jnana.openNote`,
+     *  `jnana.openFolder`, `jnana.today`. At most 5. */
+    context?: string[]
+    /** What can start it: your local trigger ids, or `jnana.quizFinished`. At most 5. The user
+     *  is still asked before it starts, unless they allowed it to run without asking. */
+    triggers?: string[]
+  }
+
+  /** Something an agent can read before it starts. What it returns is sent to the user's AI
+   *  provider as reference data. */
+  interface PluginAgentContext {
+    id: string
+    /** Up to 40 characters. */
+    label: string
+    /** Up to 120 characters. */
+    summary: string
+    /** '' = nothing to add. Has 10 seconds; text past 16,000 characters is cut. */
+    collect(run: Pick<PluginAgentRun, 'vaultId' | 'notes' | 'signal' | 'settings'>): MaybePromise<string>
   }
 
   /** Requires the `ai` permission. Plugin ids starting `jnana.` are refused it.
@@ -522,7 +559,22 @@ declare namespace Jnana {
     registerTool(tool: PluginAgentTool): void
     registerPermission(p: PluginAgentPermission): void
     registerOutput(output: PluginAgentOutput): void
-    /** Register its tools and outputs first. */
+    /** A number the user sets per agent: whole numbers, 0 to 10,000, `min <= default <= max`.
+     *  `label` up to 40 characters, `unit` up to 20. Register it before the tools that list it. */
+    registerLimit(l: { id: string; label: string; min: number; max: number; default: number; unit?: string }): void
+    registerContext(c: PluginAgentContext): void
+    /** Something that can start an agent. `label` (up to 40 characters) completes
+     *  "Coach can start now: …"; `summary` is up to 120. Users turn it on for their own agents;
+     *  an agent of yours may list it too. */
+    registerTrigger(t: { id: string; label: string; summary: string }): void
+    /** Say that one of your triggers happened. `text` is sent to the user's AI provider as
+     *  reference data, cut at 16,000 characters. Ignored while an agent is using your plugin. */
+    fireTrigger(id: string, payload?: { text?: string }): void
+    /** Your own settings on an agent, read back as `run.settings`. One section per plugin, 1 to 12
+     *  fields; `title` up to 40 characters. The values are saved with the agent and **exported
+     *  with it, so never ask for a key or password here**. */
+    registerEditorSection(s: { title: string; fields: PluginSettingField[] }): void
+    /** Register its other parts first. */
     registerAgent(agent: PluginAgentDefinition): void
   }
 

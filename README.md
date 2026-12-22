@@ -277,6 +277,9 @@ through Rust to only the host you configured.
   sandboxed plugin can be held to that), and an agent whose tool isn't available refuses to run and
   names it
   ([sample](examples/sample-agent-plugin/))
+- **Agents that read and start by themselves** — an agent can read things first, such as the note
+  you last had open, before it begins. You can also let it start by itself, for example when you
+  finish a quiz; it asks first unless you have set it to run without asking
 - **A real sandbox** — a plugin can declare `"runtime": "worker"` and run in a Web Worker with no
   DOM, no file access and no network of its own: every capability is answered by Jnana, and one it
   wasn't granted is refused rather than quietly missing. These carry a **Sandboxed** badge, and you
