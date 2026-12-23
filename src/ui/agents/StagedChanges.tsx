@@ -59,13 +59,13 @@ function ChangeRow({ item, change, note, name, blocked, approving, onDone }: Row
   const fit = note && !note.kind ? fitChange(note.content, change) : null
   const problem = !note ? NOTE_GONE : !fit || fit.state === 'outdated' ? OUTDATED : null
 
-  // The text around the change, from the note as it is now.
+  // The rest of the line the change is on, from the note as it is now.
   let before = ''
   let after = ''
   if (note && fit?.state === 'fits') {
     const { at, from, to } = fit.edit
-    before = lastOf(note.content.slice(0, at))
-    after = firstOf(note.content.slice(at + from.length))
+    before = lastOf(note.content.slice(0, at).split('\n').pop() ?? '')
+    after = firstOf(note.content.slice(at + from.length).split('\n', 1)[0])
     if (!find) before += to.slice(0, to.length - replace.length)
   }
   const part = changedPart(find, replace)

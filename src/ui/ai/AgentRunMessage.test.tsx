@@ -124,7 +124,7 @@ describe('AgentRunMessage: approved changes', () => {
     expect(screen.getByText('1686 → 1687')).toBeTruthy()
     expect(screen.getByText('Added: More')).toBeTruthy()
     // hidden characters spelled out, line breaks as spaces, 40 characters, the emoji kept whole
-    expect(group().textContent).toContain(`a b\\u{200B} ${'x'.repeat(28)} → z`)
+    expect(group().textContent).toContain(`a b\\u{200B} ${'x'.repeat(28)}… → z`)
     expect(screen.getAllByRole('button', { name: 'Undo change to Newton' })).toHaveLength(2)
     fireEvent.click(screen.getAllByRole('button', { name: 'Open Newton' })[0])
     expect(open).toHaveBeenCalledWith(m.notes[0])
