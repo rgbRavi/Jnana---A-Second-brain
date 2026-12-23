@@ -1077,6 +1077,34 @@ pub fn set_agent_permissions(
     tx.commit()
 }
 
+// ── Form-made agent tools (same row shape as agents) ─────────────────────────
+
+pub fn list_user_tools(conn: &Connection) -> Result<Vec<AgentDefRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, definition, created_at, updated_at FROM ai_tools ORDER BY created_at",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(AgentDefRow { id: r.get(0)?, definition: r.get(1)?, created_at: r.get(2)?, updated_at: r.get(3)? })
+    })?;
+    rows.collect()
+}
+
+pub fn upsert_user_tool(conn: &Connection, t: &AgentDefRow) -> Result<()> {
+    conn.execute(
+        "INSERT INTO ai_tools (id, definition, created_at, updated_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(id) DO UPDATE SET definition = excluded.definition, updated_at = excluded.updated_at",
+        params![t.id, t.definition, t.created_at, t.updated_at],
+    )?;
+    Ok(())
+}
+
+/// Deletes the tool and every agent's permission answers for it.
+pub fn delete_user_tool(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute("DELETE FROM agent_permissions WHERE permission_id = ?1", params![id])?;
+    conn.execute("DELETE FROM ai_tools WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
 /// Runs still queued/running at startup were cut off by the app closing.
 pub fn mark_interrupted_runs(conn: &Connection, now: i64) -> Result<usize> {
     conn.execute(
@@ -2552,6 +2580,21 @@ mod tests {
         let rows = list_agent_permissions(&conn).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].agent_id, "a2");
+    }
+
+    #[test]
+    fn delete_user_tool_removes_only_its_permission_rows() {
+        let mut conn = setup_db();
+        let tool = AgentDefRow { id: "mytool:a".into(), definition: "{}".into(), created_at: 1, updated_at: 1 };
+        upsert_user_tool(&conn, &tool).unwrap();
+        set_agent_permissions(&mut conn, "a1", "mytool:a", &[entry("*", "allow")]).unwrap();
+        set_agent_permissions(&mut conn, "a2", "mytool:a", &[entry("*", "refuse")]).unwrap();
+        set_agent_permissions(&mut conn, "a1", "mytool:b", &[entry("*", "allow")]).unwrap();
+        delete_user_tool(&conn, "mytool:a").unwrap();
+        assert!(list_user_tools(&conn).unwrap().is_empty());
+        let rows = list_agent_permissions(&conn).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].permission_id, "mytool:b");
     }
 
     #[test]

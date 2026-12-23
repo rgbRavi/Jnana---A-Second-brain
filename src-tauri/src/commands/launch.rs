@@ -72,7 +72,7 @@ fn network_or_device(path: &str) -> bool {
     matches!((c.next(), c.next()), (Some('\\' | '/'), Some('\\' | '/')))
 }
 
-fn canonical(path: &str) -> Result<PathBuf, String> {
+pub(crate) fn canonical(path: &str) -> Result<PathBuf, String> {
     let path = path.trim();
     if network_or_device(path) {
         return Err(NOT_LOCAL.into());
