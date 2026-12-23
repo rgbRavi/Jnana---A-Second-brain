@@ -196,10 +196,22 @@ fn kept(stream: &Kept) -> (String, bool) {
     (text, cut)
 }
 
+/// What follows `Options:` wherever the user reads them. One numbered line each: an option
+/// can't pass itself off as the lines around it.
+pub(crate) fn option_lines(args: &[String]) -> String {
+    if args.is_empty() {
+        return "\n  none".into();
+    }
+    args.iter()
+        .enumerate()
+        .map(|(i, arg)| format!("\n  {}. {}", i + 1, if arg.is_empty() { "(empty)" } else { arg }))
+        .collect()
+}
+
 pub(crate) fn preview_program(a: &ProgramAction, input: &str) -> String {
-    let options = if a.args.is_empty() { "none".to_string() } else { a.args.join(" ") };
+    let options = option_lines(&a.args);
     let folder = if a.folder.is_empty() { "Jnana's own folder" } else { &a.folder };
-    format!("Program: {}\nOptions: {options}\nFolder: {folder}\n\nInput:\n{input}", a.program)
+    format!("Program: {}\nOptions:{options}\nFolder: {folder}\n\nInput:\n{input}", a.program)
 }
 
 /// The program and options to fill in for a file the user picked.
@@ -549,10 +561,10 @@ mod tests {
             input: InputMode::Json,
             timeout_sec: 1,
         };
-        assert_eq!(preview_program(&a, "{\"q\":1}"), "Program: C:\\p.exe\nOptions: -a b c\nFolder: C:\\f\n\nInput:\n{\"q\":1}");
+        assert_eq!(preview_program(&a, "{\"q\":1}"), "Program: C:\\p.exe\nOptions:\n  1. -a\n  2. b c\nFolder: C:\\f\n\nInput:\n{\"q\":1}");
         a.args.clear();
         a.folder.clear();
-        assert_eq!(preview_program(&a, "x"), "Program: C:\\p.exe\nOptions: none\nFolder: Jnana's own folder\n\nInput:\nx");
+        assert_eq!(preview_program(&a, "x"), "Program: C:\\p.exe\nOptions:\n  none\nFolder: Jnana's own folder\n\nInput:\nx");
     }
 
     fn resolved(path: &str, search: &Path) -> (String, Vec<String>) {

@@ -441,16 +441,7 @@ fn same_kind(old: Option<&AgentDefRow>, new: &ToolDef) -> Result<(), String> {
 }
 
 fn confirm_text(a: &ProgramAction) -> String {
-    // One numbered line each: an option can't pass itself off as the lines around it.
-    let mut options: String = a
-        .args
-        .iter()
-        .enumerate()
-        .map(|(i, arg)| format!("\n  {}. {}", i + 1, if arg.is_empty() { "(empty)" } else { arg }))
-        .collect();
-    if options.is_empty() {
-        options = "\n  none".into();
-    }
+    let options = user_tool_program::option_lines(&a.args);
     let folder = if a.folder.is_empty() { "Jnana's own folder" } else { &a.folder };
     format!(
         "Your agents will be able to run this program when you allow it in Jnana. It can do anything you can do on this computer.\n\nProgram: {}\nOptions:{options}\nFolder: {folder}",
