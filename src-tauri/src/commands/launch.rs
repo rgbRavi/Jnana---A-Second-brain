@@ -17,7 +17,7 @@ const BANNED_EXT: &[&str] = &[
     "com", "exe", "bat", "cmd", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msc", "cpl",
     // plan list
     "lnk", "url", "ps1", "hta", "msi", "reg", "scr", "jar",
-    "sh", "command", "app", "desktop", "py", "pl", "rb",
+    "sh", "command", "app", "desktop", "py", "pl", "rb", "mjs", "cjs",
     // other Windows launchers and installers
     "pif", "msp", "mst", "psm1", "psd1", "pyw", "chm", "inf", "scf", "website", "application",
     "appref-ms", "settingcontent-ms", "diagcab", "appx", "appxbundle", "msix", "msixbundle",
@@ -72,7 +72,7 @@ fn network_or_device(path: &str) -> bool {
     matches!((c.next(), c.next()), (Some('\\' | '/'), Some('\\' | '/')))
 }
 
-fn canonical(path: &str) -> Result<PathBuf, String> {
+pub(crate) fn canonical(path: &str) -> Result<PathBuf, String> {
     let path = path.trim();
     if network_or_device(path) {
         return Err(NOT_LOCAL.into());
@@ -283,6 +283,10 @@ fn unsafe_name(name: &str) -> bool {
 /// Where an agent may save a file: an existing local folder (canonicalised, so `..` and links in
 /// the folder are resolved) plus a plain file name that isn't a program, script or link.
 fn check_save(path: &str) -> Result<SavePath, String> {
+    check_save_in(&crate::db::data_dir(), path)
+}
+
+fn check_save_in(data: &Path, path: &str) -> Result<SavePath, String> {
     let path = path.trim();
     if network_or_device(path) {
         return Err(NOT_LOCAL.into());
@@ -305,6 +309,7 @@ fn check_save(path: &str) -> Result<SavePath, String> {
         return Err(NO_SAVE.into());
     }
     let file = PathBuf::from(strip_verbatim(&dir)).join(name);
+    crate::db::check_outside(data, &file)?;
     if banned_ext(&file) {
         return Err(NO_SAVE.into());
     }
@@ -507,7 +512,7 @@ mod tests {
     #[test]
     fn launch_refuses_programs_scripts_and_shortcuts() {
         let d = tmp("ext");
-        for n in ["x.exe", "x.BAT", "x.lnk", "x.ps1", "x.cmd", "x.sh", "x.py", "x.url", "x.dll", "x.{645FF040-5081-101B-9F08-00AA002F954E}"] {
+        for n in ["x.exe", "x.BAT", "x.lnk", "x.ps1", "x.cmd", "x.sh", "x.py", "x.mjs", "x.CJS", "x.url", "x.dll", "x.{645FF040-5081-101B-9F08-00AA002F954E}"] {
             assert_eq!(check_openable(&touch(&d.join(n))), Err(NO.into()), "{n}");
         }
         assert!(check_openable(&touch(&d.join("notes.md"))).is_ok());
@@ -889,5 +894,16 @@ mod tests {
         // not an .exe, or missing
         assert!(check_launch(&note, None).is_err());
         assert!(check_launch(&d.join("gone.exe").to_string_lossy(), None).is_err());
+    }
+
+    #[test]
+    fn save_and_undo_refuse_the_data_folder() {
+        let f = crate::db::DataDirFixture::new();
+        let mut paths = f.inside();
+        paths.push(f.link().join("agent_tools.json").to_string_lossy().into_owned());
+        for path in paths {
+            assert_eq!(check_save_in(&f.1, &path), Err(crate::db::DATA_FOLDER.into()), "{path}");
+        }
+        assert!(check_save_in(&f.1, &at(&f.2, "a.txt")).is_ok());
     }
 }

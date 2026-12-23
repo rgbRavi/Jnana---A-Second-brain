@@ -68,6 +68,12 @@ export async function pickApp(): Promise<{ path: string; name: string } | null> 
   return { path, name: (path.split(/[\\/]/).pop() ?? path).replace(/\.(exe|app)$/i, '') }
 }
 
+/** Let the user pick any file (a program or script for a tool); null if they cancel. */
+export async function pickFile(): Promise<string | null> {
+  const picked = await open({ multiple: false })
+  return typeof picked === 'string' ? picked : null
+}
+
 /** Let the user pick a folder; null if they cancel. */
 export async function pickFolder(): Promise<string | null> {
   const picked = await open({ multiple: false, directory: true })

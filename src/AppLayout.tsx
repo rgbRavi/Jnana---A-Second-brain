@@ -10,6 +10,7 @@ import { requestChatAction } from "./hooks/useChatHistory";
 import { goToAiMode } from "./hooks/aiNav";
 import { initRunManager } from "./core/ai/agent/runManager";
 import { loadAgents } from "./core/ai/agent/agentStore";
+import { loadUserTools } from "./core/ai/agent/userTools";
 import { runReviewSweep } from "./core/agentRuns";
 import { installCloseGuard } from "./core/closeGuard";
 import { foldLegacyRulesOnce } from "./core/aiRules";
@@ -22,6 +23,7 @@ import { RightRail } from "./ui/rail/RightRail";
 import { Toaster } from "./ui/Toaster";
 import { DialogHost } from "./ui/DialogHost";
 import { AgentEditorHost } from "./ui/agents/AgentEditor";
+import { ToolEditorHost } from "./ui/agents/ToolEditor";
 import { installAutoStart } from "./ui/agents/autoStart";
 import { CommandPalette } from "./ui/CommandPalette";
 import { PdfRefViewerHost } from "./ui/PdfRefViewerHost";
@@ -125,6 +127,7 @@ function AppInner() {
     useEffect(() => {
         void initRunManager().catch((e) => log.error('Agent run manager init failed', e))
         void loadAgents().catch((e) => log.error("Agent store load failed", e))
+        void loadUserTools().catch((e) => log.error("Tool store load failed", e))
         void runReviewSweep()
         const t = window.setInterval(() => void runReviewSweep(), 86_400_000)
         return () => window.clearInterval(t)
@@ -318,6 +321,7 @@ function AppInner() {
             <Toaster />
             <DialogHost />
             <AgentEditorHost />
+            <ToolEditorHost />
             <ThemeStudioOverlay />
             <OnboardingOverlay />
         </div>

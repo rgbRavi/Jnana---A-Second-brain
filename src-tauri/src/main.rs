@@ -31,6 +31,7 @@ use commands::notes::*;
 use commands::plugins::*;
 use commands::plugin_loader::*;
 use commands::themes::*;
+use commands::user_tools::*;
 use commands::vaults::*;
 use commands::web::*;
 use commands::web_search::*;
@@ -191,6 +192,9 @@ fn main() {
         .manage(AiState(Mutex::new(load_config_from_disk())))
         // Cancellation flags for in-flight streaming chat requests.
         .manage(StreamCancels::default())
+        // Form-made agent tools: keys and allowed programs, and the calls now running.
+        .manage(ToolFileState(Mutex::new(load_tool_file(&db::data_dir()))))
+        .manage(ToolCalls::default())
         // Initialize the database after the logger is installed so migrations and
         // any staged restore-swap are logged. Shared with all commands via state.
         .setup(move |app| {
@@ -443,6 +447,14 @@ fn main() {
             delete_agent,
             list_agent_permissions,
             set_agent_permissions,
+            list_user_tools,
+            save_user_tool,
+            delete_user_tool,
+            set_user_tool_key,
+            run_user_tool,
+            preview_user_tool,
+            stop_user_tool,
+            resolve_program,
             set_conversation_agent,
             list_apps,
             resolve_open_path,

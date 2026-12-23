@@ -445,7 +445,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
                         <SettingToggle
                           checked
                           onChange={() => toggleTool(name, false)}
-                          label={<>{name}<span className={styles.badge}>Not available</span></>}
+                          label={<>{name.startsWith('mytool:') ? 'A tool that was deleted' : name}<span className={styles.badge}>Not available</span></>}
                         />
                       </div>
                     ))}

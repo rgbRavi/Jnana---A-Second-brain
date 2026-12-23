@@ -5,7 +5,7 @@ pub mod queries;
 pub mod schema;
 
 use rusqlite::{Connection, Result};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// Type alias used everywhere for Tauri managed state.
@@ -23,6 +23,34 @@ pub fn assets_dir() -> PathBuf {
 /// Root for installed third-party plugins — one subfolder per plugin id (v-loader).
 pub fn plugins_dir() -> PathBuf {
     data_dir().join("plugins")
+}
+
+pub const DATA_FOLDER: &str = "Jnana's own data folder can't be used for that.";
+
+/// Refuses to write into `data` (database, keys, allowed programs). Code in the window picks
+/// these paths, so a save dialog having been shown can't be assumed. Canonical forms are
+/// compared, ignoring case, so `..`, links and other spellings don't get round it.
+pub fn check_outside(data: &Path, target: &Path) -> Result<(), String> {
+    let parent = target.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let mut real = Vec::new();
+    if let (Ok(dir), Some(name)) = (parent.canonicalize(), target.file_name()) {
+        real.push(dir.join(name));
+    }
+    real.extend(target.canonicalize());
+    let lower = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+    let data = data.canonicalize().ok().map(|d| lower(&d));
+    let inside = real.iter().any(|p| {
+        data.as_ref().is_some_and(|d| lower(p).starts_with(d))
+            // A share (`\\localhost\C$\…`) is another name for the same folder, which no string
+            // comparison sees; the database in it gives it away.
+            || (p.to_string_lossy().starts_with(r"\\?\UNC\")
+                && p.ancestors().skip(1).any(|a| a.join("jnana.db").is_file()))
+    });
+    // A link to nowhere can't be resolved, and writing would create whatever it points at.
+    if inside || (target.is_symlink() && target.canonicalize().is_err()) {
+        return Err(DATA_FOLDER.into());
+    }
+    Ok(())
 }
 
 /// True when `name` is a plain asset filename that cannot escape `assets_dir()`.
@@ -201,6 +229,67 @@ fn snapshot_pre_migration(
     Ok(())
 }
 
+/// A temp "data folder" holding the two files worth protecting, beside an outside folder.
+#[cfg(test)]
+pub(crate) struct DataDirFixture(pub PathBuf, pub PathBuf, pub PathBuf);
+
+#[cfg(test)]
+impl DataDirFixture {
+    /// (root, data, outside)
+    pub fn new() -> Self {
+        let root = std::env::temp_dir().join(format!("jnana-guard-{}", uuid::Uuid::new_v4()));
+        let (data, outside) = (root.join("JnanaData"), root.join("outside"));
+        std::fs::create_dir_all(data.join("assets")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(data.join("agent_tools.json"), "{}").unwrap();
+        std::fs::write(data.join("jnana.db"), "db").unwrap();
+        DataDirFixture(root, data, outside)
+    }
+
+    /// Ways of naming a file in the data folder.
+    pub fn inside(&self) -> Vec<String> {
+        let data = self.1.to_string_lossy().into_owned();
+        let sep = std::path::MAIN_SEPARATOR;
+        let mut all = vec![
+            format!("{data}{sep}agent_tools.json"),
+            format!("{data}{sep}new-file.txt"),
+            format!("{data}{sep}assets{sep}new-file.txt"),
+            format!("{}{sep}..{sep}JnanaData{sep}agent_tools.json", self.2.to_string_lossy()),
+        ];
+        if cfg!(windows) {
+            all.push(format!("{}\\agent_tools.json", data.to_uppercase()));
+            all.push(format!("{}/AGENT_TOOLS.JSON", data.replace('\\', "/")));
+        }
+        all
+    }
+
+    /// A folder link outside that points at the data folder (a junction needs no privilege).
+    pub fn link(&self) -> PathBuf {
+        let link = self.2.join("link");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&self.1, &link).unwrap();
+        #[cfg(windows)]
+        assert!(std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(&link)
+            .arg(&self.1)
+            .output()
+            .unwrap()
+            .status
+            .success());
+        link
+    }
+}
+
+#[cfg(test)]
+impl Drop for DataDirFixture {
+    fn drop(&mut self) {
+        // Remove the link itself first, so nothing is followed.
+        let _ = std::fs::remove_dir(self.2.join("link"));
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,5 +383,50 @@ mod tests {
 
         drop(conn);
         let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    #[test]
+    fn the_data_folder_cannot_be_named_as_a_target() {
+        let f = DataDirFixture::new();
+        for path in f.inside() {
+            assert_eq!(check_outside(&f.1, Path::new(&path)), Err(DATA_FOLDER.into()), "{path}");
+        }
+        for path in [f.2.join("a.txt"), f.0.join("JnanaData-export.txt")] {
+            assert_eq!(check_outside(&f.1, &path), Ok(()), "{}", path.display());
+        }
+        let through = f.link().join("agent_tools.json");
+        assert_eq!(check_outside(&f.1, &through), Err(DATA_FOLDER.into()));
+    }
+
+    #[test]
+    fn a_file_link_into_the_data_folder_is_refused() {
+        let f = DataDirFixture::new();
+        for (name, target) in [("to-file", f.1.join("agent_tools.json")), ("dangling", f.1.join("not-yet"))] {
+            let link = f.2.join(name);
+            #[cfg(unix)]
+            let made = std::os::unix::fs::symlink(&target, &link);
+            #[cfg(windows)]
+            let made = std::os::windows::fs::symlink_file(&target, &link);
+            // Windows without Developer Mode can't create file links, and neither can the app.
+            if made.is_ok() {
+                assert_eq!(check_outside(&f.1, &link), Err(DATA_FOLDER.into()), "{name}");
+            }
+        }
+    }
+
+    /// `\\localhost\C$\…` is another name for the same folder.
+    #[cfg(windows)]
+    #[test]
+    fn a_share_pointing_into_the_data_folder_is_refused() {
+        let f = DataDirFixture::new();
+        let data = f.1.to_string_lossy();
+        let Some((drive, rest)) = data.split_once(':') else { return };
+        let share = PathBuf::from(format!(r"\\localhost\{drive}${rest}"));
+        if !share.is_dir() {
+            return; // no access to the drive's admin share here
+        }
+        for path in [share.join("agent_tools.json"), share.join("assets").join("new.txt")] {
+            assert_eq!(check_outside(&f.1, &path), Err(DATA_FOLDER.into()), "{}", path.display());
+        }
     }
 }

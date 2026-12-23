@@ -36,6 +36,7 @@ const MIGRATIONS: &[(i32, fn(&Connection) -> Result<()>)] = &[
     (27, migrate_v27),
     (28, migrate_v28),
     (29, migrate_v29),
+    (30, migrate_v30),
 ];
 
 /// Stable id of the auto-seeded default vault (migrate_v14). Existing notes and
@@ -47,7 +48,7 @@ pub const DEFAULT_VAULT_ID: &str = "vault-default";
 /// `MIGRATIONS` via a `debug_assert` in `run_migrations`, and used by `init_db` to
 /// decide whether an existing DB is about to be upgraded (and so should be
 /// snapshotted first). Bump this when you add a `migrate_vN`.
-pub const LATEST_VERSION: i32 = 29;
+pub const LATEST_VERSION: i32 = 30;
 
 /// Run all pending migrations in order.
 /// This is safe to call on every app launch — it only applies new migrations.
@@ -856,6 +857,20 @@ fn migrate_v29(conn: &Connection) -> Result<()> {
     )
 }
 
+/// V30: agent tools made with a form. `definition` is JSON; keys and program
+/// confirmations live outside the database (see commands/user_tools.rs).
+fn migrate_v30(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE ai_tools (
+            id TEXT PRIMARY KEY,
+            definition TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+        INSERT INTO schema_version VALUES (30);",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -873,7 +888,7 @@ mod tests {
             .query_row("SELECT MAX(version) FROM schema_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(version, LATEST_VERSION);
-        assert_eq!(LATEST_VERSION, 29);
+        assert_eq!(LATEST_VERSION, 30);
 
         // ai_rules + ai_project_rules exist
         let n: i64 = conn
@@ -913,6 +928,10 @@ mod tests {
         assert!(tables.contains(&"agent_runs".to_string()));
         assert!(tables.contains(&"staged_items".to_string()));
         assert!(tables.contains(&"ai_agents".to_string()));
+        assert!(
+            conn.prepare("SELECT id, definition, created_at, updated_at FROM ai_tools LIMIT 0").is_ok(),
+            "ai_tools table should exist"
+        );
         assert!(tables.contains(&"agent_permissions".to_string()));
         assert!(!tables.contains(&"agent_grants".to_string()));
         assert!(tables.contains(&"attachment_text".to_string()));

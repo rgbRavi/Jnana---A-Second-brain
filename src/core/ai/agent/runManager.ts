@@ -297,9 +297,11 @@ function makePermit(id: string, current: Current, signal: AbortSignal, asked: Se
     const fp = permissionFingerprint(now, req.permissionId)
     // Changed while the card was open (its plugin went off or was updated): allow once, store nothing.
     if (choice === 'always' && fp === asking) {
-      const key = req.target?.key ?? '*'
+      // Unscoped: the card may show a target, but the answer is about the permission itself.
+      const target = findPermission(req.permissionId)?.scoped === false ? undefined : req.target
+      const key = target?.key ?? '*'
       const kept = permissionRows(now.id, req.permissionId).filter((r) => r.fingerprint === fp && r.target !== key)
-      await setPermissionRows(now.id, req.permissionId, [...kept, { target: key, label: req.target?.label ?? '', decision: 'allow', fingerprint: fp }])
+      await setPermissionRows(now.id, req.permissionId, [...kept, { target: key, label: target?.label ?? '', decision: 'allow', fingerprint: fp }])
     }
     return 'allow'
   }
@@ -394,7 +396,11 @@ async function execute(id: string): Promise<void> {
     const have = new Set(listTools().map(toolKey))
     const missing = def.tools.filter((t) => !have.has(t))
     if (missing.length) {
-      throw new Error(`This agent uses a tool that isn't available: ${missing.join(', ')}. Turn on the plugin it comes from, or edit the agent and switch the tool off.`)
+      // a form-made tool that is gone was deleted: its id means nothing to the user, and no plugin brings it back
+      const other = missing.filter((t) => !t.startsWith('mytool:'))
+      if (!other.length) throw new Error('This agent uses a tool that was deleted. Edit the agent and switch the tool off.')
+      const deleted = other.length < missing.length ? ' It also uses a tool that was deleted.' : ''
+      throw new Error(`This agent uses a tool that isn't available: ${other.join(', ')}. Turn on the plugin it comes from, or edit the agent and switch the tool off.${deleted}`)
     }
     const config = await loadAiConfig()
     if (!config.enabled) throw new Error('AI is turned off. Turn it on in Settings → AI.')

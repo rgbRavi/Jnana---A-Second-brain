@@ -27,7 +27,7 @@ const targetRef = vi.hoisted(() => ({ v: undefined as unknown }))
 vi.mock('./run', () => ({ runAgent: m.runAgent }))
 vi.mock('./backgroundTools', () => ({
   backgroundTools: (d: { id: string; tools: string[] }, _c: unknown, t: StagedNoteTarget, _w: unknown, permit: ToolEnv['permit'], agents: Pick<ToolEnv, 'startAgent' | 'startAgentBlocked'>, signal?: AbortSignal, files?: Pick<ToolEnv, 'runId' | 'onFileSaved'>) => (targetRef.v = t, permitRef.v = permit, filesRef.v = files, {
-    tools: buildTools(d.tools.includes('start_agent') ? ['start_agent'] : ['test.open'], { mode: 'agent', agentId: d.id, config: {} as never, permit, signal, ...agents }),
+    tools: buildTools(d.tools.includes('start_agent') ? ['start_agent'] : d.tools.some((k) => k.startsWith('mytool:')) ? d.tools : ['test.open'], { mode: 'agent', agentId: d.id, config: {} as never, permit, signal, ...agents }),
     systemExtra: '',
   }),
 }))
@@ -52,6 +52,8 @@ vi.mock('../../apps', async (orig) => ({ ...(await orig<object>()), deleteFileBa
 vi.mock('../../ipc', () => ({ invoke: vi.fn().mockResolvedValue(undefined) }))
 
 import { buildTools, registerTool, type ToolEnv } from './toolRegistry'
+import { deleteUserTool, loadUserTools, saveUserTool, type UserTool } from './userTools'
+import { invoke as ipc } from '../../ipc'
 import { registerPermission } from './permissions'
 import * as perms from './agentPermissions'
 import { saveUserAgent, setGranted } from './agentStore'
@@ -507,6 +509,77 @@ describe('runManager', () => {
       expect(run(id2).status).toBe('done')
     })
 
+    it('a permission that is not scoped is remembered for any target', async () => {
+      m.runAgent.mockImplementation(async () => {
+        await permitRef.v!({ permissionId: 'test.perm', action: 'open VS Code', target: { key: 'one', label: 'One' } })
+        return { answer: 'ok', steps: [], proposals: [], reasoning: '' }
+      })
+      const r = await launchRun(KB, 'p', 'v', C)
+      await flush()
+      await answer(r.id, 'always')
+      await flush()
+      expect(perms.permissionRows(KB, 'test.perm')).toEqual([expect.objectContaining({ target: '*', label: '', decision: 'allow' })])
+    })
+
+    describe('a form-made tool', () => {
+      const TOOL: UserTool = {
+        id: 'mytool:1', version: 1, name: 'Ping', description: 'Pings.', fields: [],
+        action: { kind: 'web', method: 'GET', url: 'https://a.org/ping', headers: [], body: '', local: false },
+      }
+      const row = (t: UserTool) => ({ id: t.id, definition: JSON.stringify(t), createdAt: 1, updatedAt: 1, hasKey: false, confirmed: true })
+      const U: AgentDefinition = {
+        id: 'user:P', version: 1, source: 'user', name: 'Pinger', icon: 'Bot', description: '', instructions: 'x',
+        tools: ['mytool:1'], scope: 'optional', outputs: [], runs: ['chat', 'background'], limits: { maxSteps: 10 },
+      }
+      const invoked = () => vi.mocked(ipc).mock.calls.map((c) => c[0])
+      beforeEach(async () => {
+        vi.mocked(ipc).mockImplementation((async (cmd: string, args: { definition: string }) =>
+          cmd === 'list_user_tools' ? [row(TOOL)]
+          : cmd === 'save_user_tool' ? row(JSON.parse(args.definition))
+          : cmd === 'preview_user_tool' ? 'GET https://a.org/ping'
+          : cmd === 'run_user_tool' ? { ok: true, status: 'HTTP 200', text: 'pong', cut: false }
+          : undefined) as never)
+        await loadUserTools()
+        await saveUserAgent(U)
+        m.runAgent.mockImplementation((_c: unknown, _p: unknown, _h: unknown, _n: unknown, opts: never) => callTool(opts))
+      })
+      afterEach(async () => {
+        await deleteUserTool('mytool:1')
+        vi.mocked(ipc).mockReset().mockResolvedValue(undefined)
+      })
+      const startU = async () => {
+        const r = await launchRun(U.id, 'p', 'v', C)
+        await vi.waitFor(() => expect(['waiting', 'done']).toContain(run(r.id).status))
+        return r.id
+      }
+      const done = (id: string) => vi.waitFor(() => expect(run(id).status).toBe('done'))
+
+      it('"Always allow" is stored for any target and the next run does not ask', async () => {
+        const id = await startU()
+        expect(run(id).ask).toMatchObject({ action: 'call a.org (Ping)', canAlways: true, target: { preview: { text: 'GET https://a.org/ping' } } })
+        await answer(id, 'always')
+        await done(id)
+        expect(perms.permissionRows(U.id, 'mytool:1')).toEqual([expect.objectContaining({ target: '*', decision: 'allow' })])
+        expect(perms.decide(U, 'mytool:1')).toBe('allow')
+        await done(await startU())
+        expect(lastToolResult.v).toContain('pong')
+      })
+
+      it.each([
+        ['edited', () => saveUserTool({ ...TOOL, description: 'Deletes.' })],
+        ['deleted', () => deleteUserTool('mytool:1')],
+      ])('%s while its card is open: the old version never runs', async (_, change) => {
+        const id = await startU()
+        expect(run(id).status).toBe('waiting')
+        await change()
+        await answer(id, 'always')
+        await done(id)
+        expect(lastToolResult.v).toBe('This tool changed. Try again.')
+        expect(invoked()).not.toContain('run_user_tool')
+        expect(perms.permissionRows(U.id, 'mytool:1')).toEqual([])
+      })
+    })
+
     it('"deny" returns the declined message', async () => {
       const id = await start()
       await answer(id, 'deny')
@@ -617,6 +690,8 @@ describe('runManager', () => {
       })
 
       it('"always" keeps a refuse-all row and turns only the asked entry into allow', async () => {
+        offs.shift()!() // named entries belong to a scoped permission
+        offs.push(registerPermission({ id: 'test.perm', label: 'Open', scoped: true, describe: () => 'open VS Code' }))
         const fp = perms.permissionFingerprint(U, 'test.perm')
         await perms.setPermissionRows(U.id, 'test.perm', [
           { target: '*', label: '', decision: 'refuse', fingerprint: fp },
@@ -689,6 +764,12 @@ describe('runManager', () => {
       const r = await finish(['test.open', 'com.acme.weather.forecast'])
       expect(r).toMatchObject({ status: 'failed', error: why('com.acme.weather.forecast') })
       expect(m.runAgent).not.toHaveBeenCalled()
+    })
+
+    it('calls a deleted form-made tool that, without its id or the plugin advice', async () => {
+      const id = 'mytool:0b9f6c1e-1111-4222-8333-444455556666'
+      expect((await finish([id])).error).toBe('This agent uses a tool that was deleted. Edit the agent and switch the tool off.')
+      expect((await finish([id, 'a.one'])).error).toBe(`${why('a.one')} It also uses a tool that was deleted.`)
     })
 
     it('names every missing tool', async () => {

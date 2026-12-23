@@ -1,0 +1,47 @@
+/* The rest of the form uses AgentEditor.module.css. */
+
+.start {
+  align-self: flex-start;
+}
+
+.code,
+.result {
+  font-family: var(--font-mono);
+}
+
+.input {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.warning {
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--text-2);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
+}
+
+.error {
+  font-size: 0.8rem;
+  color: var(--danger);
+}
+
+.result {
+  margin: var(--space-xs) 0 0;
+  max-height: 14rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: var(--space-sm);
+  font-size: 0.78rem;
+  color: var(--text-1);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
