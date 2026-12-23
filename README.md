@@ -277,6 +277,11 @@ through Rust to only the host you configured.
   sandboxed plugin can be held to that), and an agent whose tool isn't available refuses to run and
   names it
   ([sample](examples/sample-agent-plugin/))
+- **Make your own agent tools without code** — fill in a form to give agents a new ability: call a web
+  service, or run a program you choose. The agent only fills in the blanks and never picks the site or
+  the program; each tool asks before it runs unless you allow it for that agent. Keys stay on your
+  computer and are left out of backups and exports. AI can draft a tool, and tools can be exported and
+  imported
 - **Agents that read and start by themselves** — an agent can read things first, such as the note
   you last had open, before it begins. You can also let it start by itself, for example when you
   finish a quiz; it asks first unless you have set it to run without asking
