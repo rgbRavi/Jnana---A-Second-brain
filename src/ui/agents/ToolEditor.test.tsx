@@ -4,7 +4,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 
-const m = vi.hoisted(() => ({ invoke: vi.fn(), confirm: vi.fn(), open: vi.fn() }))
+const m = vi.hoisted(() => ({ invoke: vi.fn(), confirm: vi.fn(), open: vi.fn(), draft: vi.fn(), config: vi.fn() }))
+vi.mock('../../core/ai/agent/draftTool', () => ({ draftUserTool: m.draft }))
+vi.mock('../../core/ai/config', () => ({ loadAiConfig: m.config }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: m.invoke }))
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: m.open }))
 vi.mock('../../lib/dialog', async (orig) => ({ ...(await orig<object>()), showConfirmDialog: m.confirm }))
@@ -29,6 +31,7 @@ const calls = (cmd: string) => m.invoke.mock.calls.filter((c) => c[0] === cmd).m
 
 beforeEach(async () => {
   vi.clearAllMocks()
+  m.config.mockResolvedValue({ enabled: true })
   rows = []
   handlers = {
     list_user_tools: () => rows,
@@ -210,5 +213,119 @@ describe('ToolEditor', () => {
     m.confirm.mockResolvedValue(true)
     press('Cancel')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+})
+
+describe('ToolEditor: draft with AI', () => {
+  const drafted: UserTool = {
+    id: '', version: 1, name: 'Find a paper', description: 'Finds a paper.', fields: [{ name: 'title', description: 'Title', type: 'text', required: true }],
+    action: { kind: 'web', method: 'GET', url: 'https://api.example.org/s?q={title}', headers: [], body: '', local: false },
+  }
+  const program: UserTool = { ...drafted, fields: [], action: { kind: 'program', program: '', args: [], folder: '', input: 'json', timeoutSec: 30 } }
+
+  async function ask(button = 'Draft with AI') {
+    type(/^(Describe the tool|What to change)$/, 'find papers')
+    await waitFor(() => expect((screen.getByRole('button', { name: button }) as HTMLButtonElement).disabled).toBe(false))
+    press(button)
+  }
+
+  it('fills the form and saves nothing, and the form counts as changed', async () => {
+    m.draft.mockResolvedValue({ ok: true, tool: drafted })
+    m.confirm.mockResolvedValue(false)
+    await show()
+    await ask()
+    await waitFor(() => expect(box('Name').value).toBe('Find a paper'))
+    expect(box('Description of title').value).toBe('Title')
+    expect(m.draft.mock.calls[0]).toEqual(['find papers', { enabled: true }, undefined])
+    expect(calls('save_user_tool')).toEqual([])
+    press('Cancel')
+    await waitFor(() => expect(m.confirm).toHaveBeenCalledTimes(1))
+  })
+
+  it('is off with AI off', async () => {
+    m.config.mockResolvedValue({ enabled: false })
+    await show()
+    type('Describe the tool', 'x')
+    const button = screen.getByRole('button', { name: 'Draft with AI' }) as HTMLButtonElement
+    await waitFor(() => expect(m.config).toHaveBeenCalled())
+    expect(button.disabled).toBe(true)
+    expect(button.title).toBe('Turn on AI in Settings → AI to draft a tool.')
+  })
+
+  it('asks for the program after a program draft', async () => {
+    m.draft.mockResolvedValue({ ok: true, tool: program })
+    await show()
+    await ask()
+    await screen.findByText('Choose the program to run.')
+    type('Program or script', 'C:\\x\\a.exe')
+    expect(screen.queryByText('Choose the program to run.')).toBeNull()
+  })
+
+  it('revises the form it has, keeping the typed key and the tool id', async () => {
+    m.draft.mockResolvedValue({ ok: true, tool: { ...drafted, action: { ...drafted.action, auth: { in: 'header', name: 'X-Token', prefix: '' } } } })
+    await show(web, { hasKey: true })
+    fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'sekret' } })
+    await ask('Revise with AI')
+    await waitFor(() => expect(box('Name').value).toBe('Find a paper'))
+    expect(m.draft.mock.calls[0][2]).toMatchObject({ name: 'Weather', action: { kind: 'web' } })
+    expect(JSON.stringify(m.draft.mock.calls[0])).not.toContain('sekret')
+    expect((screen.getByLabelText('Key') as HTMLInputElement).value).toBe('sekret')
+    press('Save')
+    await waitFor(() => expect(calls('save_user_tool')).toEqual([expect.objectContaining({ id: ID })]))
+  })
+
+  it('passes a half-filled form, such as a program tool without a program', async () => {
+    m.draft.mockResolvedValue({ ok: true, tool: program })
+    await show()
+    select(/^Kind/, 'Run a program')
+    await ask('Revise with AI')
+    expect(m.draft.mock.calls[0][2]).toMatchObject({ name: '', action: { kind: 'program', program: '' } })
+  })
+
+  it('shows why a draft failed and changes nothing', async () => {
+    m.draft.mockResolvedValueOnce({ ok: false, errors: ['No tool came back.'] }).mockRejectedValueOnce(new Error('Offline'))
+    await show()
+    type('Name', 'Mine')
+    await ask('Revise with AI')
+    await screen.findByText('No tool came back.')
+    press('Revise with AI')
+    await screen.findByText('Offline')
+    expect(box('Name').value).toBe('Mine')
+    expect(box('What to change').value).toBe('find papers')
+  })
+
+  it('asks before overwriting what was typed while the model was answering', async () => {
+    let answer: (r: unknown) => void = () => {}
+    m.draft.mockImplementation(() => new Promise((r) => { answer = r }))
+    m.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    await show()
+    await ask()
+    type('Name', 'Mine')
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
+    await act(async () => answer({ ok: true, tool: drafted }))
+    expect(m.confirm).toHaveBeenCalledTimes(1)
+    expect(box('Name').value).toBe('Mine')
+    press('Revise with AI')
+    type('Name', 'Mine too')
+    await act(async () => answer({ ok: true, tool: drafted }))
+    expect(box('Name').value).toBe('Find a paper')
+  })
+
+  it('does nothing when the answer comes after the form is closed', async () => {
+    let answer: (r: unknown) => void = () => {}
+    m.draft.mockImplementation(() => new Promise((r) => { answer = r }))
+    await show()
+    await ask()
+    act(() => closeToolEditor())
+    await act(async () => answer({ ok: true, tool: drafted }))
+    expect(m.confirm).not.toHaveBeenCalled()
+  })
+
+  it('asks before closing an imported or copied tool that was never saved', async () => {
+    m.confirm.mockResolvedValue(false)
+    await show({ ...web, id: '' })
+    press('Cancel')
+    await waitFor(() => expect(m.confirm).toHaveBeenCalledTimes(1))
+    expect(screen.getByRole('dialog')).toBeTruthy()
   })
 })

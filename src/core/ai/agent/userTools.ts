@@ -130,14 +130,19 @@ export function validateUserTool(raw: unknown): Validated {
   } else if (a.kind === 'program') {
     const program = clean('The program', str(a.program))
     if (!program.trim()) errors.push('Choose the program to run.')
+    // Rust's limits: its confirmation dialog must show all of it
+    if (length(program) > 500) errors.push("The program's path must be 500 characters or fewer.")
     if (list(a.args).length > 20) errors.push('Use at most 20 options.')
     const args = list(a.args).map((x) => clean('An option', str(x)))
     if (args.some((x) => length(x) > 1000)) errors.push('Each option must be 1000 characters or fewer.')
+    if (args.reduce((n, x) => n + length(x), 0) > 1500) errors.push('The options are too long to show you in full (at most 1500 characters).')
+    const folder = clean('The folder', str(a.folder))
+    if (length(folder) > 500) errors.push("The folder's path must be 500 characters or fewer.")
     const input = a.input === 'text' ? 'text' : 'json'
     if (input === 'text' && fields.length !== 1) errors.push('With plain text, the agent fills in exactly one thing.')
     const timeoutSec = a.timeoutSec as number
     if (!Number.isInteger(timeoutSec) || timeoutSec < 1 || timeoutSec > 300) errors.push('The time limit must be a whole number of seconds from 1 to 300.')
-    action = { kind: 'program', program, args, folder: clean('The folder', str(a.folder)), input, timeoutSec }
+    action = { kind: 'program', program, args, folder, input, timeoutSec }
   } else errors.push('Choose what the tool does: call a web service or run a program.')
 
   if (errors.length || !action) return { ok: false, errors: [...new Set(errors)] }

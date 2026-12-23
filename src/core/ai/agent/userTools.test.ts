@@ -339,3 +339,19 @@ describe('in the registry', () => {
     off()
   })
 })
+
+describe('program size limits', () => {
+  const check = (over: object) => validateUserTool(program({ action: { ...(program().action as object), ...over } as UserTool['action'] }))
+
+  it('limits what the confirmation has to show, as Rust does', () => {
+    expect(check({ args: ['a'.repeat(1000), 'é'.repeat(500)], program: 'p'.repeat(500), folder: 'f'.repeat(500) }).ok).toBe(true)
+    expect(check({ args: ['a'.repeat(1000), 'b'.repeat(501)], program: 'p'.repeat(501), folder: 'f'.repeat(501) })).toEqual({
+      ok: false,
+      errors: [
+        "The program's path must be 500 characters or fewer.",
+        'The options are too long to show you in full (at most 1500 characters).',
+        "The folder's path must be 500 characters or fewer.",
+      ],
+    })
+  })
+})

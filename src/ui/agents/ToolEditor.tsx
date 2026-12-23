@@ -4,11 +4,14 @@
 // The form for a tool made without code: call a web service, or run a program.
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
-import { X } from 'lucide-react'
+import { Sparkles, X } from 'lucide-react'
 import {
   getUserTools, resolveProgram, saveUserTool, tryUserTool, validateUserTool,
   type ProgramAction, type RunResult, type ToolField, type UserTool, type UserToolInfo, type WebAction,
 } from '../../core/ai/agent/userTools'
+import { draftUserTool } from '../../core/ai/agent/draftTool'
+import { loadAiConfig } from '../../core/ai/config'
+import type { AiConfig } from '../../types'
 import { pickFile, pickFolder } from '../../core/apps'
 import { showConfirmDialog } from '../../lib/dialog'
 import { toast } from '../../lib/toast'
@@ -66,6 +69,9 @@ const toTool = (f: Form, id: string): UserTool => ({
     : { kind: 'program', program: f.program, args: f.args.split(/\r?\n/).filter(Boolean), folder: f.folder, input: f.input, timeoutSec: f.timeoutSec },
 })
 
+/** What a draft can replace: everything but the typed key. */
+const content = ({ key, removeKey, ...rest }: Form) => JSON.stringify(rest)
+
 const blanksIn = (f: Form) => new Set([...`${f.url}\n${f.body}`.matchAll(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].map((x) => x[1]))
 
 /** A new blank becomes a field. One that is gone is dropped only if the user never described it. */
@@ -91,7 +97,8 @@ function ToolEditor({ tool }: { tool?: UserTool }) {
   const [toolId] = useState(() => tool?.id || `mytool:${crypto.randomUUID()}`)
   const [saved, setSaved] = useState<UserToolInfo | undefined>(() => getUserTools().find((t) => t.id === toolId))
   const [form, setForm] = useState<Form>(() => toForm(tool))
-  const [baseline, setBaseline] = useState(() => JSON.stringify(toForm(tool)))
+  // An imported or copied tool (no id) isn't saved anywhere: measured against the empty form, so closing asks.
+  const [baseline, setBaseline] = useState(() => JSON.stringify(toForm(tool?.id ? tool : undefined)))
   const [errors, setErrors] = useState<string[]>([])
   const [programError, setProgramError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -100,6 +107,14 @@ function ToolEditor({ tool }: { tool?: UserTool }) {
   const [running, setRunning] = useState(false)
   const [result, setResult] = useState<RunResult | string | null>(null)
   const run = useRef<AbortController | null>(null)
+  const [config, setConfig] = useState<AiConfig | null>(null)
+  const [describe, setDescribe] = useState('')
+  const [drafting, setDrafting] = useState(false)
+  const [draftErrors, setDraftErrors] = useState<string[]>([])
+  // for the draft, which answers later: the form as it is then, and whether it is still open
+  const formRef = useRef(form)
+  formRef.current = form
+  const open = useRef(true)
 
   const dirty = JSON.stringify(form) !== baseline
   const set = (patch: Partial<Form>) => setForm((f) => {
@@ -115,11 +130,45 @@ function ToolEditor({ tool }: { tool?: UserTool }) {
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null
     nameRef.current?.focus()
+    open.current = true
     return () => {
+      open.current = false
       run.current?.abort() // closing the form stops a running try
       if (prev && document.contains(prev)) prev.focus()
     }
   }, [])
+
+  useEffect(() => {
+    let live = true
+    loadAiConfig().then((c) => live && setConfig(c)).catch(() => {})
+    return () => { live = false }
+  }, [])
+
+  const existing = !!saved || !!tool?.id
+  // An existing tool is always revised, so the model can't change its kind.
+  const revising = existing || content(form) !== content(toForm())
+  const draft = async () => {
+    if (!config || !describe.trim()) return
+    const asked = content(form)
+    setDrafting(true)
+    setDraftErrors([])
+    try {
+      const r = await draftUserTool(describe.trim(), config, revising ? toTool(form, toolId) : undefined)
+      if (!open.current) return
+      if (!r.ok) return setDraftErrors(r.errors)
+      if (content(formRef.current) !== asked && !(await showConfirmDialog({ title: 'Replace your changes?', message: 'You changed the form while the draft was being made.', confirmLabel: 'Replace' }))) return
+      const next = toForm(r.tool)
+      // the typed key stays; `local` switched off meanwhile stays off
+      setForm((f) => ({ ...next, key: f.key, removeKey: f.removeKey, local: next.local && f.local }))
+      setErrors([])
+      setProgramError(next.kind === 'program' && !next.program ? 'Choose the program to run.' : '')
+      setDescribe('')
+    } catch (e) {
+      if (open.current) setDraftErrors([message(e)])
+    } finally {
+      setDrafting(false)
+    }
+  }
 
   const requestClose = async () => {
     if (saving) return
@@ -236,12 +285,39 @@ function ToolEditor({ tool }: { tool?: UserTool }) {
             <textarea id={`${id}-desc`} className={styles.textarea} rows={2} value={form.description} onChange={(e) => set({ description: e.target.value })} />
             <span className={styles.hint}>The agent reads this to decide when to use it.</span>
           </div>
+          <div className={styles.describe}>
+            <label htmlFor={`${id}-describe`} className={styles.aiLabel}>
+              <Sparkles size={13} aria-hidden />
+              {revising ? 'What to change' : 'Describe the tool'}
+            </label>
+            <span className={styles.hint}>AI fills in this form. Nothing is saved until you press Save.</span>
+            <textarea
+              id={`${id}-describe`}
+              className={styles.textarea}
+              rows={2}
+              value={describe}
+              placeholder={revising ? 'e.g. Also let the agent choose the language' : 'e.g. Look up a word in a free dictionary'}
+              onChange={(e) => setDescribe(e.target.value)}
+            />
+            {draftErrors.length > 0 && <ul className={styles.errors} role="alert">{draftErrors.map((m) => <li key={m}>{m}</li>)}</ul>}
+            <div className={styles.describeActions}>
+              <button
+                type="button"
+                className={styles.primary}
+                disabled={!config?.enabled || drafting || !describe.trim()}
+                title={config?.enabled ? 'Fill the form from your description. Nothing is saved.' : 'Turn on AI in Settings → AI to draft a tool.'}
+                onClick={() => void draft()}
+              >
+                {drafting ? (revising ? 'Revising…' : 'Drafting…') : revising ? 'Revise with AI' : 'Draft with AI'}
+              </button>
+            </div>
+          </div>
           <div className={styles.field}>
             <span className={styles.label}>Kind</span>
             <SettingSelect
               ariaLabel="Kind"
               value={form.kind}
-              disabled={!!saved || !!tool?.id}
+              disabled={existing}
               onChange={(v) => set({ kind: v as Form['kind'] })}
               options={[{ value: 'web', label: 'Call a web service' }, { value: 'program', label: 'Run a program' }]}
             />
@@ -309,7 +385,7 @@ function ToolEditor({ tool }: { tool?: UserTool }) {
               <div className={styles.field}>
                 <span className={styles.label}>Program or script</span>
                 <div className={styles.entry}>
-                  {input('Program or script', form.program, (program) => set({ program }))}
+                  {input('Program or script', form.program, (program) => { set({ program }); setProgramError('') })}
                   <button type="button" className={styles.cancel} aria-label="Choose program" onClick={() => void chooseProgram()}>Choose…</button>
                 </div>
                 {programError && <span className={own.error} role="alert">{programError}</span>}
@@ -409,10 +485,10 @@ function ToolEditor({ tool }: { tool?: UserTool }) {
         </div>
         <div className={styles.footer}>
           <div className={styles.footerLeft}>
-            <button type="button" className={styles.cancel} disabled={saving || running} onClick={() => void saveAndTry()}>Save and try</button>
+            <button type="button" className={styles.cancel} disabled={saving || running || drafting} onClick={() => void saveAndTry()}>Save and try</button>
           </div>
           <button type="button" className={styles.cancel} disabled={saving} onClick={() => void requestClose()}>Cancel</button>
-          <button type="button" className={styles.primary} disabled={saving} onClick={() => void save().then((ok) => ok && closeToolEditor())}>Save</button>
+          <button type="button" className={styles.primary} disabled={saving || drafting} onClick={() => void save().then((ok) => ok && closeToolEditor())}>Save</button>
         </div>
       </div>
     </div>
