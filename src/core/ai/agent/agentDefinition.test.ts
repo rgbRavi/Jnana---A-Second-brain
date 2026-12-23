@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest'
 import { validateAgentDefinition, parseAgentFile, exportAgentFile, agentFingerprint } from './agentDefinition'
 import { agentToolCatalogue } from './toolRegistry'
-import { KNOWLEDGE_BASE_CREATOR } from './agents'
+import { KNOWLEDGE_BASE_CREATOR, agentById } from './agents'
 import { registerLimit } from './limits'
 
 const base = { name: 'Tutor', instructions: 'Teach.', tools: ['search_notes'], limits: { maxSteps: 10 } }
@@ -75,6 +75,19 @@ describe('outputs', () => {
     const text = r.ok ? exportAgentFile(r.def) : ''
     expect(text).toContain('"outputs"')
     expect(text).not.toContain('"output"')
+  })
+})
+
+describe('Knowledge rectifier', () => {
+  const tools = ['search_notes', 'read_note', 'recent_notes', 'graph_neighbors', 'web_search', 'read_page', 'propose_edit']
+  const limits = { maxSteps: 40, maxChanges: 20, maxSearches: 15, maxReads: 25 }
+
+  it('is a built-in that proposes changes, valid and exportable', () => {
+    const def = agentById('builtin:knowledge-rectifier')!
+    expect(def).toMatchObject({ source: 'builtin', name: 'Knowledge rectifier', icon: 'ListChecks', tools, outputs: ['jnana.change'], limits })
+    for (const r of [validateAgentDefinition(def), parseAgentFile(exportAgentFile(def))]) {
+      expect(r.ok && r.def).toMatchObject({ tools, outputs: ['jnana.change'], limits })
+    }
   })
 })
 

@@ -3,7 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import type { AgentRun } from '../../core/ai/agent/agents'
+import type { AgentRun, AppliedChange } from '../../core/ai/agent/agents'
 
 const m = vi.hoisted(() => ({
   runs: [] as unknown[],
@@ -17,6 +17,7 @@ const m = vi.hoisted(() => ({
   listStagedItems: vi.fn(async (..._a: unknown[]): Promise<unknown[]> => []),
   approveFolder: vi.fn(async () => true),
   undoRunFile: vi.fn(async (..._a: unknown[]) => undefined),
+  undoRunChange: vi.fn(async (..._a: unknown[]) => undefined),
   openPath: vi.fn(async (..._a: unknown[]) => undefined),
   confirm: vi.fn(async (..._a: unknown[]) => true),
   toastError: vi.fn(),
@@ -25,7 +26,7 @@ vi.mock('../../hooks/useAgentRuns', () => ({ useAgentRuns: () => m.runs }))
 vi.mock('../../hooks/useAgents', () => ({ useAgents: () => m.agents }))
 vi.mock('../../hooks/useFolders', () => ({ useFolders: () => ({ folders: m.folders }) }))
 vi.mock('../../context/NotesContext', () => ({ useNotesContext: () => ({ notes: m.notes }) }))
-vi.mock('../../core/ai/agent/runManager', () => ({ resumeRun: m.resumeRun, discardRun: m.discardRun, answerAsk: m.answerAsk, undoRunFile: m.undoRunFile }))
+vi.mock('../../core/ai/agent/runManager', () => ({ resumeRun: m.resumeRun, discardRun: m.discardRun, answerAsk: m.answerAsk, undoRunFile: m.undoRunFile, undoRunChange: m.undoRunChange }))
 vi.mock('../../core/apps', () => ({ openPath: m.openPath }))
 vi.mock('../../lib/toast', () => ({ toast: { error: m.toastError } }))
 vi.mock('../../core/agentRuns', async (orig) => ({ reviewSummary: (await orig<typeof import('../../core/agentRuns')>()).reviewSummary, listStagedNotes: m.listStagedNotes, listStagedItems: m.listStagedItems }))
@@ -91,6 +92,76 @@ describe('AgentRunMessage: approved notes', () => {
     m.runs = [run({ reviewFolderId: 'f1', steps: [step(['n1'])] })]
     render(<AgentRunMessage runId="r1" />)
     expect(screen.queryByRole('group', { name: 'Approved notes' })).toBeNull()
+  })
+})
+
+describe('AgentRunMessage: approved changes', () => {
+  const change = (id: string, p: Partial<AppliedChange> = {}): AppliedChange => ({ id, noteId: 'n1', title: 'Old name', edit: { at: 0, from: '1686', to: '1687' }, ...p })
+  const withChanges = (...groups: AppliedChange[][]) => {
+    m.listStagedNotes.mockResolvedValue([])
+    m.notes = [{ id: 'n1', title: 'Newton', content: '', folderId: null, vaultId: 'v' }]
+    m.runs = [run({ steps: groups.map((changes) => ({ tool: 'propose_edit', thought: '', at: 1, changes })) })]
+  }
+  const group = () => screen.getByRole('group', { name: 'Approved changes' })
+
+  it('lists each with the live title and a short old → new, and opens the note', () => {
+    const long = `a\n\nb\u200B ${'x'.repeat(34)}\u{1F600}tail`
+    withChanges(
+      [change('c1'), change('c2', { edit: { at: 0, from: '\n\n', to: '\n\nMore' } })],
+      [change('c3', { edit: { at: 0, from: long, to: ' z\n' }, undone: true })],
+    )
+    const open = vi.fn()
+    eventBus.on('note:navigate', open)
+    render(<AgentRunMessage runId="r1" />)
+    expect(screen.getByText('3 changes approved')).toBeTruthy()
+    expect(screen.getAllByText('Newton')).toHaveLength(3)
+    expect(screen.getByText('1686 → 1687')).toBeTruthy()
+    expect(screen.getByText('Added: More')).toBeTruthy()
+    // hidden characters spelled out, line breaks as spaces, 40 characters, the emoji kept whole
+    expect(group().textContent).toContain(`a b\\u{200B} ${'x'.repeat(28)} → z`)
+    expect(screen.getAllByRole('button', { name: 'Undo change to Newton' })).toHaveLength(2)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Open Newton' })[0])
+    expect(open).toHaveBeenCalledWith(m.notes[0])
+    eventBus.off('note:navigate', open)
+  })
+
+  it('asks before undoing, disables Undo while it works, and toasts a failure', async () => {
+    withChanges([change('c1')])
+    m.confirm.mockResolvedValueOnce(false)
+    render(<AgentRunMessage runId="r1" />)
+    expect(screen.getByText('1 change approved')).toBeTruthy()
+    const button = screen.getByRole('button', { name: 'Undo change to Newton' }) as HTMLButtonElement
+    fireEvent.click(button)
+    expect(m.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Undo this change to Newton?' }))
+    await waitFor(() => expect(button.disabled).toBe(false))
+    expect(m.undoRunChange).not.toHaveBeenCalled()
+
+    let fail!: (e: Error) => void
+    m.undoRunChange.mockImplementationOnce(() => new Promise<undefined>((_, r) => { fail = r }))
+    fireEvent.click(button)
+    await waitFor(() => expect(m.undoRunChange).toHaveBeenCalledWith('r1', 'c1'))
+    expect(button.disabled).toBe(true)
+    fail(new Error("The note changed since, so this can't be undone."))
+    await waitFor(() => expect(m.toastError).toHaveBeenCalledWith("The note changed since, so this can't be undone."))
+    expect(button.disabled).toBe(false)
+  })
+
+  it('says Undone, and keeps the row of a deleted note without Open or Undo', () => {
+    withChanges([change('c1', { undone: true }), change('c2', { noteId: 'gone' })])
+    render(<AgentRunMessage runId="r1" />)
+    expect(screen.getByText('Undone')).toBeTruthy()
+    expect(screen.getByText('Old name')).toBeTruthy()
+    expect(screen.getByText('Note deleted')).toBeTruthy()
+    expect(group().querySelectorAll('button')).toHaveLength(0)
+  })
+
+  it('shows five, then all', () => {
+    withChanges(Array.from({ length: 7 }, (_, i) => change(`c${i}`)))
+    render(<AgentRunMessage runId="r1" />)
+    expect(screen.getByText('7 changes approved')).toBeTruthy()
+    expect(screen.getAllByText('1686 → 1687')).toHaveLength(5)
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }))
+    expect(screen.getAllByText('1686 → 1687')).toHaveLength(7)
   })
 })
 
