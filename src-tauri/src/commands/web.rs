@@ -65,7 +65,7 @@ pub async fn fetch_link_preview(state: State<'_, DbState>, url: String) -> Resul
 
 /// SSRF guard: is this address one we must never fetch (loopback / private /
 /// link-local / unique-local / CGNAT / metadata / unspecified)?
-fn ip_is_blocked(ip: &IpAddr) -> bool {
+pub(crate) fn ip_is_blocked(ip: &IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
             v4.is_loopback()
