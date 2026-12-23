@@ -31,6 +31,7 @@ export function confirmAgentLaunch(def: AgentDefinition, event?: string, vaultId
   const { maxSteps, maxNotes } = def.limits
   const parts = [`${maxSteps} steps`]
   if (maxNotes) parts.push(`${maxNotes} notes`)
+  if (def.tools.includes('propose_edit')) parts.push(`${limitValue(def.limits, 'maxChanges')} changes`)
   if (def.tools.includes('web_search')) {
     parts.push(`${def.limits.maxSearches ?? DEFAULT_WEB_LIMITS.maxSearches} web searches`)
     parts.push(`${def.limits.maxReads ?? DEFAULT_WEB_LIMITS.maxReads} page reads`)

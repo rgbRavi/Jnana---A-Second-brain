@@ -29,6 +29,8 @@ export function stepLabel(step: { tool: string; args?: Record<string, unknown>; 
     return tool
   }
   if (tool === 'save_file' && result.startsWith('Saved ')) return `Saved ${result.slice(6).replace(/\.$/, '').split(/[\\/]/).pop()}`
+  const changed = tool === 'propose_edit' && result.match(/^Proposed a change to "(.*)" for review\.$/s)
+  if (changed) return `Proposed a change: ${changed[1].slice(0, 48)}`
   const hint = String(a.query ?? a.note ?? a.title ?? a.from ?? '')
   // A plugin's model-facing name (com_acme_weather_forecast) means nothing to the user.
   const part = findTool(tool)

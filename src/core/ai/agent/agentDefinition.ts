@@ -150,11 +150,12 @@ function addedParts(def: AgentDefinition): object[] {
 }
 
 /** What a standing approval covers: tools, limits, context, triggers, plugin settings, and a plugin agent's instructions. Changing any voids the grant. */
-// maxAgentStarts and maxFileMB are appended only when set, so grants saved before them keep their fingerprint.
+// maxAgentStarts, maxFileMB and maxChanges are appended only when set, so grants saved before them keep their fingerprint.
 export const agentFingerprint = (def: AgentDefinition): string =>
   JSON.stringify([[...def.tools].sort(), def.limits.maxSteps, def.limits.maxNotes ?? null, def.limits.maxSearches ?? null, def.limits.maxReads ?? null,
     ...(def.limits.maxAgentStarts !== undefined ? [def.limits.maxAgentStarts] : []),
     ...(def.limits.maxFileMB !== undefined ? [{ maxFileMB: def.limits.maxFileMB }] : []),
+    ...(def.limits.maxChanges !== undefined ? [{ maxChanges: def.limits.maxChanges }] : []),
     // A plugin update can rewrite its agent without the user seeing it.
     ...(def.source?.startsWith('plugin:') ? [{ instructions: def.instructions }] : []),
     // New parts share one last object, present only when one of them is non-empty.

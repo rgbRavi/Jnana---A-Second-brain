@@ -11,6 +11,7 @@ import { ToolInputError } from './permissions'
 import { closestApps, openApp, openPath, resolveApp, resolveOpenPath, resolveSavePath, saveFile, type AppEntry } from '../../apps'
 import type { ToolEnv, ToolPart } from './toolRegistry'
 import { ITEM_TOOLS } from './itemOutputs'
+import { CHANGE_TOOL } from './changeOutput'
 
 const native = (name: string): AgentTool => NATIVE_TOOLS.find((t) => t.def.name === name)!
 const HINT = 'Changes to existing notes come in a later update.'
@@ -224,4 +225,5 @@ export const BUILTIN_TOOLS: ToolPart[] = [
     permissions: [{ id: 'jnana.startAgent', target: agentTarget }],
   }),
   ...ITEM_TOOLS,
+  CHANGE_TOOL,
 ]

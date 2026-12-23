@@ -20,7 +20,7 @@ describe('toolRegistry', () => {
     expect(() => registerTool({ id: 'p.bad', name: 'has space', label: 'B', summary: 's', source: 'P', make: () => null })).toThrow('Invalid tool name: has space')
   })
   it('lists Jnana tools under their existing names, in order', () => {
-    expect(listTools().map((t) => t.name)).toEqual(['search_notes','read_note','recent_notes','graph_neighbors','create_note','append_to_note','set_note_tags','link_notes','web_search','read_page','open_app','open_path','save_file','start_agent','create_agent','create_skill'])
+    expect(listTools().map((t) => t.name)).toEqual(['search_notes','read_note','recent_notes','graph_neighbors','create_note','append_to_note','set_note_tags','link_notes','web_search','read_page','open_app','open_path','save_file','start_agent','create_agent','create_skill','propose_edit'])
   })
   it('chat mode builds exactly the native tools in native order', () => {
     expect(buildTools('all', { mode: 'chat', config }).map((t) => t.def.name)).toEqual(NATIVE_TOOLS.map((t) => t.def.name))
@@ -28,7 +28,7 @@ describe('toolRegistry', () => {
   })
   it('agent mode drops chat-only write tools and stages create_note', () => {
     const names = buildTools('all', { mode: 'agent', config, staged: target() }).map((t) => t.def.name)
-    expect(names).toEqual(['search_notes','read_note','recent_notes','graph_neighbors','create_note','open_app','open_path','save_file','create_agent','create_skill'])
+    expect(names).toEqual(['search_notes','read_note','recent_notes','graph_neighbors','create_note','open_app','open_path','save_file','create_agent','create_skill','propose_edit'])
     expect(buildTools(['create_note'], { mode: 'agent', config, staged: target() })[0].def.description).toMatch(/review folder/)
   })
   it('web tools only with env.web', () => {

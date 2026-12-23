@@ -73,7 +73,7 @@ async function approveItems(folderId: string): Promise<void> {
   }
 }
 
-const KIND_WORDS: [string, string, string][] = [['note', 'note', 'notes'], ['quiz', 'quiz', 'quizzes'], ['jnana.agent', 'agent', 'agents'], ['jnana.skill', 'skill', 'skills']]
+const KIND_WORDS: [string, string, string][] = [['note', 'note', 'notes'], ['quiz', 'quiz', 'quizzes'], ['jnana.agent', 'agent', 'agents'], ['jnana.skill', 'skill', 'skills'], ['jnana.change', 'change', 'changes']]
 
 /** "2 notes, 1 quiz, 1 agent" — what a review folder holds. Quiz notes count as quizzes. */
 export function reviewSummary(notes: Pick<Note, 'kind'>[], items: Pick<StagedItem, 'kind'>[]): string {
