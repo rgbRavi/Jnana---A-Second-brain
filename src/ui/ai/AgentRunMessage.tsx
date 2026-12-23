@@ -10,10 +10,12 @@ import { useAgentRuns } from '../../hooks/useAgentRuns'
 import { useAgents } from '../../hooks/useAgents'
 import { useFolders } from '../../hooks/useFolders'
 import { useNotesContext } from '../../context/NotesContext'
-import { answerAsk, discardRun, resumeRun, undoRunFile } from '../../core/ai/agent/runManager'
+import { answerAsk, discardRun, resumeRun, undoRunChange, undoRunFile } from '../../core/ai/agent/runManager'
 import { openPath, type SavedFile } from '../../core/apps'
 import { listStagedItems, listStagedNotes, reviewSummary } from '../../core/agentRuns'
-import type { AgentRun } from '../../core/ai/agent/agents'
+import { showHidden } from '../../core/ai/agent/changeText'
+import type { AgentRun, AppliedChange } from '../../core/ai/agent/agents'
+import type { Note } from '../../types'
 import { eventBus } from '../../lib/eventBus'
 import { useApproving } from '../../lib/approving'
 import { noteDisplayTitle } from '../../lib/noteTypes'
@@ -43,6 +45,10 @@ const baseName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p
 
 const PREVIEW_LINES = 20
 const PREVIEW_CAP = 200 * 1024
+const CHANGES_SHOWN = 5
+
+// Cut by code points, so a surrogate pair is never split.
+const short = (s: string) => Array.from(showHidden(s).replace(/[\r\n]+/g, ' ').trim()).slice(0, 40).join('')
 
 const formatBytes = (n: number): string =>
   n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1024 * 1024)).toFixed(1)} MB`
@@ -93,6 +99,35 @@ function FileRow({ runId, stepIndex, file, busy }: { runId: string; stepIndex: n
   )
 }
 
+function ChangeRow({ runId, change, note }: { runId: string; change: AppliedChange; note: Note | undefined }) {
+  const [busy, setBusy] = useState(false)
+  const title = note ? noteDisplayTitle(note) : change.title
+  const { from, to } = change.edit
+  const text = /^\n*$/.test(from) ? `Added: ${short(to)}` : `${short(from)} → ${short(to)}`
+  const undo = async () => {
+    setBusy(true)
+    try {
+      if (await showConfirmDialog({ title: `Undo this change to ${title}?`, confirmLabel: 'Undo' })) await undoRunChange(runId, change.id)
+    } catch (e) {
+      toast.error(errText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className={styles.file}>
+      <span className={styles.fileName} title={title}>{title}</span>
+      <span className={styles.change}>{text}</span>
+      {!note ? <span className={styles.muted}>Note deleted</span> : change.undone ? <span className={styles.muted}>Undone</span> : (
+        <div className={styles.actions}>
+          <button type="button" className={styles.btn} onMouseDown={keepFocus} aria-label={`Open ${title}`} onClick={() => eventBus.emit('note:navigate', note)}>Open</button>
+          <button type="button" className={styles.btn} onMouseDown={keepFocus} aria-label={`Undo change to ${title}`} title="Put the old text back" disabled={busy} onClick={() => void undo()}>Undo</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function AgentRunMessage({ runId }: { runId: string }) {
   const runs = useAgentRuns()
   const run = runs.find((r) => r.id === runId)
@@ -101,6 +136,7 @@ export function AgentRunMessage({ runId }: { runId: string }) {
   const { notes } = useNotesContext()
   const [staged, setStaged] = useState('')
   const [open, setOpen] = useState(false)
+  const [allChanges, setAllChanges] = useState(false)
   const inlineRef = useRef<HTMLDivElement>(null)
   // The list opens below the card, often past the fold: glide it into view (instantly when the user prefers less motion).
   // ReviewNotes loads its list after mounting, so follow the list as it grows for the first moment.
@@ -156,6 +192,8 @@ export function AgentRunMessage({ runId }: { runId: string }) {
   }
 
   const files = run.steps.flatMap((s, i) => (s.file ? [{ i, file: s.file }] : []))
+  // recordChange appends to the last step, so step order is the order approved.
+  const changes = run.steps.flatMap((s) => s.changes ?? [])
   // What was approved. `notes` holds live notes only, so waiting and trashed ones never show.
   // Runs from before notes were recorded fall back to what sits in their folder.
   const madeIds = new Set(run.steps.flatMap((s) => s.noteIds ?? []))
@@ -214,6 +252,19 @@ export function AgentRunMessage({ runId }: { runId: string }) {
               </div>
             </div>
           ))}
+        </div>
+      )}
+      {changes.length > 0 && (
+        <div className={styles.files} role="group" aria-label="Approved changes">
+          <span className={styles.filesHead}>{plural(changes.length, 'change')} approved</span>
+          {(allChanges ? changes : changes.slice(0, CHANGES_SHOWN)).map((c) => (
+            <ChangeRow key={c.id} runId={run.id} change={c} note={notes.find((n) => n.id === c.noteId)} />
+          ))}
+          {changes.length > CHANGES_SHOWN && (
+            <button type="button" className={`${styles.textBtn} ${styles.showAll}`} onMouseDown={keepFocus} aria-expanded={allChanges} onClick={() => setAllChanges((a) => !a)}>
+              {allChanges ? 'Show less' : 'Show all'}
+            </button>
+          )}
         </div>
       )}
       {folder && !!staged && (
