@@ -138,7 +138,7 @@ export function attachedNotesBlock(attachments: ChatAttachment[], notes: Note[])
     if (n) lines.push(`- "${n.title?.trim() || 'Untitled'}" (id: ${n.id})`)
   }
   if (lines.length === 0) return ''
-  return `Notes the user attached in this chat. Use these ids with read_note, append_to_note, set_note_tags or link_notes; there is no need to search for them:\n${lines.join('\n')}`
+  return `Notes the user attached in this chat. Use these ids with your note tools; there is no need to search for them:\n${lines.join('\n')}`
 }
 
 /** The marker plain chat ends a reply with when Edit notes is what the user needs. */

@@ -41,8 +41,14 @@ describe('propose_edit', () => {
     expect(createStagedItem).toHaveBeenCalledWith('f1', CHANGE_KIND, 'Newton', { noteId: 'n1', find: '1686', replace: '1687', reason: 'Wrong year', near: { before: expect.any(String), after: expect.any(String) }, runId: 'r1' })
     expect(onOutput).toHaveBeenCalledTimes(1)
   })
-  it('accepts a note id, and no find adds at the end', async () => {
-    expect(await tool()({ note: 'n1', find: undefined })).toBe('Proposed a change to "Newton" for review.')
+  it.each([undefined, '', null])('a missing find (%j) is refused, never taken for an addition', async (find) => {
+    expect(await tool()({ find })).toMatch(/^Not proposed: find is missing\./)
+    expect(await tool()({ find, addToEnd: false })).toMatch(/^Not proposed: find is missing\./)
+    expect(await tool()({ addToEnd: true })).toMatch(/not both\.$/)
+    expect(createStagedItem).not.toHaveBeenCalled()
+  })
+  it('accepts a note id, and adds at the end only when asked to', async () => {
+    expect(await tool()({ note: 'n1', find: undefined, addToEnd: true })).toBe('Proposed a change to "Newton" for review.')
     expect(vi.mocked(createStagedItem).mock.calls[0][3]).toMatchObject({ find: '' })
   })
   it.each([
@@ -69,7 +75,7 @@ describe('propose_edit', () => {
     const run = tool()
     await run({ find: 'in 1686', replace: 'in 1687' })
     expect(await run({})).toBe('Not proposed: you already proposed a change to that text.')
-    for (const args of [{ find: 'Born ', replace: 'Born in ' }, { find: '1643', replace: '1642' }, { find: '', replace: 'One' }, { find: '', replace: 'Two' }]) {
+    for (const args of [{ find: 'Born ', replace: 'Born in ' }, { find: '1643', replace: '1642' }, { find: '', addToEnd: true, replace: 'One' }, { find: '', addToEnd: true, replace: 'Two' }]) {
       expect(await run(args)).toBe('Proposed a change to "Newton" for review.')
     }
     expect(createStagedItem).toHaveBeenCalledTimes(5)

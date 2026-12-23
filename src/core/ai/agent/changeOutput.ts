@@ -108,6 +108,9 @@ function makeChangeTool(env: ToolEnv): AgentTool | null {
     const title = noteDisplayTitle(note)
     if (note.kind) return `"${title}" isn't a text note, so it can't be changed this way.`
 
+    // Never guess an addition from a missing `find`: a model that forgot it meant to replace something.
+    if (!a.find && a.addToEnd !== true) return "Not proposed: find is missing. Put the exact text to replace in find. Only to add new text at the end of the note, set addToEnd to true."
+    if (a.find && a.addToEnd === true) return 'Not proposed: use find to replace text, or addToEnd to add text, not both.'
     const raw = { find: a.find ?? '', replace: a.replace, reason: typeof a.reason === 'string' ? a.reason.trim() : '' }
     const why = problem(raw)
     if (why) return `Not proposed: ${why}`
@@ -145,14 +148,15 @@ function makeChangeTool(env: ToolEnv): AgentTool | null {
   return {
     def: {
       name: 'propose_edit',
-      description: 'Propose a small edit to a note that already exists. Nothing changes until the user approves it.',
+      description: 'Propose a small edit to a note that already exists: the text in find is replaced by the text in replace. Nothing changes until the user approves it.',
       parameters: {
         type: 'object',
         properties: {
           note: text("the note's id, or its exact title"),
-          find: text('the text to replace, copied exactly from the note; it must be there only once. Leave out to add at the end of the note.'),
-          replace: text('the new text; never empty'),
+          find: text('the text to replace, copied exactly from the note; it must be there only once. Needed for every correction.'),
+          replace: text('the new text that takes its place; never empty. It must read correctly within the sentence.'),
           reason: text('why, in a sentence or two'),
+          addToEnd: { type: 'boolean', description: 'true only to add new text at the end of the note instead of replacing any; then leave out find' },
         },
         required: ['note', 'replace', 'reason'],
       },
