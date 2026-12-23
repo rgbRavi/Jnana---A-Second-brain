@@ -43,13 +43,14 @@ const unjudged = (permissionId: string) => !permissionId.startsWith('jnana.') &&
  *  Neither applies to a user's or built-in agent on a `jnana.` permission, whose fingerprint must not change. */
 export function permissionFingerprint(def: AgentDefinition, permissionId: string): string {
   if (permissionId === RUN_WITHOUT_ASKING) return agentFingerprint(def)
-  const tools = def.tools
-    .filter((t) => findTool(t)?.permissions?.some((p) => p.id === permissionId))
-    .sort()
-    .join(',')
+  const covered = def.tools.filter((t) => findTool(t)?.permissions?.some((p) => p.id === permissionId)).sort()
+  const tools = covered.join(',')
+  // A form-made tool can be edited without the agent changing.
+  const revisions = covered.map((t) => findTool(t)?.revision).filter(Boolean)
   const rewritable = [
     ...(def.source?.startsWith('plugin:') ? [{ instructions: def.instructions }] : []),
     ...(permissionId.startsWith('jnana.') ? [] : [{ action: findPermission(permissionId)?.describe() }]),
+    ...(revisions.length ? [{ revisions }] : []),
   ]
   return rewritable.length ? JSON.stringify([tools, ...rewritable]) : tools
 }
@@ -93,6 +94,20 @@ export async function pruneStalePermissions(def: AgentDefinition): Promise<void>
 /** Drop a deleted agent's rows from memory (Rust already deleted them). */
 export function forgetAgentPermissions(agentId: string): void {
   for (const k of [...rows.keys()]) if (k.startsWith(agentId + '\u0000')) rows.delete(k)
+  notify()
+}
+
+/** A permission's tool was changed: drop every agent's answers about it. */
+export async function dropPermission(permissionId: string): Promise<void> {
+  for (const k of [...rows.keys()]) {
+    const [agentId, id] = k.split('\u0000')
+    if (id === permissionId) await setPermissionRows(agentId, id, [])
+  }
+}
+
+/** Drop a deleted tool's rows from memory (Rust already deleted them). */
+export function forgetPermission(permissionId: string): void {
+  for (const k of [...rows.keys()]) if (k.endsWith('\u0000' + permissionId)) rows.delete(k)
   notify()
 }
 

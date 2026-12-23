@@ -297,9 +297,11 @@ function makePermit(id: string, current: Current, signal: AbortSignal, asked: Se
     const fp = permissionFingerprint(now, req.permissionId)
     // Changed while the card was open (its plugin went off or was updated): allow once, store nothing.
     if (choice === 'always' && fp === asking) {
-      const key = req.target?.key ?? '*'
+      // Unscoped: the card may show a target, but the answer is about the permission itself.
+      const target = findPermission(req.permissionId)?.scoped === false ? undefined : req.target
+      const key = target?.key ?? '*'
       const kept = permissionRows(now.id, req.permissionId).filter((r) => r.fingerprint === fp && r.target !== key)
-      await setPermissionRows(now.id, req.permissionId, [...kept, { target: key, label: req.target?.label ?? '', decision: 'allow', fingerprint: fp }])
+      await setPermissionRows(now.id, req.permissionId, [...kept, { target: key, label: target?.label ?? '', decision: 'allow', fingerprint: fp }])
     }
     return 'allow'
   }
