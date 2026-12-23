@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-// Right-rail "Agents" panel: manage agents (right-click menu) and reopen the chats that ran one.
+// Right-rail "Agents" panel: manage agents and form-made tools, and reopen the chats that ran an agent.
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
-import { ArrowUpDown, ChevronDown, ChevronRight, Pin } from 'lucide-react'
+import { ArrowUpDown, ChevronDown, ChevronRight, Pin, Wrench } from 'lucide-react'
 import { useAgents } from '../../hooks/useAgents'
 import { useAgentRuns } from '../../hooks/useAgentRuns'
 import { useActiveVaultId } from '../../hooks/useVaults'
+import { useUserTools } from '../../hooks/useUserTools'
+import { parseUserToolFile, type UserTool, type UserToolInfo } from '../../core/ai/agent/userTools'
 import { agentTimes, duplicateAgent, isGranted, saveUserAgent, setGranted } from '../../core/ai/agent/agentStore'
 import { alsoSends, partName } from '../../core/ai/agent/contextRegistry'
 import '../../core/ai/agent/builtinContext'
@@ -25,7 +27,8 @@ import { toast } from '../../lib/toast'
 import { ContextMenu, type MenuItem } from '../ContextMenu'
 import { agentIcon } from '../agents/agentIcon'
 import { openAgentEditor } from '../agents/agentEditorStore'
-import { exportAgent } from '../agents/agentActions'
+import { openToolEditor } from '../agents/toolEditorStore'
+import { deleteTool, exportAgent, exportTool } from '../agents/agentActions'
 import styles from './AgentsPanel.module.css'
 
 const keepFocus = (e: MouseEvent) => e.preventDefault()
@@ -77,6 +80,20 @@ function menuFor(def: AgentDefinition, pin: MenuItem): MenuItem[] {
     },
   ]
 }
+
+/** A new tool filled from this one: no id, so no key and no confirmation either. */
+const copyOf = ({ description, fields, action, name }: UserTool): UserTool =>
+  ({ id: '', version: 1, name: `${[...name].slice(0, 35).join('')} copy`, description, fields, action })
+
+const toolMenu = (tool: UserToolInfo, usedBy: string[]): MenuItem[] => [
+  { label: 'Edit', onClick: () => openToolEditor(tool) },
+  { label: 'Duplicate', onClick: () => openToolEditor(copyOf(tool)) },
+  { label: 'Export', onClick: () => void exportTool(tool) },
+  { label: 'Delete', danger: true, onClick: () => void deleteTool(tool, usedBy) },
+]
+
+const needs = (t: UserToolInfo) =>
+  !t.confirmed ? 'Needs saving' : t.action.kind === 'web' && t.action.auth && !t.hasKey ? 'Needs a key' : ''
 
 /**
  * Drag an agent row onto the composer (any `[data-agent-drop]`) to mention it there.
@@ -187,6 +204,9 @@ function MoreToggle({ total, more, onToggle }: { total: number; more: boolean; o
 export function AgentsPanel() {
   const agents = useAgents()
   const runs = useAgentRuns()
+  const userTools = useUserTools()
+  const toolFileRef = useRef<HTMLInputElement>(null)
+  const [toolsOpen, setToolsOpen] = useStored('jnana.agentsPanel.toolsOpen', true)
   const vaultId = useActiveVaultId()
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
   const [chats, setChats] = useState<ConversationMeta[]>([])
@@ -281,6 +301,15 @@ export function AgentsPanel() {
     }
   }
 
+  // Opened in the form, not saved: the user sees what it does first.
+  const importTool = async (file: File) => {
+    const parsed = parseUserToolFile(await file.text())
+    if (!parsed.ok) return void toast.error(parsed.errors.join(' '))
+    openToolEditor(parsed.tool)
+  }
+
+  const toolItems = (t: UserToolInfo) => toolMenu(t, agents.filter((a) => a.tools.includes(t.id)).map((a) => a.name))
+
   const openSort = (e: MouseEvent) => {
     const r = e.currentTarget.getBoundingClientRect()
     setMenu({
@@ -355,6 +384,57 @@ export function AgentsPanel() {
           })}
         </ul>
         <MoreToggle total={ordered.length} more={moreAgents} onToggle={() => setMoreAgents(!moreAgents)} />
+      </Section>
+      <Section title="My tools" open={toolsOpen} onToggle={() => setToolsOpen(!toolsOpen)}>
+        <div className={styles.actions}>
+          <button className={styles.btn} onMouseDown={keepFocus} onClick={() => openToolEditor()}>New tool</button>
+          <button className={styles.btn} onMouseDown={keepFocus} onClick={() => toolFileRef.current?.click()} title="Import a tool from a file" aria-label="Import tool">Import</button>
+          <input
+            ref={toolFileRef}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0]
+              e.target.value = ''
+              if (f) void importTool(f)
+            }}
+          />
+        </div>
+        {userTools.length === 0 ? (
+          <div className={styles.empty}>No tools yet. Make one to give your agents a new ability.</div>
+        ) : (
+          <ul className={styles.list}>
+            {userTools.map((t) => (
+              <li
+                key={t.id}
+                className={styles.row}
+                tabIndex={0}
+                role="button"
+                title="Click to edit · right-click for actions"
+                onClick={() => openToolEditor(t)}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  setMenu({ x: e.clientX, y: e.clientY, items: toolItems(t) })
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                    e.preventDefault()
+                    const r = e.currentTarget.getBoundingClientRect()
+                    setMenu({ x: r.left + 8, y: r.bottom, items: toolItems(t) })
+                  } else if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    openToolEditor(t)
+                  }
+                }}
+              >
+                <Wrench size={14} aria-hidden />
+                <span className={styles.name}>{t.name}</span>
+                {needs(t) && <span className={styles.badge}>{needs(t)}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
       </Section>
       <Section title="Agent chats" open={chatsOpen} onToggle={() => setChatsOpen(!chatsOpen)}>
         {chats.length === 0 ? (
