@@ -471,7 +471,8 @@ async function execute(id: string): Promise<void> {
     else {
       const things = cur.noteCount + (made.get(id) ?? 0)
       // an answer ending in "?" is the agent asking the user, not a model that can't call tools
-      const bare = cur.stepCount === 0 && things === 0 && !cur.answer.trimEnd().endsWith('?')
+      // nor is one that has no tools, or that was given text to answer from (context, a trigger's text)
+      const bare = cur.stepCount === 0 && things === 0 && !!def?.tools.length && !cur.prompt.includes('<reference from=') && !cur.answer.trimEnd().endsWith('?')
       patch(id, {
         status: 'done',
         answer: bare ? `The model answered without using tools — it may not support tool calling.\n\n${cur.answer}` : cur.answer,

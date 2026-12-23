@@ -112,6 +112,14 @@ describe('quiz note content', () => {
     expect(md).toContain('Right idea, thin on detail.')
   })
 
+  it('exports what the user answered, apart from the right answer', () => {
+    const wrong = quizToExportMarkdown(serializeAttempt({ ...attempt, responses: [[0, 2], 'It measures disorder.'], marks: [0, 1.5] }))
+    expect(wrong).toContain('**Your answer:** A scalar; A graph')
+    expect(wrong).toContain('**Your answer:** It measures disorder.')
+    expect(quizToExportMarkdown(serializeAttempt({ ...attempt, responses: [[], ''], marks: [0, 0] })).match(/\*\*Your answer:\*\* none/g)).toHaveLength(2)
+    expect(quizToExportMarkdown(serializeAttempt({ ...attempt, responses: [[], ''], marks: [null, null] }))).not.toContain('Your answer')
+  })
+
   it('exports a placeholder for an empty quiz note', () => {
     expect(quizToExportMarkdown(EMPTY_QUIZ_CONTENT)).toContain('_Empty quiz._')
   })

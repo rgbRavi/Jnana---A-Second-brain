@@ -262,6 +262,13 @@ describe('runManager', () => {
     expect(getRuns()[0].answer.startsWith('The model answered without using tools')).toBe(true)
   })
 
+  it('does not flag a run that could answer from the text it was given', async () => {
+    await launchRun(KB, 'p\n\n<reference from="Today">\nx\n</reference>', 'v', C)
+    await flush()
+    expect(getRuns()[0]).toMatchObject({ status: 'done' })
+    expect(getRuns()[0].answer).not.toContain('without using tools')
+  })
+
   it('passes a reply\'s history to the model', async () => {
     const history = [{ role: 'user' as const, content: 'quiz' }, { role: 'assistant' as const, content: 'Which?' }]
     await launchRun(KB, 'maths', 'v', { ...C, history })
@@ -895,6 +902,14 @@ describe('context', () => {
     await flush()
     expect(m.runAgent.mock.calls[0][1]).toBe(block)
     expect(m.createReviewFolder.mock.calls[0][1]).toBe('Reader')
+  })
+
+  it('does not blame the model when the agent has no tools', async () => {
+    collect.mockResolvedValue('')
+    await launchRun((await reader()).id, 'go', 'v', C)
+    await flush()
+    expect(getRuns()[0]).toMatchObject({ status: 'done', prompt: 'go' })
+    expect(getRuns()[0].answer).not.toContain('without using tools')
   })
 
   it('an agent without context collects nothing', async () => {

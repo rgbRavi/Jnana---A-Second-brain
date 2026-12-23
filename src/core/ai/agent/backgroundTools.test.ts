@@ -64,6 +64,11 @@ describe('backgroundTools', () => {
     expect(names).not.toContain('append_to_note')
     expect(r.systemExtra).toBe("Web search isn't set up, so work from the user's notes only and say so in your final answer.")
   })
+
+  it('says nothing about web search to an agent that was not given it', () => {
+    const def = { ...KNOWLEDGE_BASE_CREATOR, tools: ['search_notes'] }
+    expect(backgroundTools(def, { enabled: true } as AiConfig, target(), 1000).systemExtra).toBe('')
+  })
 })
 
 describe('backgroundTools web budget', () => {

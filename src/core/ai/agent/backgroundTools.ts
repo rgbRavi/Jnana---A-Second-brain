@@ -45,6 +45,7 @@ export function backgroundTools(
   const budget = `You have ${def.limits.maxSearches ?? DEFAULT_WEB_LIMITS.maxSearches} web searches and ${def.limits.maxReads ?? DEFAULT_WEB_LIMITS.maxReads} page reads for this whole run; plan them across everything you need to cover.`
   return {
     tools,
-    systemExtra: web ? `${WEB_AGENT_SYSTEM}\n${budget}` : "Web search isn't set up, so work from the user's notes only and say so in your final answer.",
+    systemExtra: web ? `${WEB_AGENT_SYSTEM}\n${budget}`
+      : def.tools.includes('web_search') ? "Web search isn't set up, so work from the user's notes only and say so in your final answer." : '',
   }
 }
