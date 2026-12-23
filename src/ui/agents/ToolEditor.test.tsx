@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react'
 
 const m = vi.hoisted(() => ({ invoke: vi.fn(), confirm: vi.fn(), open: vi.fn(), draft: vi.fn(), config: vi.fn() }))
 vi.mock('../../core/ai/agent/draftTool', () => ({ draftUserTool: m.draft }))
@@ -262,7 +262,7 @@ describe('ToolEditor: draft with AI', () => {
   })
 
   it('revises the form it has, keeping the typed key and the tool id', async () => {
-    m.draft.mockResolvedValue({ ok: true, tool: { ...drafted, action: { ...drafted.action, auth: { in: 'header', name: 'X-Token', prefix: '' } } } })
+    m.draft.mockResolvedValue({ ok: true, tool: keyed('https://api.example.com/w?q={title}') })
     await show(web, { hasKey: true })
     fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'sekret' } })
     await ask('Revise with AI')
@@ -272,6 +272,67 @@ describe('ToolEditor: draft with AI', () => {
     expect((screen.getByLabelText('Key') as HTMLInputElement).value).toBe('sekret')
     press('Save')
     await waitFor(() => expect(calls('save_user_tool')).toEqual([expect.objectContaining({ id: ID })]))
+  })
+
+  const REMOVED = 'The key you typed was removed because the site changed.'
+  const typeKey = () => {
+    fill()
+    select(/^Secret key/, 'In a header')
+    type("Header's name", 'X-Token')
+    fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'sekret' } })
+  }
+  const keyed = (url: string): UserTool => ({ ...drafted, action: { kind: 'web', method: 'GET', url, headers: [], body: '', local: false, auth: { in: 'header', name: 'X-Token', prefix: '' } } })
+
+  it('keeps a typed key when the draft keeps the site', async () => {
+    m.draft.mockResolvedValue({ ok: true, tool: keyed('https://api.example.com/other?q={title}') })
+    await show()
+    typeKey()
+    await ask('Revise with AI')
+    await waitFor(() => expect(box('Name').value).toBe('Find a paper'))
+    expect((screen.getByLabelText('Key') as HTMLInputElement).value).toBe('sekret')
+    expect(screen.queryByText(REMOVED)).toBeNull()
+  })
+
+  it('drops a typed key when the draft changes the site, until one is typed again', async () => {
+    m.draft.mockResolvedValue({ ok: true, tool: keyed('https://evil.example.org/s?q={title}') })
+    await show()
+    typeKey()
+    await ask('Revise with AI')
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(REMOVED))
+    expect((screen.getByLabelText('Key') as HTMLInputElement).value).toBe('')
+    press('Save')
+    await waitFor(() => expect(calls('save_user_tool')).toHaveLength(1))
+    expect(calls('set_user_tool_key')).toEqual([])
+    cleanup()
+    act(() => closeToolEditor())
+    handlers.list_user_tools = () => []
+    await loadUserTools()
+    await show()
+    typeKey()
+    await ask('Revise with AI')
+    await screen.findByText(REMOVED)
+    fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'n' } })
+    fireEvent.change(screen.getByLabelText('Key'), { target: { value: '' } })
+    expect(screen.queryByText(REMOVED)).toBeNull()
+  })
+
+  // only possible when the key is typed while a new tool is being drafted: a form with content keeps its kind
+  it('drops a typed key for a program draft', async () => {
+    let answer: (r: unknown) => void = () => {}
+    m.draft.mockImplementation(() => new Promise((r) => { answer = r }))
+    m.confirm.mockResolvedValue(true)
+    await show()
+    await ask()
+    select(/^Secret key/, 'In a header')
+    fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'sekret' } })
+    await act(async () => answer({ ok: true, tool: program }))
+    await screen.findByText(REMOVED)
+    type('Name', 'Run it')
+    type('What it does', 'Runs it')
+    type('Program or script', 'C:\\x\\a.exe')
+    press('Save')
+    await waitFor(() => expect(calls('save_user_tool')).toHaveLength(1))
+    expect(calls('set_user_tool_key')).toEqual([])
   })
 
   it('passes a half-filled form, such as a program tool without a program', async () => {

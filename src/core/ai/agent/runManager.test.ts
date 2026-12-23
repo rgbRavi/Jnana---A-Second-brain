@@ -766,6 +766,12 @@ describe('runManager', () => {
       expect(m.runAgent).not.toHaveBeenCalled()
     })
 
+    it('calls a deleted form-made tool that, without its id or the plugin advice', async () => {
+      const id = 'mytool:0b9f6c1e-1111-4222-8333-444455556666'
+      expect((await finish([id])).error).toBe('This agent uses a tool that was deleted. Edit the agent and switch the tool off.')
+      expect((await finish([id, 'a.one'])).error).toBe(`${why('a.one')} It also uses a tool that was deleted.`)
+    })
+
     it('names every missing tool', async () => {
       expect((await finish(['a.one', 'b.two'])).error).toBe(why('a.one, b.two'))
     })

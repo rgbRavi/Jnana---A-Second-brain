@@ -79,6 +79,14 @@ describe('AgentEditor', () => {
     fireEvent.pointerDown(screen.getByRole('option', { name: option }))
   }
 
+  it('calls a deleted form-made tool that, never by its id', async () => {
+    render(<AgentEditorHost />)
+    act(() => openAgentEditor({ ...mine, tools: ['mytool:0b9f6c1e'] } as never))
+    await screen.findByRole('dialog')
+    expect(screen.getByRole('switch', { name: /a tool that was deleted/i })).toBeChecked()
+    expect(screen.queryByText(/mytool:/)).toBeNull()
+  })
+
   it('saves Run without asking as an allow-all row', async () => {
     saveUserAgent.mockImplementation(async (d: unknown) => d)
     await openMine()

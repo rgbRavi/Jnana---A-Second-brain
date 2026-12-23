@@ -355,3 +355,25 @@ describe('program size limits', () => {
     })
   })
 })
+
+describe('a tool that cannot run yet', () => {
+  const ask = async (t: UserTool, over: object) => {
+    rows = [{ ...row(t), ...over }]
+    await loadUserTools()
+    return findTool(t.id)!.permissions![0].target!({}, {} as ToolEnv)
+  }
+  const keyed = web({ fields: [], action: { kind: 'web', method: 'GET', url: 'https://a.org/x', headers: [], body: '', auth: { in: 'header', name: 'X-Token', prefix: '' }, local: false } })
+
+  it.each([
+    ['needs saving', program(), { confirmed: false }, 'Save this tool again to allow its program on this computer.'],
+    ['needs its key', keyed, { hasKey: false }, "Enter this tool's secret key again: none is saved for this address."],
+  ])('%s: fails before the card, in the words Rust uses', async (_, t, over, why) => {
+    await expect(ask(t, over)).rejects.toThrow(why)
+    expect(mock.mock.calls.map((c) => c[0])).not.toContain('preview_user_tool')
+  })
+
+  it('asks once the key is saved, without the tool being made again', async () => {
+    await saveUserTool(keyed, 'sekret')
+    await expect(findTool(keyed.id)!.permissions![0].target!({}, {} as ToolEnv)).resolves.toMatchObject({ key: keyed.id })
+  })
+})
