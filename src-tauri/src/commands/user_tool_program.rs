@@ -52,6 +52,8 @@ fn run_in(
     let mut command = Command::new(&a.program);
     command
         .args(&a.args)
+        // Python on a Windows pipe would otherwise read and write the ANSI code page, not UTF-8.
+        .env("PYTHONUTF8", "1")
         .current_dir(folder)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -426,6 +428,7 @@ mod tests {
         let (before, after) = r.text.split_once(&format!("<<{input}>>")).expect("input arrived whole");
         assert!(!before.contains("SECRET") && !after.contains("SECRET"), "in an argument or variable");
         assert!(after.contains(&format!("CWD {}", t.0.display())), "{after}");
+        assert!(after.contains(r#"("PYTHONUTF8", "1")"#), "{after}");
     }
 
     #[test]

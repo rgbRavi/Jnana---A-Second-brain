@@ -17,7 +17,7 @@ const BANNED_EXT: &[&str] = &[
     "com", "exe", "bat", "cmd", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msc", "cpl",
     // plan list
     "lnk", "url", "ps1", "hta", "msi", "reg", "scr", "jar",
-    "sh", "command", "app", "desktop", "py", "pl", "rb",
+    "sh", "command", "app", "desktop", "py", "pl", "rb", "mjs", "cjs",
     // other Windows launchers and installers
     "pif", "msp", "mst", "psm1", "psd1", "pyw", "chm", "inf", "scf", "website", "application",
     "appref-ms", "settingcontent-ms", "diagcab", "appx", "appxbundle", "msix", "msixbundle",
@@ -512,7 +512,7 @@ mod tests {
     #[test]
     fn launch_refuses_programs_scripts_and_shortcuts() {
         let d = tmp("ext");
-        for n in ["x.exe", "x.BAT", "x.lnk", "x.ps1", "x.cmd", "x.sh", "x.py", "x.url", "x.dll", "x.{645FF040-5081-101B-9F08-00AA002F954E}"] {
+        for n in ["x.exe", "x.BAT", "x.lnk", "x.ps1", "x.cmd", "x.sh", "x.py", "x.mjs", "x.CJS", "x.url", "x.dll", "x.{645FF040-5081-101B-9F08-00AA002F954E}"] {
             assert_eq!(check_openable(&touch(&d.join(n))), Err(NO.into()), "{n}");
         }
         assert!(check_openable(&touch(&d.join("notes.md"))).is_ok());

@@ -111,6 +111,7 @@ function ToolEditor({ tool }: { tool?: UserTool }) {
   const [describe, setDescribe] = useState('')
   const [drafting, setDrafting] = useState(false)
   const [draftErrors, setDraftErrors] = useState<string[]>([])
+  const [keyRemoved, setKeyRemoved] = useState(false)
   // for the draft, which answers later: the form as it is then, and whether it is still open
   const formRef = useRef(form)
   formRef.current = form
@@ -158,8 +159,13 @@ function ToolEditor({ tool }: { tool?: UserTool }) {
       if (!r.ok) return setDraftErrors(r.errors)
       if (content(formRef.current) !== asked && !(await showConfirmDialog({ title: 'Replace your changes?', message: 'You changed the form while the draft was being made.', confirmLabel: 'Replace' }))) return
       const next = toForm(r.tool)
-      // the typed key stays; `local` switched off meanwhile stays off
-      setForm((f) => ({ ...next, key: f.key, removeKey: f.removeKey, local: next.local && f.local }))
+      // A key belongs to the site it was typed for, and the model chose this address.
+      const now = formRef.current
+      const site = next.kind === 'web' ? originOf(next.url) : null
+      const moved = !site || site !== originOf(now.url)
+      if (moved && now.key) setKeyRemoved(true)
+      // `local` switched off meanwhile stays off
+      setForm((f) => ({ ...next, key: moved ? '' : f.key, removeKey: f.removeKey, local: next.local && f.local }))
       setErrors([])
       setProgramError(next.kind === 'program' && !next.program ? 'Choose the program to run.' : '')
       setDescribe('')
@@ -299,6 +305,7 @@ function ToolEditor({ tool }: { tool?: UserTool }) {
               placeholder={revising ? 'e.g. Also let the agent choose the language' : 'e.g. Look up a word in a free dictionary'}
               onChange={(e) => setDescribe(e.target.value)}
             />
+            {keyRemoved && <span className={styles.hint} role="status">The key you typed was removed because the site changed.</span>}
             {draftErrors.length > 0 && <ul className={styles.errors} role="alert">{draftErrors.map((m) => <li key={m}>{m}</li>)}</ul>}
             <div className={styles.describeActions}>
               <button
@@ -366,7 +373,7 @@ function ToolEditor({ tool }: { tool?: UserTool }) {
                       {input('Text before the key', form.keyPrefix, (keyPrefix) => set({ keyPrefix }), { placeholder: 'Before the key, e.g. Bearer ' })}
                     </div>
                     <div className={styles.entry}>
-                      {input('Key', form.key, (key) => set({ key }), {
+                      {input('Key', form.key, (key) => { set({ key }); setKeyRemoved(false) }, {
                         type: 'password', autoComplete: 'off',
                         placeholder: keyKept ? 'Saved. Type to replace.' : 'Paste the key',
                       })}
