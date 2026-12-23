@@ -108,6 +108,7 @@ describe('changes output', () => {
     expect(stepLabel({ tool: 'propose_edit', args: { note: 'n1' }, result: 'Proposed a change to "Newton" for review.' })).toBe('Proposed a change: Newton')
     await confirmAgentLaunch({ ...KNOWLEDGE_BASE_CREATOR, tools: ['propose_edit'] })
     expect(vi.mocked(showConfirmDialog).mock.calls[0][0].message).toContain('20 changes')
+    expect(vi.mocked(showConfirmDialog).mock.calls[0][0].message).toContain('New notes and proposed changes go to a review folder; nothing')
   })
   it('maxChanges is part of the fingerprint only when set', () => {
     const def = KNOWLEDGE_BASE_CREATOR

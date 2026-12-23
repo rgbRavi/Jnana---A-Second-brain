@@ -104,6 +104,12 @@ describe('AgentRunMessage: approved changes', () => {
   }
   const group = () => screen.getByRole('group', { name: 'Approved changes' })
 
+  it('shows the part that differs when it comes late in a long text', () => {
+    const start = 'Newton published his laws of motion in the Principia of '
+    withChanges([change('c1', { edit: { at: 0, from: `${start}1686`, to: `${start}1687` } })])
+    render(<AgentRunMessage runId="r1" />)
+    expect(screen.getByText('…rincipia of 1686 → …rincipia of 1687')).toBeTruthy()
+  })
   it('lists each with the live title and a short old → new, and opens the note', () => {
     const long = `a\n\nb\u200B ${'x'.repeat(34)}\u{1F600}tail`
     withChanges(

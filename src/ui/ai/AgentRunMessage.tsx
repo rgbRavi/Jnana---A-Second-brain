@@ -13,7 +13,7 @@ import { useNotesContext } from '../../context/NotesContext'
 import { answerAsk, discardRun, resumeRun, undoRunChange, undoRunFile } from '../../core/ai/agent/runManager'
 import { openPath, type SavedFile } from '../../core/apps'
 import { listStagedItems, listStagedNotes, reviewSummary } from '../../core/agentRuns'
-import { showHidden } from '../../core/ai/agent/changeText'
+import { changedPart, showHidden } from '../../core/ai/agent/changeText'
 import type { AgentRun, AppliedChange } from '../../core/ai/agent/agents'
 import type { Note } from '../../types'
 import { eventBus } from '../../lib/eventBus'
@@ -103,7 +103,10 @@ function ChangeRow({ runId, change, note }: { runId: string; change: AppliedChan
   const [busy, setBusy] = useState(false)
   const title = note ? noteDisplayTitle(note) : change.title
   const { from, to } = change.edit
-  const text = /^\n*$/.test(from) ? `Added: ${short(to)}` : `${short(from)} → ${short(to)}`
+  // Start just before the difference, or both sides of a long one would read the same.
+  const part = changedPart(from, to)
+  const lead = part.start.length > 15 ? `…${part.start.slice(-15).replace(/^[\uDC00-\uDFFF]/, '')}` : part.start
+  const text = /^\n*$/.test(from) ? `Added: ${short(to)}` : `${short(lead + part.from + part.end)} → ${short(lead + part.to + part.end)}`
   const undo = async () => {
     setBusy(true)
     try {
