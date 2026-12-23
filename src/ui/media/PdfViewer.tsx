@@ -3,9 +3,9 @@
 
 // src/ui/media/PdfViewer.tsx
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, Eraser, File, GalleryVertical, Highlighter, MapPin, MousePointer2, Pen, Redo2, Type, Undo2, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Eraser, File, GalleryVertical, Highlighter, MapPin, MousePointer2, Pen, Pencil, Redo2, TableOfContents, Type, Undo2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
-import { usePdfAnnotations } from '../../hooks/usePdfAnnotations'
+import { listPdfRefs, usePdfAnnotations } from '../../hooks/usePdfAnnotations'
 import { useAnnotations } from '../../hooks/useAnnotations'
 import { useAnnotationHistory } from '../../hooks/useAnnotationHistory'
 import { useCtrlWheelZoom } from '../../hooks/useCtrlWheelZoom'
@@ -18,7 +18,7 @@ import { openWebPage } from '../../core/ai/web'
 import { ContextMenu, type MenuItem } from '../ContextMenu'
 import styles from './PdfViewer.module.css'
 import { bindTextSelection } from './pdfTextSelection'
-import { clampScale, readSavedZoom, saveZoom, type Scale } from './pdfZoom'
+import { clampScale, readSavedPage, readSavedZoom, savePage, saveZoom, type Scale } from './pdfZoom'
 
 // Use Vite's asset import to bundle the worker correctly for offline use
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
@@ -32,6 +32,22 @@ type MenuState = { x: number; y: number; items: MenuItem[] } | null
 type Unit = { width: number; height: number }
 
 const VIEW_MODE_KEY = 'jnana.pdf.viewMode'
+const OUTLINE_OPEN_KEY = 'jnana.pdf.outlineOpen'
+const REFS_OPEN_KEY = 'jnana.pdf.refsOpen'
+
+/** A remembered on/off panel toggle. */
+function useStoredFlag(key: string): [boolean, () => void] {
+  const [on, setOn] = useState(() => {
+    try { return localStorage.getItem(key) === '1' } catch { return false }
+  })
+  const toggle = () => {
+    setOn(!on)
+    try { localStorage.setItem(key, on ? '0' : '1') } catch { /* private mode */ }
+  }
+  return [on, toggle]
+}
+/** A PDF bookmark (pdf.js `getOutline`): internal `dest` or external `url`. */
+type OutlineNode = { title: string; dest: unknown; url?: string | null; items: OutlineNode[] }
 // Canvas backing-store cap (~16 MP, ~64 MB) — past it a page renders below
 // device resolution instead of exhausting memory at high zoom.
 const MAX_CANVAS_PIXELS = 16_777_216
@@ -148,6 +164,11 @@ export function PdfViewer({ filename, noteId, pdfIndex = 0, onRegisterPageSetter
     void (dir === 'undo' ? history.undo() : history.redo()).catch(() => toast.error(`Couldn't ${dir} that change.`))
   }
 
+  // Reference names live in the pin's `content`; a rename is undoable like any edit.
+  const renameAnnotation = (id: string, name: string) => {
+    void annotations.update(id, name).catch(() => toast.error("Couldn't rename that reference."))
+  }
+
   // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z while focus is in the viewer — but not while
   // typing in a text box or highlight note (those keep their native undo).
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -198,6 +219,48 @@ export function PdfViewer({ filename, noteId, pdfIndex = 0, onRegisterPageSetter
     switchTimer.current = setTimeout(finishSwitch, 800)
   }
 
+  // Outline (bookmarks) panel, toggled from the toolbar's left corner.
+  const [outline, setOutline] = useState<OutlineNode[] | null>(null)
+  const [outlineOpen, toggleOutline] = useStoredFlag(OUTLINE_OPEN_KEY)
+  useEffect(() => {
+    if (!pdf || readOnly) return
+    let live = true
+    pdf.getOutline()
+      .then((o) => { if (live) setOutline(o ?? []) })
+      .catch(() => { if (live) setOutline([]) })
+    return () => { live = false }
+  }, [pdf, readOnly])
+  const openOutlineItem = (item: OutlineNode) => {
+    if (item.url) {
+      void openWebPage(item.url).catch(() => toast.error("Couldn't open that link."))
+      return
+    }
+    if (!pdf) return
+    void resolveLinkPage(pdf, item.dest).then((p) => {
+      if (p) goToPage(p)
+      else toast.error("Couldn't find that section's page.")
+    })
+  }
+  const hasOutline = !!outline?.length
+
+  // References panel: every reference pin in this PDF, nameable, beside the outline.
+  const [refsOpen, toggleRefs] = useStoredFlag(REFS_OPEN_KEY)
+  const pdfRefs = useMemo(
+    () => (readOnly ? [] : listPdfRefs(annotations.annotations, filename)),
+    [readOnly, annotations.annotations, filename],
+  )
+  const openRef = (r: { page: number; x: number; y: number }) => {
+    goToPage(r.page)
+    // Pulse the pin: reveal wants the point normalized to the page's own size.
+    void pdf?.getPage(r.page).then((pg) => {
+      const u = pg.getViewport({ scale: 1 })
+      setReveal({ page: r.page, nx: r.x / u.width, ny: r.y / u.height })
+    }).catch(() => { /* the jump itself already landed */ })
+  }
+
+  // An outside jump (reference link, `pdf:open`) beats the remembered page.
+  const jumpedRef = useRef(false)
+
   const goToPage = useCallback((p: number) => {
     setPageNumber(p)
     if (mode === 'scroll') pendingScrollRef.current = p
@@ -207,7 +270,7 @@ export function PdfViewer({ filename, noteId, pdfIndex = 0, onRegisterPageSetter
   useEffect(() => {
     if (onRegisterPageSetter) {
       onRegisterPageSetter((p: number) => {
-        if (p >= 1 && (numPages === 0 || p <= numPages)) goToPage(p)
+        if (p >= 1 && (numPages === 0 || p <= numPages)) { jumpedRef.current = true; goToPage(p) }
       })
     }
   }, [onRegisterPageSetter, numPages, goToPage])
@@ -219,6 +282,7 @@ export function PdfViewer({ filename, noteId, pdfIndex = 0, onRegisterPageSetter
     if (!onRegisterReveal) return
     onRegisterReveal((p: number, nx: number, ny: number) => {
       if (!(p >= 1 && (numPages === 0 || p <= numPages))) return
+      jumpedRef.current = true
       goToPage(p)
       setReveal({ page: p, nx, ny })
     })
@@ -236,6 +300,12 @@ export function PdfViewer({ filename, noteId, pdfIndex = 0, onRegisterPageSetter
         setBaseUnit({ width: u.width, height: u.height })
         setPdf(pdfDoc)
         setNumPages(pdfDoc.numPages)
+        // Reopen on the page the reader was last on.
+        const saved = readOnly ? null : readSavedPage(filename)
+        if (saved && saved <= pdfDoc.numPages && !jumpedRef.current) {
+          setPageNumber(saved)
+          if (modeRef.current === 'scroll') pendingScrollRef.current = saved
+        }
         setLoading(false)
       })
       .catch((err) => {
@@ -254,6 +324,12 @@ export function PdfViewer({ filename, noteId, pdfIndex = 0, onRegisterPageSetter
     const t = setTimeout(() => saveZoom(filename, scale), 300)
     return () => clearTimeout(t)
   }, [filename, scale, readOnly])
+
+  // Remember the page on every change (not on close), so quitting the app or a
+  // power cut mid-read still reopens here.
+  useEffect(() => {
+    if (!readOnly && !loading && !error) savePage(filename, pageNumber)
+  }, [filename, pageNumber, loading, error, readOnly])
 
   // Track the viewer's width for 'fit-width'.
   useEffect(() => {
@@ -403,6 +479,55 @@ export function PdfViewer({ filename, noteId, pdfIndex = 0, onRegisterPageSetter
     >
       {/* Controls Bar — sticky so it stays reachable while scrolling pages */}
       <div className={`pdf-controls ${styles.controls}`}>
+        {!readOnly && (
+          <button
+            className={`${styles.outlineBtn} ${outlineOpen && hasOutline ? styles.outlineBtnActive : ''}`}
+            onClick={toggleOutline}
+            disabled={!hasOutline}
+            title={hasOutline ? (outlineOpen ? 'Hide outline' : 'Show outline') : 'This PDF has no outline'}
+            aria-label={outlineOpen ? 'Hide outline' : 'Show outline'}
+            aria-expanded={outlineOpen && hasOutline}
+            aria-controls="pdf-outline"
+          >
+            <TableOfContents size={16} />
+          </button>
+        )}
+        {!readOnly && (
+          <button
+            className={`${styles.outlineBtn} ${styles.refsBtn} ${refsOpen ? styles.outlineBtnActive : ''}`}
+            onClick={toggleRefs}
+            title={refsOpen ? 'Hide references' : 'Show references'}
+            aria-label={refsOpen ? 'Hide references' : 'Show references'}
+            aria-expanded={refsOpen}
+            aria-controls="pdf-refs"
+          >
+            <MapPin size={16} />
+          </button>
+        )}
+        {!readOnly && ((outlineOpen && hasOutline) || refsOpen) && (
+          <div className={styles.sidePanels}>
+            {outlineOpen && hasOutline && (
+              <nav id="pdf-outline" className={styles.outline} aria-label="PDF outline">
+                <div className={styles.panelHeading}>Outline</div>
+                <OutlineList items={outline!} onOpen={openOutlineItem} />
+              </nav>
+            )}
+            {refsOpen && (
+              <nav id="pdf-refs" className={styles.outline} aria-label="References">
+                <div className={styles.panelHeading}>References</div>
+                {pdfRefs.length ? (
+                  <ul className={styles.outlineList}>
+                    {pdfRefs.map((r) => (
+                      <RefRow key={r.id} name={r.name} page={r.page} onOpen={() => openRef(r)} onRename={(name) => renameAnnotation(r.id, name)} />
+                    ))}
+                  </ul>
+                ) : (
+                  <p className={styles.panelEmpty}>No references yet. Drop one with the Reference pin tool.</p>
+                )}
+              </nav>
+            )}
+          </div>
+        )}
         {onClose && (
           <button className={styles.closeBtn} onClick={onClose} title="Close (Esc)" aria-label="Close PDF">
             <X size={18} />
@@ -561,6 +686,120 @@ export function PdfViewer({ filename, noteId, pdfIndex = 0, onRegisterPageSetter
   )
 }
 
+/** Nested bookmarks; entries with children collapse (native <details>). The
+ *  title is its own button, so clicking it jumps without toggling the entry. */
+function OutlineList({ items, onOpen }: { items: OutlineNode[]; onOpen: (item: OutlineNode) => void }) {
+  return (
+    <ul className={styles.outlineList}>
+      {items.map((item, i) => {
+        const title = (
+          <button
+            className={styles.outlineTitle}
+            title={item.title}
+            onClick={(e) => { e.preventDefault(); onOpen(item) }}
+          >
+            {item.title || 'Untitled'}
+          </button>
+        )
+        return (
+          <li key={i}>
+            {item.items.length ? (
+              <details>
+                <summary className={styles.outlineRow}>
+                  <ChevronRight size={12} className={styles.outlineChevron} aria-hidden="true" />
+                  {title}
+                </summary>
+                <OutlineList items={item.items} onOpen={onOpen} />
+              </details>
+            ) : (
+              <div className={styles.outlineRow}>
+                <span className={styles.outlineChevron} aria-hidden="true" />
+                {title}
+              </div>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/** One reference in the panel: click jumps to the pin; the pencil (or a
+ *  double-click) renames it in place. */
+function RefRow({ name, page, onOpen, onRename }: { name: string; page: number; onOpen: () => void; onRename: (name: string) => void }) {
+  const [editing, setEditing] = useState(false)
+  return (
+    <li className={styles.outlineRow}>
+      {editing ? (
+        <NameField name={name} autoFocus onSave={onRename} onDone={() => setEditing(false)} onCancel={() => setEditing(false)} />
+      ) : (
+        <>
+          <button
+            className={`${styles.outlineTitle} ${name ? '' : styles.unnamed}`}
+            title={`${name || 'Unnamed reference'} (page ${page})`}
+            onClick={onOpen}
+            onDoubleClick={() => setEditing(true)}
+          >
+            {name || 'Unnamed reference'}
+          </button>
+          <span className={styles.refPage}>p. {page}</span>
+          <button className={styles.refRename} onClick={() => setEditing(true)} title="Rename reference" aria-label={`Rename ${name || 'unnamed reference'}`}>
+            <Pencil size={12} />
+          </button>
+        </>
+      )}
+    </li>
+  )
+}
+
+/** Inline reference-name box. Typing saves on Enter, on blur, or when the box
+ *  unmounts mid-edit (e.g. its popover closed by a click on the page); ''
+ *  clears the name. Esc drops the edit — preventDefault'ed so the viewer stays. */
+function NameField({ name, autoFocus, onSave, onDone, onCancel }: {
+  name: string
+  autoFocus?: boolean
+  onSave: (name: string) => void
+  /** After Enter / blur. */
+  onDone?: () => void
+  onCancel: () => void
+}) {
+  const [draft, setDraft] = useState(name)
+  // Trimmed edit not yet saved (null = nothing to save).
+  const pending = useRef<string | null>(null)
+  const saveRef = useRef(onSave)
+  saveRef.current = onSave
+  const save = () => {
+    const n = pending.current
+    pending.current = null
+    if (n !== null) onSave(n)
+  }
+  useEffect(() => () => {
+    const n = pending.current
+    pending.current = null
+    if (n !== null) saveRef.current(n)
+  }, [])
+  return (
+    <input
+      className={styles.nameField}
+      value={draft}
+      placeholder="Name this reference"
+      aria-label="Reference name"
+      autoFocus={autoFocus}
+      maxLength={120}
+      onChange={(e) => {
+        setDraft(e.target.value)
+        const n = e.target.value.trim()
+        pending.current = n === name ? null : n
+      }}
+      onBlur={() => { save(); onDone?.() }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') { e.preventDefault(); save(); onDone?.() }
+        else if (e.key === 'Escape') { e.preventDefault(); pending.current = null; onCancel() }
+      }}
+    />
+  )
+}
+
 /** Toolbar number box (page / zoom %): shows the live value; while focused the
  *  typed draft wins. Enter or blur commits (caller clamps); Esc or a non-number
  *  reverts — and Esc is preventDefault'ed so it doesn't close the viewer. */
@@ -652,7 +891,7 @@ function PdfPage({
   // viewer) — replaces the old centred prompt dialog.
   const [editingHl, setEditingHl] = useState<{ id: string; left: number; top: number; draft: string; orig: string } | null>(null)
   // Reference-pin popover (Copy / Append / Delete), anchored over the pin.
-  const [pinMenu, setPinMenu] = useState<{ left: number; top: number; token: string; id: string } | null>(null)
+  const [pinMenu, setPinMenu] = useState<{ left: number; top: number; token: string; id: string; name: string; fresh?: boolean } | null>(null)
 
   const {
     highlights,
@@ -843,7 +1082,7 @@ function PdfPage({
     createRef(pdfX, pdfY).then((ann) => {
       const token = buildDocRefToken(pdfIndex, pageNumber, nx, ny)
       setTool('select')
-      setPinMenu({ left: overlayX, top: overlayY, token, id: ann.id })
+      setPinMenu({ left: overlayX, top: overlayY, token, id: ann.id, name: '', fresh: true })
     })
   }
 
@@ -1190,13 +1429,14 @@ function PdfPage({
                   type="button"
                   className={styles.refDot}
                   style={{ left: vx, top: vy, pointerEvents: tool === 'select' ? 'auto' : 'none' }}
-                  title="Reference pin"
+                  title={ref.name || 'Reference pin'}
+                  aria-label={ref.name ? `Reference: ${ref.name}` : 'Reference pin'}
                   onClick={(e) => {
                     e.stopPropagation()
                     const token = buildDocRefToken(pdfIndex, pageNumber, ref.x / unit.width, ref.y / unit.height)
                     const left = Math.max(0, Math.min(vx, viewport.width - 180))
-                    const top = Math.max(0, Math.min(vy, viewport.height - 140))
-                    setPinMenu({ left, top, token, id: ref.id })
+                    const top = Math.max(0, Math.min(vy, viewport.height - 175)) // popover incl. name box
+                    setPinMenu({ left, top, token, id: ref.id, name: ref.name })
                   }}
                 />
               )
@@ -1211,6 +1451,16 @@ function PdfPage({
                 // these buttons before their click (fired on pointerup) lands.
                 onPointerDown={(e) => e.stopPropagation()}
               >
+                <NameField
+                  key={pinMenu.id}
+                  name={pinMenu.name}
+                  autoFocus={pinMenu.fresh}
+                  onSave={(n) => {
+                    setPinMenu((m) => (m && m.id === pinMenu.id ? { ...m, name: n } : m))
+                    void updateText(pinMenu.id, n).catch(() => toast.error("Couldn't rename that reference."))
+                  }}
+                  onCancel={() => setPinMenu(null)}
+                />
                 <button
                   type="button"
                   onClick={() => {
