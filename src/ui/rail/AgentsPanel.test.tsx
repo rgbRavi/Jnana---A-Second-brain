@@ -31,6 +31,10 @@ import { registerTrigger } from '../../core/ai/agent/triggerRegistry'
 import { listStagedNotes } from '../../core/agentRuns'
 import { toast } from '../../lib/toast'
 import { eventBus } from '../../lib/eventBus'
+import { invoke } from '@tauri-apps/api/core'
+import { loadUserTools, type UserTool } from '../../core/ai/agent/userTools'
+import { saveTextFile } from '../../core/saveCsv'
+import * as toolStore from '../agents/toolEditorStore'
 
 describe('AgentsPanel', () => {
   beforeEach(() => {
@@ -247,5 +251,98 @@ describe('AgentsPanel', () => {
     rerender(<AgentsPanel />)
     await new Promise((r) => setTimeout(r, 20))
     expect(listStagedNotes).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('AgentsPanel: My tools', () => {
+  const web: UserTool = {
+    id: 'mytool:1', version: 1, name: 'Weather', description: 'Looks it up', fields: [],
+    action: { kind: 'web', method: 'GET', url: 'https://api.example.com/w', headers: [], body: '', auth: { in: 'header', name: 'X-Token', prefix: '' }, local: false },
+  }
+  const program: UserTool = {
+    id: 'mytool:2', version: 1, name: 'Script', description: 'Runs it', fields: [],
+    action: { kind: 'program', program: 'C:\\a.exe', args: [], folder: '', input: 'json', timeoutSec: 60 },
+  }
+  let tools: UserTool[] = []
+  const load = async (...list: UserTool[]) => {
+    tools = list
+    vi.mocked(invoke).mockImplementation(async (cmd) => cmd === 'list_user_tools'
+      ? tools.map((t) => ({ id: t.id, definition: JSON.stringify(t), createdAt: 1, updatedAt: 1, hasKey: false, confirmed: t.action.kind === 'web' }))
+      : null)
+    await loadUserTools()
+  }
+  const row = (name: string) => screen.getByText(name).closest('li')!
+
+  beforeEach(async () => {
+    m.agents = null
+    localStorage.clear()
+    vi.clearAllMocks()
+    toolStore.closeToolEditor()
+    await load()
+  })
+
+  it('says there are none yet, and remembers being closed', () => {
+    render(<AgentsPanel />)
+    expect(screen.getByText('No tools yet. Make one to give your agents a new ability.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'My tools' }))
+    expect(localStorage.getItem('jnana.agentsPanel.toolsOpen')).toBe('false')
+    expect(screen.queryByRole('button', { name: 'New tool' })).toBeNull()
+  })
+
+  it('opens the form by click, Enter and Space', async () => {
+    await load(web)
+    render(<AgentsPanel />)
+    for (const act of [() => fireEvent.click(row('Weather')), () => fireEvent.keyDown(row('Weather'), { key: 'Enter' }), () => fireEvent.keyDown(row('Weather'), { key: ' ' })]) {
+      toolStore.closeToolEditor()
+      act()
+      expect(toolStore.getToolEditor()?.tool?.id).toBe('mytool:1')
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'New tool' }))
+    expect(toolStore.getToolEditor()?.tool).toBeUndefined()
+  })
+
+  it('offers Edit, Duplicate, Export and Delete on right-click and Shift+F10', async () => {
+    await load(web)
+    render(<AgentsPanel />)
+    fireEvent.contextMenu(row('Weather'))
+    for (const label of ['Edit', 'Duplicate', 'Export', 'Delete']) expect(screen.getByRole('menuitem', { name: label })).toBeTruthy()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }))
+    expect(toolStore.getToolEditor()?.tool).toEqual({ ...web, id: '', name: 'Weather copy' })
+
+    fireEvent.keyDown(row('Weather'), { key: 'F10', shiftKey: true })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Export' }))
+    expect(vi.mocked(saveTextFile).mock.calls[0][0]).toBe('weather.tool.json')
+    expect(vi.mocked(saveTextFile).mock.calls[0][1]).not.toContain('mytool:')
+  })
+
+  it('asks before deleting, naming the agents that use it', async () => {
+    await load(web)
+    m.agents = [{ id: 'user:1', name: 'Coach', icon: 'bot', source: 'user', tools: ['mytool:1'], limits: { maxSteps: 10 } }]
+    render(<AgentsPanel />)
+    const remove = () => { fireEvent.contextMenu(row('Weather')); fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' })) }
+    confirm.mockResolvedValueOnce(false)
+    remove()
+    expect(confirm.mock.calls[0][0].message).toContain('Used by: Coach.')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(invoke).not.toHaveBeenCalledWith('delete_user_tool', expect.anything(), undefined)
+    confirm.mockResolvedValue(true)
+    remove()
+    await waitFor(() => expect(screen.queryByText('Weather')).toBeNull())
+  })
+
+  it('marks a tool that needs saving or a key', async () => {
+    await load(web, program)
+    render(<AgentsPanel />)
+    expect(row('Weather').textContent).toContain('Needs a key')
+    expect(row('Script').textContent).toContain('Needs saving')
+  })
+
+  it('opens an imported tool in the form, and refuses another file', async () => {
+    const { container } = render(<AgentsPanel />)
+    const input = container.querySelectorAll('input[type=file]')[1]
+    fireEvent.change(input, { target: { files: [{ text: async () => 'nope' }] } })
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("This isn't a tool file."))
+    fireEvent.change(input, { target: { files: [{ text: async () => JSON.stringify(web) }] } })
+    await waitFor(() => expect(toolStore.getToolEditor()?.tool?.id).toBe(''))
   })
 })

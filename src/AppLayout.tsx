@@ -23,6 +23,7 @@ import { RightRail } from "./ui/rail/RightRail";
 import { Toaster } from "./ui/Toaster";
 import { DialogHost } from "./ui/DialogHost";
 import { AgentEditorHost } from "./ui/agents/AgentEditor";
+import { ToolEditorHost } from "./ui/agents/ToolEditor";
 import { installAutoStart } from "./ui/agents/autoStart";
 import { CommandPalette } from "./ui/CommandPalette";
 import { PdfRefViewerHost } from "./ui/PdfRefViewerHost";
@@ -320,6 +321,7 @@ function AppInner() {
             <Toaster />
             <DialogHost />
             <AgentEditorHost />
+            <ToolEditorHost />
             <ThemeStudioOverlay />
             <OnboardingOverlay />
         </div>
