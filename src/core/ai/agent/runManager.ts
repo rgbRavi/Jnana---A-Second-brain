@@ -5,13 +5,14 @@
 // changes, execute up to a configurable number at once, and persist every change via saveAgentRun.
 
 import { stepLabel } from './stepLabel'
-import { createReviewFolder, deleteAgentRun, discardReviewFolder, listAgentRuns, listStagedItems, listStagedNotes, markInterruptedRuns, saveAgentRun } from '../../agentRuns'
+import { createReviewFolder, deleteAgentRun, discardReviewFolder, isReviewFolder, listAgentRuns, listStagedItems, listStagedNotes, markInterruptedRuns, saveAgentRun } from '../../agentRuns'
 import { getAllNotes } from '../../notes'
 import { DEFAULT_VAULT_ID } from '../../../types'
 import { getAdvancedAiSettings } from '../../../hooks/useAdvancedAiSettings'
 import { eventBus } from '../../../lib/eventBus'
 import { log } from '../../../lib/logger'
 import { toast } from '../../../lib/toast'
+import { listFolders } from '../../folders'
 import { buildPresetSystem, listPresets } from '../../aiWorkspace'
 import type { AiProviderKind } from '../../../types'
 import { loadAiConfig } from '../config'
@@ -429,6 +430,11 @@ async function execute(id: string): Promise<void> {
     const config = await loadAiConfig()
     if (!config.enabled) throw new Error('AI is turned off. Turn it on in Settings → AI.')
     const run = find(id)!
+    // A resumed run's folder may have been approved, discarded or emptied since: start a new one then.
+    if (run.reviewFolderId) {
+      const folders = await listFolders().catch(() => null)
+      if (folders && !folders.some((f) => f.id === run.reviewFolderId && isReviewFolder(f))) patch(id, { reviewFolderId: null })
+    }
     const notes = await notesOfVault(run.vaultId)
     // Made on the first output, so a run that makes nothing leaves no folder behind.
     let creating: Promise<string> | undefined
@@ -514,7 +520,7 @@ async function execute(id: string): Promise<void> {
       const chatId = cur.conversationId
       const openChat = chatId ? { label: 'Open chat', onClick: () => eventBus.emit('agent:openChat', { conversationId: chatId }) } : undefined
       const n = cur.noteCount + (made.get(id) ?? 0)
-      if (n === 0) toast.success(`${name} finished \u2014 no notes were written.`, undefined, openChat)
+      if (n === 0) toast.success(`${name} finished \u2014 nothing to review.`, undefined, openChat)
       else {
         toast.success(`${name} finished \u2014 ${n === 1 ? '1 thing' : `${n} things`} to review`, undefined,
           openChat ?? { label: 'Review', onClick: () => eventBus.emit('rail:open', { id: 'agent-runs' }) })

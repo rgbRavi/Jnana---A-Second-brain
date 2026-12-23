@@ -38,7 +38,7 @@ describe('propose_edit', () => {
 
   it('stages a good change', async () => {
     expect(await tool()({ note: ' newton ', reason: ' Wrong year ' })).toBe('Proposed a change to "Newton" for review.')
-    expect(createStagedItem).toHaveBeenCalledWith('f1', CHANGE_KIND, 'Newton', { noteId: 'n1', find: '1686', replace: '1687', reason: 'Wrong year', runId: 'r1' })
+    expect(createStagedItem).toHaveBeenCalledWith('f1', CHANGE_KIND, 'Newton', { noteId: 'n1', find: '1686', replace: '1687', reason: 'Wrong year', near: { before: expect.any(String), after: expect.any(String) }, runId: 'r1' })
     expect(onOutput).toHaveBeenCalledTimes(1)
   })
   it('accepts a note id, and no find adds at the end', async () => {
@@ -54,7 +54,7 @@ describe('propose_edit', () => {
     [{ find: 'ha' }, 'Not proposed: that text is in the note more than once. Include more of the text around it.'],
     [{ replace: '' }, 'Not proposed: the new text is empty. To remove something, include the text around it in both.'],
     [{ replace: '1686' }, 'Not proposed: the new text is the same as the old.'],
-    [{ find: '1600', replace: '1686' }, 'Not proposed: the note already says that.'],
+    [{ find: '1600', replace: '1686' }, "Not proposed: that text isn't in the note. Read the note again and copy it exactly."],
     [{ find: 5 }, 'Not proposed: the text to replace must be text.'],
     [{ reason: '  ' }, 'Not proposed: give a reason for the change.'],
     [{ find: 'x'.repeat(2001) }, 'Not proposed: the text to replace is over 2,000 characters. Use a shorter piece.'],
@@ -98,6 +98,9 @@ describe('changes output', () => {
   it('reads only a payload within every limit', () => {
     const ok = { noteId: 'n1', find: '', replace: 'x', reason: 'why', runId: 'r1' }
     expect(readChange(ok)).toEqual(ok)
+    const near = { before: 'a', after: '' }
+    expect(readChange({ ...ok, near })).toEqual({ ...ok, near })
+    expect(readChange({ ...ok, near: { before: 'x'.repeat(21), after: '' } })).toEqual(ok)
     for (const bad of [null, 'x', { ...ok, noteId: '' }, { ...ok, runId: 1 }, { ...ok, find: undefined }, { ...ok, replace: '' }, { ...ok, reason: '' }, { ...ok, find: 'x'.repeat(2001) }]) {
       expect(readChange(bad)).toBeNull()
     }

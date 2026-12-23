@@ -2,30 +2,60 @@
 // Copyright (c) 2026 Jnana Project
 
 /** find === '' adds `replace` at the end of the note. */
-export interface NoteChange { noteId: string; find: string; replace: string; reason: string }
+export interface NoteChange { noteId: string; find: string; replace: string; reason: string; near?: Near }
+/** The text on each side of a change when it was made, to tell its place from the same words elsewhere. */
+export interface Near { before: string; after: string }
 /** What an applied change did to the text, so it can be put back. */
-export interface TextEdit { at: number; from: string; to: string }
+export interface TextEdit { at: number; from: string; to: string; near?: Near }
 export type Fit = { state: 'fits'; edit: TextEdit } | { state: 'already' } | { state: 'outdated' }
+
+export const NEAR = 20
+
+const nearOf = (content: string, at: number, end: number): Near =>
+  ({ before: content.slice(Math.max(0, at - NEAR), at), after: content.slice(end, end + NEAR) })
+
+const samePrefix = (a: string, b: string): number => {
+  let n = 0
+  while (n < a.length && n < b.length && a[n] === b[n]) n++
+  return n
+}
+const reversed = (s: string) => s.split('').reverse().join('')
+
+/** Where `text` stands among enough of the words it had around it; -1 = nowhere, or in more than one place. */
+function placeOf(content: string, text: string, near: Near): number {
+  const around = near.before.length + near.after.length
+  if (!around) return content === text ? 0 : -1
+  let place = -1
+  for (let i = content.indexOf(text); i >= 0; i = content.indexOf(text, i + 1)) {
+    const now = nearOf(content, i, i + text.length)
+    const same = samePrefix(reversed(near.before), reversed(now.before)) + samePrefix(near.after, now.after)
+    if (same < Math.min(NEAR / 2, around)) continue
+    if (place >= 0) return -1
+    place = i
+  }
+  return place
+}
 
 const trimEnd = (s: string) => s.replace(/\n+$/, '')
 
 /** `replace` is never empty: a change always leaves text that undo can find. */
-export function fitChange(content: string, c: Pick<NoteChange, 'find' | 'replace'>): Fit {
-  const { find, replace } = c
+export function fitChange(content: string, c: Pick<NoteChange, 'find' | 'replace' | 'near'>): Fit {
+  const { find, replace, near } = c
   if (!find) {
     const body = trimEnd(content)
     const added = trimEnd(replace)
     if (body === added || body.endsWith(`\n\n${added}`)) return { state: 'already' }
     const at = body.length
-    return { state: 'fits', edit: { at, from: content.slice(at), to: (at ? '\n\n' : '') + replace } }
+    return { state: 'fits', edit: { at, from: content.slice(at), to: (at ? '\n\n' : '') + replace, near: nearOf(content, at, content.length) } }
   }
   const found = countOf(content, find)
-  const once = countOf(content, replace) === 1
-  // A replacement holding the original: made already if every match is one of its own.
-  if (once && replace.includes(find) && found === countOf(replace, find)) return { state: 'already' }
-  if (found !== 1) return { state: once && !found ? 'already' : 'outdated' }
+  const made = near ? placeOf(content, replace, near) >= 0 : countOf(content, replace) === 1
+  // A replacement holding the original: every match is one of its own, so changing it would double it.
+  if (replace.includes(find) && countOf(content, replace) === 1 && found === countOf(replace, find)) return { state: made ? 'already' : 'outdated' }
+  // Elsewhere the same new words prove nothing, so without the text around them this is not "already".
+  if (found !== 1) return { state: near && made && !found ? 'already' : 'outdated' }
   const at = content.indexOf(find)
-  return { state: 'fits', edit: { at, from: find, to: replace } }
+  return { state: 'fits', edit: { at, from: find, to: replace, near: nearOf(content, at, at + find.length) } }
 }
 
 export function applyEdit(content: string, e: TextEdit): string {
@@ -38,8 +68,10 @@ export function undoEdit(content: string, e: TextEdit): string | null {
   if (e.from.includes(e.to) && content.includes(e.from)) return null
   let at = e.at
   if (!content.startsWith(e.to, at)) {
-    if (countOf(content, e.to) !== 1) return null
-    at = content.indexOf(e.to)
+    // Text added at the end has only its own words to go by: what stood before it may be undone already.
+    const added = !trimEnd(e.from)
+    at = added ? (countOf(content, e.to) === 1 ? content.indexOf(e.to) : -1) : e.near ? placeOf(content, e.to, e.near) : -1
+    if (at < 0) return null
   }
   return applyEdit(content, { at, from: e.to, to: e.from })
 }
@@ -69,10 +101,10 @@ export function changedPart(from: string, to: string): { start: string; from: st
   }
 }
 
-/** bidi controls, zero-width characters and other controls except \n and \t become \u{XXXX} */
+/** bidi controls, zero-width and other unseen characters, and controls except \n and \t become \u{XXXX} */
 export function showHidden(text: string): string {
   return text.replace(
-    /(?![\n\t])[\p{Cc}\u061C\u200B-\u200F\u2028-\u202E\u2060\u2066-\u2069\uFEFF]/gu,
-    ch => `\\u{${ch.charCodeAt(0).toString(16).toUpperCase()}}`,
+    /(?![\n\t])[\p{Cc}\p{Cf}\u2028\u2029]/gu,
+    ch => `\\u{${ch.codePointAt(0)!.toString(16).toUpperCase()}}`,
   )
 }

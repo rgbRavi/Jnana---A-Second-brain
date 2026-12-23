@@ -278,7 +278,7 @@ export function AgentRunMessage({ runId }: { runId: string }) {
               {open ? 'Hide' : 'Show'}
               {open ? <ChevronDown size={13} aria-hidden /> : <ChevronRight size={13} aria-hidden />}
             </button>
-            <button type="button" className={styles.btn} onMouseDown={keepFocus} disabled={live || approving} title={live ? 'Wait for the run to finish.' : undefined} onClick={() => void approveFolder(folder, notes)}>Approve all</button>
+            <button type="button" className={styles.btn} onMouseDown={keepFocus} disabled={live || run.status === 'waiting' || approving} title={live || run.status === 'waiting' ? 'Wait for the run to finish.' : undefined} onClick={() => void approveFolder(folder, notes)}>Approve all</button>
           </div>
         </div>
       )}

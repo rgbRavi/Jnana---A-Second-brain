@@ -114,7 +114,7 @@ describe('StagedChanges', () => {
   })
 
   it('can still approve a change the note already says', () => {
-    show([change('a', 'n1', 'pear', 'apple')])
+    show([change('a', 'n1', 'apple', 'The apple')])
     expect(button('Approve change 1 to Newton').disabled).toBe(false)
   })
 

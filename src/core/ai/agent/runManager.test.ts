@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   discardReviewFolder: vi.fn(),
   listStagedNotes: vi.fn(),
   listStagedItems: vi.fn(),
+  listFolders: vi.fn(async (): Promise<unknown[]> => { throw new Error('off') }),
   saveAgentRun: vi.fn(),
   listAgentRuns: vi.fn(),
   deleteAgentRun: vi.fn(),
@@ -38,12 +39,14 @@ vi.mock('../../agentRuns', () => ({
   discardReviewFolder: m.discardReviewFolder,
   listStagedNotes: m.listStagedNotes,
   listStagedItems: m.listStagedItems,
+  isReviewFolder: (f: { reviewExpiresAt?: number | null }) => f.reviewExpiresAt != null,
   saveAgentRun: m.saveAgentRun,
   listAgentRuns: m.listAgentRuns,
   deleteAgentRun: m.deleteAgentRun,
   markInterruptedRuns: m.markInterruptedRuns,
 }))
 vi.mock('../config', async (orig) => ({ ...(await orig<object>()), loadAiConfig: m.loadAiConfig }))
+vi.mock('../../folders', () => ({ listFolders: m.listFolders }))
 vi.mock('../../notes', () => ({ getAllNotes: m.getAllNotes }))
 vi.mock('../../../lib/toast', () => ({ toast: m.toast }))
 vi.mock('../../../hooks/useAdvancedAiSettings', () => ({ getAdvancedAiSettings: () => m.settings }))
@@ -197,6 +200,26 @@ describe('runManager', () => {
     expect(m.runAgent.mock.calls[0][4]).toMatchObject({ resume: T, maxSteps: 40 - 15 })
   })
 
+  it.each([
+    ['gone', [], null],
+    ['approved', [{ id: 'f1', reviewExpiresAt: null }], null],
+    ['still in review', [{ id: 'f1', reviewExpiresAt: 9 }], 'f1'],
+  ])('resume with its review folder %s', async (_name, folders, kept) => {
+    m.listFolders.mockResolvedValueOnce(folders)
+    m.listAgentRuns.mockResolvedValue([{ id: 'r1', agentId: KB, vaultId: 'v', prompt: 'p', status: 'interrupted', steps: [], transcript: [], answer: '', error: null, reviewFolderId: 'f1', stepCount: 1, noteCount: 0, createdAt: 1, updatedAt: 1 }])
+    await initRunManager()
+    await resumeRun('r1')
+    await flush()
+    expect(getRuns()[0]).toMatchObject({ status: 'done', reviewFolderId: kept })
+  })
+
+  it("gives the agent only its own vault's notes", async () => {
+    m.getAllNotes.mockResolvedValueOnce([{ id: 'a', title: 'A', content: '', tags: [], vaultId: 'v' }, { id: 'b', title: 'B', content: '', tags: [], vaultId: 'other' }])
+    await launchRun(KB, 'p', 'v', C)
+    await flush()
+    expect(m.runAgent.mock.calls[0][3].map((n: { id: string }) => n.id)).toEqual(['a'])
+  })
+
   it('a run that makes nothing creates no review folder', async () => {
     await launchRun(KB, 'p', 'v', C)
     await flush()
@@ -255,7 +278,7 @@ describe('runManager', () => {
   it('toasts honestly about how many notes were written', async () => {
     await launchRun(KB, 'p', 'v', C)
     await flush()
-    expect(m.toast.success).toHaveBeenCalledWith(expect.stringMatching(/finished \u2014 no notes were written\.$/), undefined, expect.anything())
+    expect(m.toast.success).toHaveBeenCalledWith(expect.stringMatching(/finished \u2014 nothing to review\.$/), undefined, expect.anything())
   })
 
   it('flags a run that never used tools', async () => {

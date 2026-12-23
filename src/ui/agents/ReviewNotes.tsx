@@ -91,7 +91,8 @@ export async function discardFolder(folder: Folder): Promise<void> {
   })
   if (!ok) return
   try {
-    await discardReviewFolder(folder.id)
+    // Not while it is being approved: changes already read would still be applied.
+    if (!(await whileApproving(folder.id, () => discardReviewFolder(folder.id)))) toast.info('This folder is being approved. Try again in a moment.')
   } catch (e) {
     log.error('Discard review folder failed', e)
     toast.error('Could not discard the folder.')

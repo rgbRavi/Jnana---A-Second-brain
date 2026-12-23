@@ -171,7 +171,7 @@ describe('runReviewSweep', () => {
     mock.mockResolvedValueOnce([folder('a', DAY * 2), folder('b', DAY * 3), folder('c', DAY * 9), folder('d', null)])
     await runReviewSweep(0)
     expect(info.mock.calls.map((c) => c[0])).toEqual([
-      '2 unapproved review folders expired \u2014 their notes are in Trash.',
+      '2 unapproved review folders expired \u2014 their new notes are in Trash.',
       '2 review folders expire within 3 days.',
     ])
     info.mockRestore()
@@ -182,7 +182,7 @@ describe('runReviewSweep', () => {
     mock.mockResolvedValueOnce([folder('a', DAY)])
     await runReviewSweep(0)
     expect(info.mock.calls.map((c) => c[0])).toEqual([
-      '1 unapproved review folder expired \u2014 its notes are in Trash.',
+      '1 unapproved review folder expired \u2014 its new notes are in Trash.',
       '1 review folder expires within 3 days.',
     ])
     info.mockRestore()

@@ -85,7 +85,10 @@ async function approveItem(item: StagedItem): Promise<void> {
     if (e instanceof LeftForReview) throw e
     throw new Error(`"${item.title}" can't be approved: ${e instanceof Error ? e.message : String(e)}`)
   }
-  await deleteStagedItem(item.id, item.folderId)
+  await deleteStagedItem(item.id, item.folderId).catch((e) => {
+    log.error('Removing an approved item failed', e)
+    throw new Error(`"${item.title}" was approved, but it's still in this list. Skip or discard it.`)
+  })
 }
 
 async function approveItems(folderId: string): Promise<void> {
@@ -218,8 +221,8 @@ export async function runReviewSweep(now = Date.now()): Promise<void> {
     const n = await expireReviewFolders()
     if (n > 0) {
       toast.info(n === 1
-        ? '1 unapproved review folder expired \u2014 its notes are in Trash.'
-        : `${n} unapproved review folders expired \u2014 their notes are in Trash.`)
+        ? '1 unapproved review folder expired \u2014 its new notes are in Trash.'
+        : `${n} unapproved review folders expired \u2014 their new notes are in Trash.`)
     }
     const soon = (await listFolders()).filter(
       (f) => isReviewFolder(f) && reviewDaysLeft(f.reviewExpiresAt as number, now) <= 3,

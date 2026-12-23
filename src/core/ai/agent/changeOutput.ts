@@ -9,7 +9,7 @@ import { inferTags, isAutoTag } from '../../tags'
 import { heldBy } from '../../../lib/noteEditHolds'
 import { noteDisplayTitle } from '../../../lib/noteTypes'
 import type { Note } from '../../../types'
-import { applyEdit, countOf, fitChange, type NoteChange, type TextEdit } from './changeText'
+import { applyEdit, countOf, fitChange, NEAR, type NoteChange, type TextEdit } from './changeText'
 import { limitValue, takeBudget } from './limits'
 import { registerOutput } from './outputRegistry'
 import type { ToolEnv, ToolPart } from './toolRegistry'
@@ -38,7 +38,10 @@ export function readChange(payload: unknown): ChangePayload | null {
   const r = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>
   const { noteId, find, replace, reason, runId } = r
   if (typeof noteId !== 'string' || !noteId || typeof runId !== 'string' || problem(r)) return null
-  return { noteId, find, replace, reason, runId } as ChangePayload
+  const n = r.near as Record<string, unknown> | undefined
+  const side = (s: unknown) => typeof s === 'string' && s.length <= NEAR
+  const near = n && side(n.before) && side(n.after) ? { before: n.before, after: n.after } : undefined
+  return { noteId, find, replace, reason, runId, ...(near && { near }) } as ChangePayload
 }
 
 /** Trashed and staged notes aren't in getAllNotes, so they count as gone. */
@@ -126,7 +129,7 @@ function makeChangeTool(env: ToolEnv): AgentTool | null {
       return `Limit reached (${limitValue(env.limits, 'maxChanges')}). Stop proposing changes and give your final answer.`
     }
     try {
-      const payload: ChangePayload = { noteId: note.id, find, replace, reason, runId: env.runId ?? '' }
+      const payload: ChangePayload = { noteId: note.id, find, replace, reason, near: fit.edit.near, runId: env.runId ?? '' }
       await createStagedItem(await staged.folder(), CHANGE_KIND, title, payload)
     } catch (e) {
       env.used!.set('maxChanges', env.used!.get('maxChanges')! - 1)

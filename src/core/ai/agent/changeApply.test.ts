@@ -27,7 +27,13 @@ let fail: Record<string, string> = {}
 
 const note = (id: string, content: string) => ({ id, title: id.toUpperCase(), content, tags: ['mine', 'has:old'], createdAt: 1, updatedAt: 1 }) as Note
 const change = (id: string, noteId: string, find: string, replace: string): StagedItem =>
-  ({ id, folderId: 'f', kind: CHANGE_KIND, title: noteId, createdAt: 1, payload: JSON.stringify({ noteId, find, replace, reason: 'why', runId: 'r' }) })
+  ({ id, folderId: 'f', kind: CHANGE_KIND, title: noteId, createdAt: 1, payload: JSON.stringify({ noteId, find, replace, reason: 'why', near: near(noteId, find), runId: 'r' }) })
+// The words around `find` when it was proposed, as the tool stores them.
+const near = (noteId: string, find: string) => {
+  const text = notes.find((n) => n.id === noteId)?.content ?? ''
+  const at = text.indexOf(find)
+  return at < 0 || !find ? undefined : { before: text.slice(0, at).slice(-20), after: text.slice(at + find.length).slice(0, 20) }
+}
 const content = (id: string) => notes.find((n) => n.id === id)!.content
 const changes = () => getRuns()[0].steps[1].changes ?? []
 const saves = () => calls.filter((c) => c === 'save_note').length
@@ -66,7 +72,7 @@ describe('approving a change', () => {
     expect(notes[0]).toMatchObject({ content: 'one 2 three', tags: ['has:link', 'mine'] })
     expect(notes[0].updatedAt).toBeGreaterThan(1)
     expect(calls.filter((c) => ['save_note', 'save_agent_run', 'delete_staged_item'].includes(c))).toEqual(['save_note', 'save_agent_run', 'delete_staged_item'])
-    expect(changes()).toEqual([{ id: expect.any(String), noteId: 'a', title: 'A', edit: { at: 4, from: 'two', to: '2' } }])
+    expect(changes()).toEqual([{ id: expect.any(String), noteId: 'a', title: 'A', edit: { at: 4, from: 'two', to: '2', near: { before: 'one ', after: ' three' } } }])
     expect(getRuns()[0].steps[0].changes).toBeUndefined()
   })
   it('a failed save records and deletes nothing, and says why', async () => {
@@ -79,7 +85,7 @@ describe('approving a change', () => {
   it('after a failed delete, approving again only deletes', async () => {
     fail.delete_staged_item = 'locked'
     items = [change('1', 'a', 'two', '2')]
-    await expect(approveReviewItem(items[0])).rejects.toThrow('locked')
+    await expect(approveReviewItem(items[0])).rejects.toThrow(`"a" was approved, but it's still in this list.`)
     delete fail.delete_staged_item
     await approveReviewItem(items[0])
     expect([saves(), changes().length, items.length]).toEqual([1, 1, 0])
