@@ -113,6 +113,11 @@ describe('StagedChanges', () => {
     expect(screen.queryByRole('button', { name: 'Open note Old' })).toBeNull()
   })
 
+  it('shows only the line a change is on', () => {
+    const { container } = show([change('a', 'n1', 'apple', 'pear')], [note('n1', 'Newton', '# Title\n\nThe apple fell.\n\n## Next')])
+    expect(container.textContent).toContain('BeforeThe apple fell.AfterThe pear fell.Why')
+  })
+
   it('can still approve a change the note already says', () => {
     show([change('a', 'n1', 'apple', 'The apple')])
     expect(button('Approve change 1 to Newton').disabled).toBe(false)

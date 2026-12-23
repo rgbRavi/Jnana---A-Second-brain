@@ -48,7 +48,10 @@ const PREVIEW_CAP = 200 * 1024
 const CHANGES_SHOWN = 5
 
 // Cut by code points, so a surrogate pair is never split.
-const short = (s: string) => Array.from(showHidden(s).replace(/[\r\n]+/g, ' ').trim()).slice(0, 40).join('')
+const short = (s: string) => {
+  const chars = Array.from(showHidden(s).replace(/[\r\n]+/g, ' ').trim())
+  return chars.length > 40 ? `${chars.slice(0, 40).join('')}…` : chars.join('')
+}
 
 const formatBytes = (n: number): string =>
   n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1024 * 1024)).toFixed(1)} MB`
