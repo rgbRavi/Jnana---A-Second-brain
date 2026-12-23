@@ -582,6 +582,11 @@ mod tests {
     fn python_and_node(t: &Temp, bin: &Temp) {
         let python = bin.file(if cfg!(windows) { "python.exe" } else { "python3" });
         let node = bin.file(if cfg!(windows) { "node.exe" } else { "node" });
+        #[cfg(unix)]
+        for p in [&python, &node] {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         for (name, program) in [("a.py", &python), ("a.PY", &python), ("a.js", &node), ("a.mjs", &node)] {
             let script = t.file(name);
             assert_eq!(resolved(&script, &bin.0), (program.clone(), vec![script.clone()]));

@@ -120,7 +120,7 @@ fn is_interpreter(exe: &Path) -> bool {
     hit
 }
 
-/// The app to launch: an existing program (Windows `.exe`, macOS `.app` bundle, Linux a file).
+/// The app to launch: an existing program (Windows `.exe`, macOS `.app` bundle, Linux a file that can be run).
 fn check_app(path: &str) -> Result<PathBuf, String> {
     let exe = canonical(path).map_err(|e| if e == NOT_LOCAL { e } else { "That app isn't on this computer.".to_string() })?;
     let ext = exe.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -129,7 +129,7 @@ fn check_app(path: &str) -> Result<PathBuf, String> {
     } else if cfg!(target_os = "macos") {
         exe.is_dir() && ext == "app"
     } else {
-        exe.is_file()
+        executable(&exe)
     };
     if !ok {
         return Err("That isn't an app Jnana can open.".into());
@@ -541,6 +541,11 @@ mod tests {
         {
             let d = tmp("unc-arg");
             let app = touch(&d.join("Code.exe"));
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
             assert_eq!(check_launch(&app, Some(r"\\server\share\a.md")).unwrap_err(), NOT_LOCAL);
         }
     }
