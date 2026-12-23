@@ -171,7 +171,7 @@ export function AgentRunMessage({ runId }: { runId: string }) {
         <span className={styles.name}>{def?.name ?? 'Agent'}</span>
         <span className={run.status === 'failed' ? `${styles.status} ${styles.error}` : styles.status} data-status>{awaited ? `Waiting for ${awaitedName}…` : statusText(run)}</span>
       </div>
-      {!def && <div className={styles.muted}>This agent was deleted.</div>}
+      {!def && <div className={styles.muted}>{run.agentId.startsWith('user:') ? 'This agent was deleted.' : "This agent isn't available. Its plugin may be off."}</div>}
       {run.ask && (
         <div className={styles.ask} role="group" aria-label="Permission request">
           <span>{def?.name ?? 'Agent'} wants to {run.ask.action}.{run.ask.sends && ` ${run.ask.sends}`}</span>

@@ -82,6 +82,8 @@ export async function installPlugin(consentToken: string): Promise<InstalledPlug
   try {
     const info = await invoke<InstalledPlugin>('install_plugin', { consentToken })
     pluginLog('info', `Installed v${info.version} (${info.runtime ?? 'main'} runtime; granted: ${info.granted.join(', ') || 'none'})`, info.id)
+    // Stop the version it replaces: loadInstalledPlugin does nothing while that one is registered.
+    pluginRegistry.unregister(info.id)
     return info
   } catch (err) {
     pluginLog('error', `Install failed: ${err instanceof Error ? err.message : String(err)}`)

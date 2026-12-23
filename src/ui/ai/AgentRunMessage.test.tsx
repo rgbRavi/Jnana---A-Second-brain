@@ -133,9 +133,16 @@ describe('AgentRunMessage', () => {
     expect(screen.getByRole('button', { name: 'Discard' })).toBeTruthy()
   })
 
+  it("says a plugin's agent is not available, not deleted, while its plugin is off", () => {
+    m.agents = []
+    m.runs = [run({ agentId: 'com.acme.writer' })]
+    render(<AgentRunMessage runId="r1" />)
+    expect(screen.getByText("This agent isn't available. Its plugin may be off.")).toBeTruthy()
+  })
+
   it('says the agent was deleted and disables Resume', () => {
     m.agents = []
-    m.runs = [run({ status: 'interrupted' })]
+    m.runs = [run({ agentId: 'user:a1', status: 'interrupted' })]
     render(<AgentRunMessage runId="r1" />)
     expect(screen.getByText('This agent was deleted.')).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Resume' }) as HTMLButtonElement).disabled).toBe(true)
