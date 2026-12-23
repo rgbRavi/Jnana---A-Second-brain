@@ -15,7 +15,9 @@ import { toast } from '../../../lib/toast'
 import { buildPresetSystem, listPresets } from '../../aiWorkspace'
 import type { AiProviderKind } from '../../../types'
 import { loadAiConfig } from '../config'
-import { agentById, type AgentDefinition, type AgentRun, type AskRequest } from './agents'
+import { agentById, type AgentDefinition, type AgentRun, type AppliedChange, type AskRequest } from './agents'
+import { EDITING, NOTE_GONE, rewriteNote } from './changeOutput'
+import { undoEdit } from './changeText'
 import { deleteFileBackups, undoSavedFile, type SavedFile } from '../../apps'
 import { decide, permissionFingerprint, permissionRows, RUN_WITHOUT_ASKING, setPermissionRows } from './agentPermissions'
 import { agentFingerprint } from './agentDefinition'
@@ -365,6 +367,28 @@ export async function undoRunFile(runId: string, stepIndex: number): Promise<voi
   await undoSavedFile(file)
   const c = find(runId)
   if (c) patch(runId, { steps: c.steps.map((s, i) => (i === stepIndex && s.file ? { ...s, file: { ...s.file, undone: true } } : s)) })
+}
+
+/** Keeps an approved change on the run's last step. No run or no step: nothing to keep it on. */
+export function recordChange(runId: string, c: AppliedChange): void {
+  const steps = find(runId)?.steps
+  const last = steps?.[steps.length - 1]
+  if (last) patch(runId, { steps: [...steps.slice(0, -1), { ...last, changes: [...(last.changes ?? []), c] }] })
+}
+
+/** Put back the text an approved change replaced. Throws the reason it can't; then nothing changes. */
+export async function undoRunChange(runId: string, changeId: string): Promise<void> {
+  const change = find(runId)?.steps.flatMap((s) => s.changes ?? []).find((c) => c.id === changeId)
+  if (!change || change.undone) return
+  const changed = "The note changed since, so this can't be undone."
+  const failed = await rewriteNote(change.noteId, (note) => {
+    const back = note.kind ? null : undoEdit(note.content, change.edit)
+    if (back === null) throw new Error(changed)
+    return back
+  })
+  if (failed) throw new Error(failed === 'gone' ? NOTE_GONE : failed === 'held' ? EDITING : changed)
+  const run = find(runId)
+  if (run) patch(runId, { steps: run.steps.map((s) => (s.changes ? { ...s, changes: s.changes.map((c) => (c.id === changeId ? { ...c, undone: true } : c)) } : s)) })
 }
 
 export async function discardRun(id: string): Promise<void> {

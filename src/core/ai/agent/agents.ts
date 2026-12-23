@@ -6,10 +6,13 @@
 
 import type { AgentMessage } from '../provider'
 import { getAgents } from './agentStore'
+import type { TextEdit } from './changeText'
 import type { Target } from './toolRegistry'
 import type { SavedFile } from '../../apps'
 
 export type RunStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted' | 'waiting'
+
+export interface AppliedChange { id: string; noteId: string; title: string; edit: TextEdit; undone?: boolean }
 
 export interface RunStep {
   tool: string
@@ -21,6 +24,8 @@ export interface RunStep {
   file?: SavedFile
   /** Notes this step left for review, so the run card can open them once approved. */
   noteIds?: string[]
+  /** Proposed changes the user approved, kept so each can be undone. */
+  changes?: AppliedChange[]
 }
 
 export interface AskRequest { id: string; permissionId: string; target?: Target; action: string; canAlways: boolean; /** what the agent it would start also sends */ sends?: string }

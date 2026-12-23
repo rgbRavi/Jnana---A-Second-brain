@@ -3,15 +3,22 @@
 
 // The "change list" output: small edits to existing notes, staged for the user to approve one by one.
 
-import { createStagedItem } from '../../agentRuns'
+import { createStagedItem, LeftForReview } from '../../agentRuns'
+import { getAllNotes, saveNote } from '../../notes'
+import { inferTags, isAutoTag } from '../../tags'
+import { heldBy } from '../../../lib/noteEditHolds'
 import { noteDisplayTitle } from '../../../lib/noteTypes'
-import { countOf, fitChange, type NoteChange } from './changeText'
+import type { Note } from '../../../types'
+import { applyEdit, countOf, fitChange, type NoteChange, type TextEdit } from './changeText'
 import { limitValue, takeBudget } from './limits'
 import { registerOutput } from './outputRegistry'
 import type { ToolEnv, ToolPart } from './toolRegistry'
 import { FatalToolError, type AgentTool, type ToolContext } from './tools'
 
 export const CHANGE_KIND = 'jnana.change'
+export const OUTDATED = 'The note changed since, so this change no longer fits.'
+export const EDITING = 'Finish editing this note first.'
+export const NOTE_GONE = 'The note was deleted.'
 
 export interface ChangePayload extends NoteChange { runId: string }
 
@@ -32,6 +39,54 @@ export function readChange(payload: unknown): ChangePayload | null {
   const { noteId, find, replace, reason, runId } = r
   if (typeof noteId !== 'string' || !noteId || typeof runId !== 'string' || problem(r)) return null
   return { noteId, find, replace, reason, runId } as ChangePayload
+}
+
+/** Trashed and staged notes aren't in getAllNotes, so they count as gone. */
+const liveNote = async (id: string) => (await getAllNotes()).find((n) => n.id === id)
+
+let writing: Promise<unknown> = Promise.resolve()
+
+/** Gives a live note the text `work` returns (null = nothing to write); the result says why it couldn't.
+ *  Working out tags takes a while, so the note may be typed in or saved meanwhile: it is checked again
+ *  just before the save. One rewrite at a time, so two can't start from the same text. */
+export function rewriteNote(noteId: string, work: (note: Note) => string | null): Promise<'gone' | 'held' | 'changed' | null> {
+  const rewrite = async () => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const note = await liveNote(noteId)
+      if (!note) return 'gone'
+      if (heldBy(noteId, '')) return 'held'
+      const content = work(note)
+      if (content === null) return null
+      const auto = await inferTags({ ...note, content })
+      const now = await liveNote(noteId)
+      if (!now) return 'gone'
+      if (heldBy(noteId, '')) return 'held'
+      if (now.content !== note.content || now.kind !== note.kind) continue
+      await saveNote({ ...now, content, tags: [...auto, ...now.tags.filter((t) => !isAutoTag(t))], updatedAt: Date.now() })
+      return null
+    }
+    return 'changed'
+  }
+  const done = writing.then(rewrite)
+  writing = done.catch(() => {})
+  return done
+}
+
+async function approveChange(value: unknown): Promise<void> {
+  const c = value as ChangePayload
+  let applied = null as { title: string; edit: TextEdit } | null
+  const failed = await rewriteNote(c.noteId, (note) => {
+    applied = null
+    const fit = note.kind ? null : fitChange(note.content, c)
+    if (fit?.state === 'already') return null
+    if (fit?.state !== 'fits') throw new LeftForReview(OUTDATED)
+    applied = { title: noteDisplayTitle(note), edit: fit.edit }
+    return applyEdit(note.content, fit.edit)
+  })
+  if (failed) throw new LeftForReview(failed === 'gone' ? NOTE_GONE : failed === 'held' ? EDITING : OUTDATED, failed === 'held')
+  if (!applied) return
+  const { recordChange } = await import('./runManager') // it imports this file through the registry
+  recordChange(c.runId, { id: crypto.randomUUID(), noteId: c.noteId, ...applied })
 }
 
 function makeChangeTool(env: ToolEnv): AgentTool | null {
@@ -123,6 +178,7 @@ registerOutput({
   id: CHANGE_KIND, label: 'Changes to your notes', summary: 'Propose edits to notes you already have, for you to approve',
   icon: 'PenLine', tool: 'propose_edit', storage: 'item',
   validate: checked,
+  approve: approveChange,
   preview: (value) => {
     const c = value as ChangePayload
     return { type: 'fields', rows: [{ label: 'Before', value: c.find }, { label: 'After', value: c.replace }, { label: 'Why', value: c.reason }] }

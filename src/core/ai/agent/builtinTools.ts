@@ -14,7 +14,7 @@ import { ITEM_TOOLS } from './itemOutputs'
 import { CHANGE_TOOL } from './changeOutput'
 
 const native = (name: string): AgentTool => NATIVE_TOOLS.find((t) => t.def.name === name)!
-const HINT = 'Changes to existing notes come in a later update.'
+const HINT = `Agents can't use this one. Use "Propose a change" instead.`
 
 const part = (name: string, label: string, summary: string, extra: Partial<ToolPart> = {}): ToolPart => ({
   id: `jnana.${name}`,

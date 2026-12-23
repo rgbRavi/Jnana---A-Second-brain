@@ -47,7 +47,18 @@ export async function deleteStagedItem(id: string, folderId: string): Promise<vo
   eventBus.emit('review:changed', { folderId })
 }
 
-/** Approve every staged item in order; one that can't be approved stops the run (earlier ones stay approved).
+/** Thrown by an output's approve when the item should wait and the others go on. */
+export class LeftForReview extends Error {
+  /** true: the note is being edited; false: the change no longer fits */
+  readonly editing: boolean
+  constructor(message: string, editing = false) {
+    super(message)
+    this.editing = editing
+  }
+}
+
+/** Approve every staged item in order; one that can't be approved stops the run (earlier ones stay approved),
+ *  except those left for review, which are counted in the error at the end.
  *  `then` (the notes' approval) runs under the same one-at-a-time guard; false = already being approved, nothing done. */
 export async function approveReviewItems(folderId: string, then?: () => Promise<unknown>): Promise<boolean> {
   return whileApproving(folderId, async () => {
@@ -56,21 +67,49 @@ export async function approveReviewItems(folderId: string, then?: () => Promise<
   })
 }
 
-async function approveItems(folderId: string): Promise<void> {
-  for (const item of await listStagedItems(folderId)) {
-    const out = findOutput(item.kind)
-    const v = await out?.validate?.(JSON.parse(item.payload))
-    if (!out?.approve || !v) {
-      throw new Error(`"${item.title}" can't be approved: the plugin that made it isn't running. Turn it on, or discard the item.`)
-    }
-    if (!v.ok) throw new Error(`"${item.title}" can't be approved: ${v.error}`)
-    try {
-      await out.approve(v.value)
-    } catch (e) {
-      throw new Error(`"${item.title}" can't be approved: ${e instanceof Error ? e.message : String(e)}`)
-    }
-    await deleteStagedItem(item.id, folderId)
+/** Approve one staged item, under the same one-at-a-time guard. */
+export function approveReviewItem(item: StagedItem): Promise<boolean> {
+  return whileApproving(item.folderId, () => approveItem(item))
+}
+
+async function approveItem(item: StagedItem): Promise<void> {
+  const out = findOutput(item.kind)
+  const v = await out?.validate?.(JSON.parse(item.payload))
+  if (!out?.approve || !v) {
+    throw new Error(`"${item.title}" can't be approved: the plugin that made it isn't running. Turn it on, or discard the item.`)
   }
+  if (!v.ok) throw new Error(`"${item.title}" can't be approved: ${v.error}`)
+  try {
+    await out.approve(v.value)
+  } catch (e) {
+    if (e instanceof LeftForReview) throw e
+    throw new Error(`"${item.title}" can't be approved: ${e instanceof Error ? e.message : String(e)}`)
+  }
+  await deleteStagedItem(item.id, item.folderId)
+}
+
+async function approveItems(folderId: string): Promise<void> {
+  const left: LeftForReview[] = []
+  for (const item of await listStagedItems(folderId)) {
+    try {
+      await approveItem(item)
+    } catch (e) {
+      if (!(e instanceof LeftForReview)) throw e
+      left.push(e)
+    }
+  }
+  if (left.length) throw new Error(leftMessage(left))
+}
+
+function leftMessage(left: LeftForReview[]): string {
+  const n = left.length
+  if (n === 1) return `1 change was left: ${left[0].message} Skip it, or approve again.`
+  const held = left.filter((e) => e.editing).length
+  const stale = n - held
+  const why = !held ? 'they no longer fit'
+    : !stale ? "they are in notes you're editing"
+      : `${stale} no longer ${stale === 1 ? 'fits' : 'fit'}, ${held} ${held === 1 ? "is in a note" : "are in notes"} you're editing`
+  return `${n} changes were left: ${why}. Skip them, or approve again.`
 }
 
 const KIND_WORDS: [string, string, string][] = [['note', 'note', 'notes'], ['quiz', 'quiz', 'quizzes'], ['jnana.agent', 'agent', 'agents'], ['jnana.skill', 'skill', 'skills'], ['jnana.change', 'change', 'changes']]
