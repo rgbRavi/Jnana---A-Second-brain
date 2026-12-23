@@ -277,6 +277,9 @@ pub(crate) fn check_def(d: &ToolDef) -> Result<(), String> {
             }
             for h in &a.headers {
                 header_name(&h.name)?;
+                if ["host", "content-length", "transfer-encoding"].iter().any(|n| h.name.eq_ignore_ascii_case(n)) {
+                    return Err(format!("Jnana sets the {} header itself.", h.name));
+                }
                 text("A header", &h.value, 0, usize::MAX, false)?;
                 if ["authorization", "proxy-authorization", "cookie", "x-api-key"]
                     .iter()
@@ -592,6 +595,20 @@ pub(crate) fn read_values(fields: &[ToolField], values: &Values) -> Result<Value
     Ok(out)
 }
 
+/// The ask card is where the user allows a call, so text that would be invisible or would reorder
+/// what's around it is written out. Only the preview: what is sent is unchanged, and `check_def`
+/// still accepts the zero-width joiners some languages need in names.
+fn shown(preview: &str) -> String {
+    let unseen = |c: char| {
+        (hidden(c) && c != '\n' && c != '\t')
+            || matches!(c, '\u{61C}' | '\u{200B}'..='\u{200D}' | '\u{2060}' | '\u{FEFF}')
+    };
+    preview
+        .chars()
+        .map(|c| if unseen(c) { format!("\\u{{{:X}}}", c as u32) } else { c.to_string() })
+        .collect()
+}
+
 /// What a program gets on standard input.
 fn program_input(mode: InputMode, values: &Values) -> String {
     match mode {
@@ -731,15 +748,19 @@ pub async fn run_user_tool(
 }
 
 /// What will be sent, for the ask card. Never includes the key.
+fn preview_def(def: &ToolDef, values: &Values) -> Result<String, String> {
+    check_def(def)?;
+    let values = read_values(&def.fields, values)?;
+    let preview = match &def.action {
+        Action::Web(a) => user_tool_web::preview_web(a, &def.fields, &values)?,
+        Action::Program(a) => user_tool_program::preview_program(a, &program_input(a.input, &values)),
+    };
+    Ok(shown(&preview))
+}
+
 #[command]
 pub fn preview_user_tool(db: State<'_, DbState>, id: String, values: Values) -> Result<String, String> {
-    let def = load_def(&db, &id)?;
-    check_def(&def)?;
-    let values = read_values(&def.fields, &values)?;
-    match &def.action {
-        Action::Web(a) => user_tool_web::preview_web(a, &def.fields, &values),
-        Action::Program(a) => Ok(user_tool_program::preview_program(a, &program_input(a.input, &values))),
-    }
+    preview_def(&load_def(&db, &id)?, &values)
 }
 
 #[command]
@@ -1140,6 +1161,46 @@ mod tests {
         assert!(read(json!({ "s": "é".repeat(100_000) })).is_ok());
         assert_eq!(read(json!({ "s": "a".repeat(100_001) })).unwrap_err(), "s is too long.");
         assert_eq!(read(json!({ "s": "a", "n": "1".repeat(100_001) })).unwrap_err(), "n is too long.");
+    }
+
+    #[test]
+    fn the_ask_card_shows_hidden_characters() {
+        let hidden = [
+            '\u{202E}', '\u{2066}', '\u{2028}', '\u{200E}', '\u{61C}', '\u{200B}', '\u{200C}',
+            '\u{200D}', '\u{2060}', '\u{FEFF}', '\r', '\u{1B}', '\u{7F}',
+        ];
+        for c in hidden {
+            assert_eq!(shown(&format!("a{c}b")), format!("a\\u{{{:X}}}b", c as u32));
+        }
+        assert_eq!(shown("é 漢\n\tx"), "é 漢\n\tx");
+
+        // A program's input, as it is on the card and as it is sent.
+        let values = json!({ "s": "gpj.\u{202E}exe" });
+        let sent = program_input(InputMode::Text, values.as_object().unwrap());
+        assert_eq!(sent, "gpj.\u{202E}exe");
+        assert_eq!(shown(&sent), "gpj.\\u{202E}exe");
+
+        // A web call, through the dispatcher.
+        let mut v = with(web(), "/action/method", json!("POST"));
+        v = with(v, "/action/body", json!("{\"a\":\"{q}\"}"));
+        let def: ToolDef = serde_json::from_value(v).unwrap();
+        let values = json!({ "q": "x\u{202E}y\u{200B}" });
+        let card = preview_def(&def, values.as_object().unwrap()).unwrap();
+        assert!(card.contains("x\\u{202E}y\\u{200B}"), "{card}");
+        assert!(!card.contains('\u{202E}') && !card.contains('\u{200B}'), "{card}");
+    }
+
+    #[test]
+    fn names_may_use_joiners() {
+        check(&with(web(), "/name", json!("\u{915}\u{94D}\u{200D}\u{937}\u{200C}"))).unwrap();
+    }
+
+    #[test]
+    fn check_def_refuses_headers_jnana_sets() {
+        for name in ["Host", "HOST", "content-length", "Content-Length", "transfer-encoding", "Transfer-Encoding"] {
+            let v = with(web(), "/action/headers", json!([{ "name": name, "value": "x" }]));
+            assert_eq!(check(&v).unwrap_err(), format!("Jnana sets the {name} header itself."));
+        }
     }
 
     #[test]
