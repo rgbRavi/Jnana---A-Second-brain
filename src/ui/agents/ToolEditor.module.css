@@ -18,6 +18,11 @@
   border-radius: var(--radius-md);
 }
 
+/* The input's name: the type picker beside it is full-width and would squeeze it out. */
+.input > :first-child > :first-child {
+  min-width: 35%;
+}
+
 .warning {
   font-size: 0.8rem;
   line-height: 1.4;

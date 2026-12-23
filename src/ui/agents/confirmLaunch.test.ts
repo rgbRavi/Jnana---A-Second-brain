@@ -30,7 +30,7 @@ describe('confirmAgentLaunch', () => {
   it("doesn't promise review for plugin tools, and says an agent is a plugin's", async () => {
     const off = registerTool({ id: 'com.p.t', label: 'T', summary: '', source: 'P', make: () => null })
     await confirmAgentLaunch({ ...KNOWLEDGE_BASE_CREATOR, source: 'plugin:com.p', tools: ['com.p.t'] })
-    expect(msg()).toContain('plugin tools can change things without review. This agent comes from a plugin.')
+    expect(msg()).toContain('some of its tools can change things without review. This agent comes from a plugin.')
     expect(msg()).not.toContain('until you approve')
     off()
   })

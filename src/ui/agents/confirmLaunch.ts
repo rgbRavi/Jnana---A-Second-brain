@@ -38,10 +38,10 @@ export function confirmAgentLaunch(def: AgentDefinition, event?: string, vaultId
   for (const l of limitsFor(def)) if (l.id.includes('.')) parts.push(l.format(limitValue(def.limits, l.id)))
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]
   const k = Math.round(estimateRunTokens(def) / 1000)
-  // A plugin that isn't sandboxed can't be held to review, so don't promise it for any plugin tool.
+  // Plugin tools and tools made with a form can't be held to review, so don't promise it for them.
   const pluginTools = def.tools.some((t) => findTool(t)?.id.startsWith('jnana.') === false)
   const review = pluginTools
-    ? 'New notes go to a review folder, but plugin tools can change things without review.'
+    ? 'New notes go to a review folder, but some of its tools can change things without review.'
     : 'New notes go to a review folder; nothing changes in your vault until you approve it.'
   const from = def.source?.startsWith('plugin:') ? ' This agent comes from a plugin.' : ''
   const sends = alsoSends(def.context, { event, names: openNoteNames(def.context, vaultId) })
