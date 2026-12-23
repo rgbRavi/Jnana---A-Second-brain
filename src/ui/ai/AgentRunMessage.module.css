@@ -165,6 +165,9 @@
   white-space: nowrap;
   color: var(--text-2);
 }
+.openNotes {
+  flex-wrap: wrap;
+}
 .showAll {
   align-self: flex-start;
 }

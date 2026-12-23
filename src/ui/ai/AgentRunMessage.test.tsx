@@ -126,7 +126,10 @@ describe('AgentRunMessage: approved changes', () => {
     // hidden characters spelled out, line breaks as spaces, 40 characters, the emoji kept whole
     expect(group().textContent).toContain(`a b\\u{200B} ${'x'.repeat(28)}… → z`)
     expect(screen.getAllByRole('button', { name: 'Undo change to Newton' })).toHaveLength(2)
-    fireEvent.click(screen.getAllByRole('button', { name: 'Open Newton' })[0])
+    // one button for the note, last in the group
+    const buttons = [...group().querySelectorAll('button')]
+    expect(buttons.filter((b) => b.textContent!.startsWith('Open'))).toEqual([buttons[buttons.length - 1]])
+    fireEvent.click(screen.getByRole('button', { name: 'Open note' }))
     expect(open).toHaveBeenCalledWith(m.notes[0])
     eventBus.off('note:navigate', open)
   })
@@ -152,13 +155,20 @@ describe('AgentRunMessage: approved changes', () => {
     expect(button.disabled).toBe(false)
   })
 
-  it('says Undone, and keeps the row of a deleted note without Open or Undo', () => {
+  it('says Undone, and keeps the row of a deleted note without Undo', () => {
     withChanges([change('c1', { undone: true }), change('c2', { noteId: 'gone' })])
     render(<AgentRunMessage runId="r1" />)
     expect(screen.getByText('Undone')).toBeTruthy()
     expect(screen.getByText('Old name')).toBeTruthy()
     expect(screen.getByText('Note deleted')).toBeTruthy()
-    expect(group().querySelectorAll('button')).toHaveLength(0)
+    expect([...group().querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Open note'])
+  })
+
+  it('names the notes when there are several', () => {
+    withChanges([change('c1'), change('c2', { noteId: 'n2' })])
+    m.notes = [...m.notes, { id: 'n2', title: 'Hooke', content: '', folderId: null, vaultId: 'v' }]
+    render(<AgentRunMessage runId="r1" />)
+    expect(screen.getAllByRole('button', { name: /^Open/ }).map((b) => b.textContent)).toEqual(['Open note: Newton', 'Open note: Hooke'])
   })
 
   it('shows five, then all', () => {

@@ -126,7 +126,6 @@ function ChangeRow({ runId, change, note }: { runId: string; change: AppliedChan
       <span className={styles.change}>{text}</span>
       {!note ? <span className={styles.muted}>Note deleted</span> : change.undone ? <span className={styles.muted}>Undone</span> : (
         <div className={styles.actions}>
-          <button type="button" className={styles.btn} onMouseDown={keepFocus} aria-label={`Open ${title}`} onClick={() => eventBus.emit('note:navigate', note)}>Open</button>
           <button type="button" className={styles.btn} onMouseDown={keepFocus} aria-label={`Undo change to ${title}`} title="Put the old text back" disabled={busy} onClick={() => void undo()}>Undo</button>
         </div>
       )}
@@ -200,6 +199,8 @@ export function AgentRunMessage({ runId }: { runId: string }) {
   const files = run.steps.flatMap((s, i) => (s.file ? [{ i, file: s.file }] : []))
   // recordChange appends to the last step, so step order is the order approved.
   const changes = run.steps.flatMap((s) => s.changes ?? [])
+  const changedIds = new Set(changes.map((c) => c.noteId))
+  const changedNotes = notes.filter((n) => changedIds.has(n.id))
   // What was approved. `notes` holds live notes only, so waiting and trashed ones never show.
   // Runs from before notes were recorded fall back to what sits in their folder.
   const madeIds = new Set(run.steps.flatMap((s) => s.noteIds ?? []))
@@ -270,6 +271,15 @@ export function AgentRunMessage({ runId }: { runId: string }) {
             <button type="button" className={`${styles.textBtn} ${styles.showAll}`} onMouseDown={keepFocus} aria-expanded={allChanges} onClick={() => setAllChanges((a) => !a)}>
               {allChanges ? 'Show less' : 'Show all'}
             </button>
+          )}
+          {changedNotes.length > 0 && (
+            <div className={`${styles.actions} ${styles.openNotes}`}>
+              {changedNotes.map((n) => (
+                <button key={n.id} type="button" className={styles.btn} onMouseDown={keepFocus} onClick={() => eventBus.emit('note:navigate', n)}>
+                  {changedNotes.length === 1 ? 'Open note' : `Open note: ${noteDisplayTitle(n)}`}
+                </button>
+              ))}
+            </div>
           )}
         </div>
       )}
