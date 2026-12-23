@@ -151,7 +151,7 @@ export function AgentRunMessage({ runId }: { runId: string }) {
     try { await fn() } catch { toast.error(`Couldn't ${what}. Please try again.`) }
   }
   const discard = async () => {
-    const ok = await showConfirmDialog({ title: 'Discard this run?', message: 'Its unapproved notes move to Trash.', confirmLabel: 'Discard', danger: true })
+    const ok = await showConfirmDialog({ title: 'Discard this run?', message: 'Its new notes move to Trash and its proposed changes are dropped.', confirmLabel: 'Discard', danger: true })
     if (ok) await attempt(() => discardRun(run.id), 'discard the run')
   }
 

@@ -23,10 +23,13 @@ import {
 import { findOutput, type PreviewSpec } from '../../core/ai/agent/outputRegistry'
 import { agentIcon } from './agentIcon'
 import { StagedItemPreview } from './StagedItemPreview'
+import { changeOf, StagedChanges } from './StagedChanges'
+import { showHidden } from '../../core/ai/agent/changeText'
 import { isRunActive } from '../../core/ai/agent/runManager'
 import { notesLinkingTo } from '../../lib/noteLinks'
 import { eventBus } from '../../lib/eventBus'
-import { useApproving } from '../../lib/approving'
+import { useApproving, whileApproving } from '../../lib/approving'
+import { plural } from '../../lib/plural'
 import { toast } from '../../lib/toast'
 import { showConfirmDialog } from '../../lib/dialog'
 import { log } from '../../lib/logger'
@@ -39,10 +42,21 @@ export const APPROVE_WAIT = 'Wait for the run to finish (or cancel it) before ap
 const NO_PREVIEW: PreviewSpec = { type: 'fields', rows: [{ label: 'Details', value: 'This item can no longer be previewed.' }] }
 const LOADING: PreviewSpec = { type: 'markdown', text: 'Loading preview…' }
 
-/** Approve a review folder, confirming first if staged titles clash with live notes. */
+/** Approve a review folder, confirming first before changing existing notes or if staged titles clash with live ones. */
 export async function approveFolder(folder: Folder, live: Note[]): Promise<boolean> {
   try {
-    const clashes = titleClashes(await listStagedNotes(folder.id), live)
+    const [staged, items] = await Promise.all([listStagedNotes(folder.id), listStagedItems(folder.id)])
+    const changes = items.flatMap((i) => changeOf(i) ?? [])
+    if (
+      changes.length > 0 &&
+      !(await showConfirmDialog({
+        title: `Apply ${plural(changes.length, 'change')} to ${plural(new Set(changes.map((c) => c.noteId)).size, 'note')}?`,
+        message: staged.length > 0 || items.length > changes.length ? 'Everything else in this folder is approved too.' : undefined,
+        confirmLabel: 'Apply',
+      }))
+    )
+      return false
+    const clashes = titleClashes(staged, live)
     if (
       clashes.length > 0 &&
       !(await showConfirmDialog({
@@ -71,7 +85,7 @@ export async function approveFolder(folder: Folder, live: Note[]): Promise<boole
 export async function discardFolder(folder: Folder): Promise<void> {
   const ok = await showConfirmDialog({
     title: 'Discard this review folder?',
-    message: 'Its notes move to Trash.',
+    message: 'Its new notes move to Trash and its proposed changes are dropped.',
     confirmLabel: 'Discard',
     danger: true,
   })
@@ -114,6 +128,20 @@ export function ReviewNotes({ folder }: { folder: Folder }) {
   const active = isRunActive(folder.agentRunId)
   const approving = useApproving(folder.id)
   const blocked = active ? APPROVE_WAIT : approving ? 'Approving…' : undefined
+
+  // A change approved or skipped on its own: once nothing waits, approving the folder removes it.
+  const finishIfEmpty = async () => {
+    if (isRunActive(folder.agentRunId)) return
+    try {
+      await whileApproving(folder.id, async () => {
+        const [n, i] = await Promise.all([listStagedNotes(folder.id), listStagedItems(folder.id)])
+        if (n.length === 0 && i.length === 0 && !isRunActive(folder.agentRunId)) await approveReviewFolder(folder.id)
+      })
+    } catch (e) {
+      log.error('Remove emptied review folder failed', e)
+      toast.error('Could not remove the empty review folder.')
+    }
+  }
 
   const discardNote = async (note: Note) => {
     const links = notesLinkingTo(note.title, note.vaultId ?? DEFAULT_VAULT_ID, staged, note.id).length
@@ -188,12 +216,13 @@ export function ReviewNotes({ folder }: { folder: Folder }) {
           <span className={styles.name}>{n.title || 'Untitled'}</span>
         </button>
       ))}
-      {items.map((it) => {
+      <StagedChanges items={items.filter((i) => changeOf(i))} notes={live} blocked={blocked} onDone={() => void finishIfEmpty()} />
+      {items.filter((i) => !changeOf(i)).map((it) => {
         const Icon = agentIcon(findOutput(it.kind)?.icon ?? '')
         return (
-          <button key={it.id} type="button" className={styles.row} onClick={() => setOpenItem(it)} title={it.title}>
+          <button key={it.id} type="button" className={styles.row} onClick={() => setOpenItem(it)} title={showHidden(it.title)}>
             <Icon size={16} aria-hidden />
-            <span className={styles.name}>{it.title}</span>
+            <span className={styles.name}>{showHidden(it.title)}</span>
           </button>
         )
       })}
