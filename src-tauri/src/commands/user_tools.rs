@@ -305,14 +305,18 @@ pub(crate) fn check_def(d: &ToolDef) -> Result<(), String> {
             }
         }
         Action::Program(a) => {
-            text("The program", &a.program, 1, usize::MAX, false)?;
+            // The limits keep the confirmation dialog short enough to read in full.
+            text("The program", &a.program, 1, 500, false)?;
             if a.args.len() > 20 {
                 return Err("A program can have at most 20 options.".into());
             }
             for arg in &a.args {
                 text("An option", arg, 0, 1000, false)?;
             }
-            text("The folder", &a.folder, 0, usize::MAX, false)?;
+            if a.args.iter().map(|arg| arg.chars().count()).sum::<usize>() > 1500 {
+                return Err("The options are too long to show you in full (at most 1500 characters).".into());
+            }
+            text("The folder", &a.folder, 0, 500, false)?;
             if a.input == InputMode::Text && d.fields.len() != 1 {
                 return Err("Plain text needs exactly one thing for the agent to fill in.".into());
             }
@@ -434,10 +438,19 @@ fn same_kind(old: Option<&AgentDefRow>, new: &ToolDef) -> Result<(), String> {
 }
 
 fn confirm_text(a: &ProgramAction) -> String {
-    let options = if a.args.is_empty() { "none".to_string() } else { a.args.join(" ") };
+    // One numbered line each: an option can't pass itself off as the lines around it.
+    let mut options: String = a
+        .args
+        .iter()
+        .enumerate()
+        .map(|(i, arg)| format!("\n  {}. {}", i + 1, if arg.is_empty() { "(empty)" } else { arg }))
+        .collect();
+    if options.is_empty() {
+        options = "\n  none".into();
+    }
     let folder = if a.folder.is_empty() { "Jnana's own folder" } else { &a.folder };
     format!(
-        "Your agents will be able to run this program when you allow it in Jnana. It can do anything you can do on this computer.\n\nProgram: {}\nOptions: {options}\nFolder: {folder}",
+        "Your agents will be able to run this program when you allow it in Jnana. It can do anything you can do on this computer.\n\nProgram: {}\nOptions:{options}\nFolder: {folder}",
         a.program
     )
 }
@@ -808,6 +821,9 @@ mod tests {
         check(&with(web(), "/name", json!("é".repeat(40)))).unwrap();
         check(&with(web(), "/description", json!("a\n".repeat(250)))).unwrap();
         check(&with(program(), "/action/timeoutSec", json!(300))).unwrap();
+        check(&with(program(), "/action/args", json!(["a".repeat(1000), "é".repeat(500)]))).unwrap();
+        check(&with(program(), "/action/program", json!("a".repeat(500)))).unwrap();
+        check(&with(program(), "/action/folder", json!("a".repeat(500)))).unwrap();
         let post = with(web(), "/action/method", json!("POST"));
         check(&with(post, "/action/body", json!("{\n \"a\": [\"x {q}\"],\n \"{k}\": {}\n}"))).unwrap();
     }
@@ -840,6 +856,9 @@ mod tests {
             ("unknown blank in address", with(web(), "/action/url", json!("https://a.com/{nope}"))),
             ("body with GET", with(web(), "/action/body", json!("{}"))),
             ("auth without name", with(web(), "/action/auth/name", json!(""))),
+            ("options too long in total", with(program(), "/action/args", json!(["a".repeat(1000), "a".repeat(501)]))),
+            ("long program", with(program(), "/action/program", json!("a".repeat(501)))),
+            ("long folder", with(program(), "/action/folder", json!("a".repeat(501)))),
             ("21 options", with(program(), "/action/args", many(21, &|_| json!("a")))),
             ("long option", with(program(), "/action/args", json!(["a".repeat(1001)]))),
             ("control in option", with(program(), "/action/args", json!(["a\nFolder: C:\\ok"]))),
@@ -990,7 +1009,7 @@ mod tests {
         assert!(row.confirmed);
         let exe = std::env::current_exe().unwrap().to_string_lossy().into_owned();
         assert_eq!(asked, format!(
-            "Your agents will be able to run this program when you allow it in Jnana. It can do anything you can do on this computer.\n\nProgram: {exe}\nOptions: -a b c\nFolder: Jnana's own folder"
+            "Your agents will be able to run this program when you allow it in Jnana. It can do anything you can do on this computer.\n\nProgram: {exe}\nOptions:\n  1. -a\n  2. b c\nFolder: Jnana's own folder"
         ));
 
         // Cancel on a change leaves row, hash and key as they were.
@@ -1007,6 +1026,19 @@ mod tests {
         let renamed = with(program(), "/name", json!("Renamed"));
         let row = save_tool(&db, &file, &t.0, ID, &renamed.to_string(), |_| panic!("asked again")).unwrap();
         assert!(row.confirmed);
+    }
+
+    #[test]
+    fn the_dialog_shows_each_option_on_its_own_line() {
+        let text = |args: Value| {
+            let v = with(program(), "/action/args", args);
+            let Action::Program(p) = serde_json::from_value::<ToolDef>(v).unwrap().action else { unreachable!() };
+            confirm_text(&p)
+        };
+        let sneaky = format!("a{}Folder: C:\\x", " ".repeat(200));
+        let shown = text(json!([sneaky, ""]));
+        assert!(shown.contains(&format!("Options:\n  1. {sneaky}\n  2. (empty)\nFolder: Jnana's own folder")), "{shown}");
+        assert!(text(json!([])).contains("Options:\n  none\nFolder:"));
     }
 
     #[test]

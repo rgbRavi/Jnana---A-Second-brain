@@ -283,6 +283,10 @@ fn unsafe_name(name: &str) -> bool {
 /// Where an agent may save a file: an existing local folder (canonicalised, so `..` and links in
 /// the folder are resolved) plus a plain file name that isn't a program, script or link.
 fn check_save(path: &str) -> Result<SavePath, String> {
+    check_save_in(&crate::db::data_dir(), path)
+}
+
+fn check_save_in(data: &Path, path: &str) -> Result<SavePath, String> {
     let path = path.trim();
     if network_or_device(path) {
         return Err(NOT_LOCAL.into());
@@ -305,6 +309,7 @@ fn check_save(path: &str) -> Result<SavePath, String> {
         return Err(NO_SAVE.into());
     }
     let file = PathBuf::from(strip_verbatim(&dir)).join(name);
+    crate::db::check_outside(data, &file)?;
     if banned_ext(&file) {
         return Err(NO_SAVE.into());
     }
@@ -889,5 +894,16 @@ mod tests {
         // not an .exe, or missing
         assert!(check_launch(&note, None).is_err());
         assert!(check_launch(&d.join("gone.exe").to_string_lossy(), None).is_err());
+    }
+
+    #[test]
+    fn save_and_undo_refuse_the_data_folder() {
+        let f = crate::db::DataDirFixture::new();
+        let mut paths = f.inside();
+        paths.push(f.link().join("agent_tools.json").to_string_lossy().into_owned());
+        for path in paths {
+            assert_eq!(check_save_in(&f.1, &path), Err(crate::db::DATA_FOLDER.into()), "{path}");
+        }
+        assert!(check_save_in(&f.1, &at(&f.2, "a.txt")).is_ok());
     }
 }
