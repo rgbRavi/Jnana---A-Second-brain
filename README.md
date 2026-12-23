@@ -282,6 +282,10 @@ through Rust to only the host you configured.
   the program; each tool asks before it runs unless you allow it for that agent. Keys stay on your
   computer and are left out of backups and exports. AI can draft a tool, and tools can be exported and
   imported
+- **Agents can propose edits to your notes** — an agent you allow to can suggest small changes to notes
+  you already have, each shown before and after with its reason. Nothing changes until you approve it,
+  one at a time or all together; a change that no longer fits is left for you, and an approved one can
+  be undone. The built-in **Knowledge rectifier** uses this to check notes you name for mistakes
 - **Agents that read and start by themselves** — an agent can read things first, such as the note
   you last had open, before it begins. You can also let it start by itself, for example when you
   finish a quiz; it asks first unless you have set it to run without asking

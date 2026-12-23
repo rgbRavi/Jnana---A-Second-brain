@@ -31,6 +31,7 @@ export function confirmAgentLaunch(def: AgentDefinition, event?: string, vaultId
   const { maxSteps, maxNotes } = def.limits
   const parts = [`${maxSteps} steps`]
   if (maxNotes) parts.push(`${maxNotes} notes`)
+  if (def.tools.includes('propose_edit')) parts.push(`${limitValue(def.limits, 'maxChanges')} changes`)
   if (def.tools.includes('web_search')) {
     parts.push(`${def.limits.maxSearches ?? DEFAULT_WEB_LIMITS.maxSearches} web searches`)
     parts.push(`${def.limits.maxReads ?? DEFAULT_WEB_LIMITS.maxReads} page reads`)
@@ -40,9 +41,10 @@ export function confirmAgentLaunch(def: AgentDefinition, event?: string, vaultId
   const k = Math.round(estimateRunTokens(def) / 1000)
   // Plugin tools and tools made with a form can't be held to review, so don't promise it for them.
   const pluginTools = def.tools.some((t) => findTool(t)?.id.startsWith('jnana.') === false)
+  const made = def.tools.includes('propose_edit') ? 'New notes and proposed changes' : 'New notes'
   const review = pluginTools
-    ? 'New notes go to a review folder, but some of its tools can change things without review.'
-    : 'New notes go to a review folder; nothing changes in your vault until you approve it.'
+    ? `${made} go to a review folder, but some of its tools can change things without review.`
+    : `${made} go to a review folder; nothing changes in your vault until you approve it.`
   const from = def.source?.startsWith('plugin:') ? ' This agent comes from a plugin.' : ''
   const sends = alsoSends(def.context, { event, names: openNoteNames(def.context, vaultId) })
   return showConfirmDialog({

@@ -1,0 +1,90 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Copyright (c) 2026 Jnana Project */
+
+/* Shown in the chat and in the narrow folder sidebar: everything wraps, nothing scrolls sideways. */
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+  padding: var(--space-2xs) var(--space-sm);
+  color: var(--text-1);
+  font-size: 0.8rem;
+}
+.head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+.title {
+  margin: 0;
+  min-width: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.count {
+  color: var(--text-3);
+  font-size: 0.72rem;
+}
+.changes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.change {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+  padding: var(--space-sm);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+}
+.label {
+  color: var(--text-2);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+.text {
+  max-height: 10rem;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.context {
+  color: var(--text-3);
+}
+.mark {
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  color: inherit;
+  border-radius: var(--radius-xs);
+}
+.problem {
+  color: var(--danger);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+.btn {
+  border: 1px solid var(--border-control);
+  background: transparent;
+  color: var(--text-1);
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.btn:hover:not(:disabled) {
+  background: var(--surface-hover-strong);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

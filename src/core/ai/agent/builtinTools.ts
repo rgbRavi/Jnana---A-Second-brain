@@ -11,9 +11,11 @@ import { ToolInputError } from './permissions'
 import { closestApps, openApp, openPath, resolveApp, resolveOpenPath, resolveSavePath, saveFile, type AppEntry } from '../../apps'
 import type { ToolEnv, ToolPart } from './toolRegistry'
 import { ITEM_TOOLS } from './itemOutputs'
+import { CHANGE_TOOL } from './changeOutput'
 
 const native = (name: string): AgentTool => NATIVE_TOOLS.find((t) => t.def.name === name)!
-const HINT = 'Changes to existing notes come in a later update.'
+const HINT = `Agents can't use this one. Use "Propose a change" instead.`
+const NO_TAGS = "Agents can't change tags yet."
 
 const part = (name: string, label: string, summary: string, extra: Partial<ToolPart> = {}): ToolPart => ({
   id: `jnana.${name}`,
@@ -197,7 +199,7 @@ export const BUILTIN_TOOLS: ToolPart[] = [
     make: (env) => (env.mode === 'chat' ? native('create_note') : env.staged ? makeStagedNoteTool(env.staged) : null),
   }),
   part('append_to_note', 'Add to a note', 'Append text to an existing note', { writes: true, agentUse: false, unavailableHint: HINT, make: chatOnly('append_to_note') }),
-  part('set_note_tags', 'Set tags', "Change a note's tags", { writes: true, agentUse: false, unavailableHint: HINT, make: chatOnly('set_note_tags') }),
+  part('set_note_tags', 'Set tags', "Change a note's tags", { writes: true, agentUse: false, unavailableHint: NO_TAGS, make: chatOnly('set_note_tags') }),
   part('link_notes', 'Link notes', 'Add a link between two notes', { writes: true, agentUse: false, unavailableHint: HINT, make: chatOnly('link_notes') }),
   part('web_search', 'Web search', 'Search the web', { core: true, make: web(0), limits: ['maxSearches'] }),
   part('read_page', 'Read web page', 'Read a page from search results or a link', { core: true, make: web(1), limits: ['maxReads'] }),
@@ -224,4 +226,5 @@ export const BUILTIN_TOOLS: ToolPart[] = [
     permissions: [{ id: 'jnana.startAgent', target: agentTarget }],
   }),
   ...ITEM_TOOLS,
+  CHANGE_TOOL,
 ]

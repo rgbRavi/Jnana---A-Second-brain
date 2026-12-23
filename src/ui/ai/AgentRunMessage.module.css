@@ -158,6 +158,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.change {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+.showAll {
+  align-self: flex-start;
+}
 .tag {
   flex-shrink: 0;
   padding: 0 6px;

@@ -106,6 +106,16 @@ describe('backgroundTools extras', () => {
   })
 })
 
+describe('backgroundTools for the Knowledge rectifier', () => {
+  const rectifier = () => agentById('builtin:knowledge-rectifier')!
+  const names = (cfg: object) => backgroundTools(rectifier(), cfg as AiConfig, target(), 1000).tools.map((t) => t.def.name)
+
+  it('gets every tool it lists, and still starts without web search', () => {
+    expect(names({ enabled: true, webSearchProvider: 'searxng', webSearchBaseUrl: 'http://x' })).toEqual(rectifier().tools)
+    expect(names({ enabled: true })).toEqual(['search_notes', 'read_note', 'recent_notes', 'graph_neighbors', 'propose_edit'])
+  })
+})
+
 describe('agents helpers', () => {
   it('looks up built-ins and estimates tokens', () => {
     expect(agentById('builtin:knowledge-base')).toBe(KNOWLEDGE_BASE_CREATOR)

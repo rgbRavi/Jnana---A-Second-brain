@@ -5,17 +5,20 @@
 // changes, execute up to a configurable number at once, and persist every change via saveAgentRun.
 
 import { stepLabel } from './stepLabel'
-import { createReviewFolder, deleteAgentRun, discardReviewFolder, listAgentRuns, listStagedItems, listStagedNotes, markInterruptedRuns, saveAgentRun } from '../../agentRuns'
+import { createReviewFolder, deleteAgentRun, discardReviewFolder, isReviewFolder, listAgentRuns, listStagedItems, listStagedNotes, markInterruptedRuns, saveAgentRun } from '../../agentRuns'
 import { getAllNotes } from '../../notes'
 import { DEFAULT_VAULT_ID } from '../../../types'
 import { getAdvancedAiSettings } from '../../../hooks/useAdvancedAiSettings'
 import { eventBus } from '../../../lib/eventBus'
 import { log } from '../../../lib/logger'
 import { toast } from '../../../lib/toast'
+import { listFolders } from '../../folders'
 import { buildPresetSystem, listPresets } from '../../aiWorkspace'
 import type { AiProviderKind } from '../../../types'
 import { loadAiConfig } from '../config'
-import { agentById, type AgentDefinition, type AgentRun, type AskRequest } from './agents'
+import { agentById, type AgentDefinition, type AgentRun, type AppliedChange, type AskRequest } from './agents'
+import { EDITING, NOTE_GONE, rewriteNote } from './changeOutput'
+import { undoEdit } from './changeText'
 import { deleteFileBackups, undoSavedFile, type SavedFile } from '../../apps'
 import { decide, permissionFingerprint, permissionRows, RUN_WITHOUT_ASKING, setPermissionRows } from './agentPermissions'
 import { agentFingerprint } from './agentDefinition'
@@ -367,6 +370,28 @@ export async function undoRunFile(runId: string, stepIndex: number): Promise<voi
   if (c) patch(runId, { steps: c.steps.map((s, i) => (i === stepIndex && s.file ? { ...s, file: { ...s.file, undone: true } } : s)) })
 }
 
+/** Keeps an approved change on the run's last step. No run or no step: nothing to keep it on. */
+export function recordChange(runId: string, c: AppliedChange): void {
+  const steps = find(runId)?.steps
+  const last = steps?.[steps.length - 1]
+  if (last) patch(runId, { steps: [...steps.slice(0, -1), { ...last, changes: [...(last.changes ?? []), c] }] })
+}
+
+/** Put back the text an approved change replaced. Throws the reason it can't; then nothing changes. */
+export async function undoRunChange(runId: string, changeId: string): Promise<void> {
+  const change = find(runId)?.steps.flatMap((s) => s.changes ?? []).find((c) => c.id === changeId)
+  if (!change || change.undone) return
+  const changed = "The note changed since, so this can't be undone."
+  const failed = await rewriteNote(change.noteId, (note) => {
+    const back = note.kind ? null : undoEdit(note.content, change.edit)
+    if (back === null) throw new Error(changed)
+    return back
+  })
+  if (failed) throw new Error(failed === 'gone' ? NOTE_GONE : failed === 'held' ? EDITING : changed)
+  const run = find(runId)
+  if (run) patch(runId, { steps: run.steps.map((s) => (s.changes ? { ...s, changes: s.changes.map((c) => (c.id === changeId ? { ...c, undone: true } : c)) } : s)) })
+}
+
 export async function discardRun(id: string): Promise<void> {
   const run = find(id)
   const folderId = run?.reviewFolderId
@@ -405,6 +430,11 @@ async function execute(id: string): Promise<void> {
     const config = await loadAiConfig()
     if (!config.enabled) throw new Error('AI is turned off. Turn it on in Settings → AI.')
     const run = find(id)!
+    // A resumed run's folder may have been approved, discarded or emptied since: start a new one then.
+    if (run.reviewFolderId) {
+      const folders = await listFolders().catch(() => null)
+      if (folders && !folders.some((f) => f.id === run.reviewFolderId && isReviewFolder(f))) patch(id, { reviewFolderId: null })
+    }
     const notes = await notesOfVault(run.vaultId)
     // Made on the first output, so a run that makes nothing leaves no folder behind.
     let creating: Promise<string> | undefined
@@ -490,7 +520,7 @@ async function execute(id: string): Promise<void> {
       const chatId = cur.conversationId
       const openChat = chatId ? { label: 'Open chat', onClick: () => eventBus.emit('agent:openChat', { conversationId: chatId }) } : undefined
       const n = cur.noteCount + (made.get(id) ?? 0)
-      if (n === 0) toast.success(`${name} finished \u2014 no notes were written.`, undefined, openChat)
+      if (n === 0) toast.success(`${name} finished \u2014 nothing to review.`, undefined, openChat)
       else {
         toast.success(`${name} finished \u2014 ${n === 1 ? '1 thing' : `${n} things`} to review`, undefined,
           openChat ?? { label: 'Review', onClick: () => eventBus.emit('rail:open', { id: 'agent-runs' }) })

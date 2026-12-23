@@ -39,8 +39,8 @@ describe('agent store', () => {
   it('lists built-ins before user agents sorted by name', async () => {
     await saveUserAgent(mk('Zed'))
     await saveUserAgent(mk('Alpha'))
-    expect(getAgents().map((a) => a.name)).toEqual(['Knowledge base creator', 'Alpha', 'Zed'])
-    expect(agentById(getAgents()[1].id)?.name).toBe('Alpha')
+    expect(getAgents().map((a) => a.name)).toEqual(['Knowledge base creator', 'Knowledge rectifier', 'Alpha', 'Zed'])
+    expect(agentById(getAgents()[2].id)?.name).toBe('Alpha')
   })
   it('keeps context, triggers and extras through save and load', async () => {
     const more = { context: ['jnana.today'], triggers: ['gone.when'], extras: { 'com.acme': { a: 1 } } }
@@ -54,7 +54,7 @@ describe('agent store', () => {
   it('skips invalid rows on load', async () => {
     rows = [{ id: 'user:bad', definition: '{"name":""}', createdAt: 1, updatedAt: 1 }]
     await loadAgents()
-    expect(getAgents()).toHaveLength(1)
+    expect(getAgents()).toHaveLength(2)
   })
   it('grant is void after editing tools', async () => {
     const a = await saveUserAgent(mk('G'))
@@ -72,6 +72,10 @@ describe('agent store', () => {
     expect(d.name).toBe('Knowledge base creator (copy)')
     expect(d.source).toBe('user')
   })
+  it('duplicates the Knowledge rectifier with its tools and change output', async () => {
+    const d = await duplicateAgent('builtin:knowledge-rectifier')
+    expect(d).toMatchObject({ name: 'Knowledge rectifier (copy)', source: 'user', outputs: ['jnana.change'], tools: agentById('builtin:knowledge-rectifier')!.tools })
+  })
   const plug = (): AgentDefinition => ({ ...mk('Aaa'), id: 'com.acme.writer', source: 'plugin:com.acme' })
   it('lists plugin agents after user agents, tells subscribers, and keeps them over a reload', async () => {
     await saveUserAgent(mk('Zed'))
@@ -80,11 +84,11 @@ describe('agent store', () => {
     const off = registerPluginAgent(plug())
     expect(told).toHaveBeenCalledTimes(1)
     await loadAgents()
-    expect(getAgents().map((a) => a.name)).toEqual(['Knowledge base creator', 'Zed', 'Aaa'])
+    expect(getAgents().map((a) => a.name)).toEqual(['Knowledge base creator', 'Knowledge rectifier', 'Zed', 'Aaa'])
     told.mockClear()
     off()
     expect(told).toHaveBeenCalledTimes(1)
-    expect(getAgents().map((a) => a.name)).toEqual(['Knowledge base creator', 'Zed'])
+    expect(getAgents().map((a) => a.name)).toEqual(['Knowledge base creator', 'Knowledge rectifier', 'Zed'])
     unsubscribe()
   })
   it("can't save over a plugin agent, but can duplicate it", async () => {

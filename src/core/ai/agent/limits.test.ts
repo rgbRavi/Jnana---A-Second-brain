@@ -11,7 +11,7 @@ describe('limits', () => {
   it("has Jnana's limits", () => {
     expect(listLimits().map((l) => [l.id, l.min, l.max, l.default])).toEqual([
       ['maxSteps', 1, 100, 20], ['maxNotes', 1, 50, 12], ['maxSearches', 1, 50, 5], ['maxReads', 1, 100, 10],
-      ['maxAgentStarts', 1, 10, 3], ['maxFileMB', 1, 50, 5], ['maxAutoStarts', 1, 50, 5],
+      ['maxAgentStarts', 1, 10, 3], ['maxFileMB', 1, 50, 5], ['maxChanges', 1, 100, 20], ['maxAutoStarts', 1, 50, 5],
     ])
   })
   it('refuses a duplicate id, and unregisters', () => {
