@@ -74,6 +74,8 @@ export interface ToolPart {
   agentUse?: boolean
   unavailableHint?: string
   permissions?: PermissionNeed[]
+  /** what the tool does, for a tool the user can edit: a change voids its permission answers */
+  revision?: string
   /** ids of the limits (limits.ts) that apply when this tool is on */
   limits?: string[]
   make(env: ToolEnv): AgentTool | null

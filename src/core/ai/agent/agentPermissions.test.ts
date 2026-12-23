@@ -10,7 +10,7 @@ import { isGranted, setGranted } from './agentStore'
 import { registerTool } from './toolRegistry'
 import { findPermission, registerPermission } from './permissions'
 import { removeInstalledPlugin } from '../../plugins/loader'
-import type { AgentDefinition } from './agents'
+import { BUILTIN_AGENTS, type AgentDefinition } from './agents'
 
 const mock = vi.mocked(invoke)
 const def: AgentDefinition = {
@@ -173,5 +173,35 @@ describe('fingerprints of plugin permissions', () => {
     const back = [permission('look'), ...tools()]
     expect(decide(user, 'com.p.look')).toBe('allow')
     back.forEach((o) => o())
+  })
+})
+
+// Captured before form-made tools joined the registry: a change here voids users' stored answers.
+describe('fingerprints without a form-made tool', () => {
+  it('are byte-for-byte what they were', () => {
+    const offs = [
+      registerPermission({ id: 'com.acme.send', label: 'Send', scoped: false, describe: () => 'send mail (Acme plugin)' }),
+      registerTool({ id: 'com.acme.mail', label: 'Mail', summary: '', source: 'Acme', permissions: [{ id: 'com.acme.send' }], make: () => null }),
+    ]
+    const user: AgentDefinition = { ...def, id: 'user:a', tools: ['search_notes', 'com.acme.mail', 'open_app'] }
+    const plugin: AgentDefinition = { ...user, source: 'plugin:com.acme' }
+    const kb = BUILTIN_AGENTS.find((a) => a.id === 'builtin:knowledge-base')!
+    const fps = (d: AgentDefinition) => ['com.acme.send', 'jnana.openApp', 'jnana.runWithoutAsking'].map((p) => permissionFingerprint(d, p))
+    expect(fps(user)).toEqual([
+      '["com.acme.mail",{"action":"send mail (Acme plugin)"}]',
+      'open_app',
+      '[["com.acme.mail","open_app","search_notes"],10,null,null,null]',
+    ])
+    expect(fps(plugin)).toEqual([
+      '["com.acme.mail",{"instructions":"x"},{"action":"send mail (Acme plugin)"}]',
+      '["open_app",{"instructions":"x"}]',
+      '[["com.acme.mail","open_app","search_notes"],10,null,null,null,{"instructions":"x"}]',
+    ])
+    expect(fps(kb)).toEqual([
+      '["",{"action":"send mail (Acme plugin)"}]',
+      '',
+      '[["create_note","read_note","read_page","search_notes","web_search"],40,12,15,25]',
+    ])
+    offs.forEach((off) => off())
   })
 })
