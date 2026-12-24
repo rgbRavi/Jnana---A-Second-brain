@@ -182,11 +182,18 @@
   gap: var(--space-xs);
 }
 
+.cardRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
 .card {
   display: flex;
   align-items: center;
   gap: var(--space-md);
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   text-align: left;
   padding: var(--space-sm) var(--space-md);
   background: transparent;

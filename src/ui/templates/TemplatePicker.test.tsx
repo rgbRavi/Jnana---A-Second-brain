@@ -32,9 +32,19 @@ describe('TemplatePicker', () => {
     fireEvent.change(search, { target: { value: 'experiment' } }) // only in a description
     expect(cards()).toHaveLength(1)
     fireEvent.change(search, { target: { value: 'daily' } })
-    fireEvent.click(screen.getByRole('button', { name: /Daily/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^(?!More for).*Daily/ }))
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/notes'))
     expect(make.mock.calls[0][0]).toMatchObject({ id: 'builtin:daily' })
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('opens a template menu from its More button', () => {
+    render(<TemplatesHost />)
+    act(() => openTemplates({ view: 'pick' }))
+    const more = screen.getByRole('button', { name: 'More for Daily' })
+    expect(more.getAttribute('aria-haspopup')).toBe('menu')
+    expect(more.getAttribute('title')).toBe('More for Daily')
+    fireEvent.click(more)
+    expect(screen.getByRole('menuitem', { name: 'Duplicate' })).toBeTruthy()
   })
 })

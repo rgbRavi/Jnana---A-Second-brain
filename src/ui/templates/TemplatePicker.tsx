@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useRef, useState } from 'react'
+import { MoreHorizontal } from 'lucide-react'
 import { orderFor } from '../../core/templates/builtins'
 import type { NoteTemplate } from '../../core/templates/template'
 import { useEscapeKey } from '../../hooks/useEscapeKey'
@@ -50,11 +51,10 @@ export function TemplatePicker({ onChoose, onClose }: { onChoose: (t: NoteTempla
         />
         <ul className={styles.list} aria-label="Templates">
           {shown.map((t) => (
-            <li key={t.id}>
+            <li key={t.id} className={styles.cardRow}>
               <button
                 type="button"
                 className={styles.card}
-                title="Right-click or Shift+F10 to edit, duplicate or export"
                 onClick={() => onChoose(t)}
                 onContextMenu={(e) => {
                   e.preventDefault()
@@ -72,6 +72,19 @@ export function TemplatePicker({ onChoose, onClose }: { onChoose: (t: NoteTempla
                   <span className={styles.cardName}>{t.name}</span>
                   <span className={styles.cardDesc}>{t.description}</span>
                 </span>
+              </button>
+              <button
+                type="button"
+                className={styles.iconButton}
+                title={`More for ${t.name}`}
+                aria-label={`More for ${t.name}`}
+                aria-haspopup="menu"
+                onClick={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect()
+                  setMenu({ x: r.left, y: r.bottom + 4, t })
+                }}
+              >
+                <MoreHorizontal size={14} aria-hidden />
               </button>
             </li>
           ))}
