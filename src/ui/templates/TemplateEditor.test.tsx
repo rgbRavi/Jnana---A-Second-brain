@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Jnana Project
+
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
+vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }))
+vi.mock('../../context/NotesContext', () => ({ useNotesContext: () => ({ notes: [], create: vi.fn(), update: vi.fn() }) }))
+
+import { invoke } from '@tauri-apps/api/core'
+import { BUILTIN_TEMPLATES } from '../../core/templates/builtins'
+import { renderTemplate } from '../../core/templates/render'
+import type { NoteTemplate } from '../../core/templates/template'
+import { loadTemplates } from '../../core/templates/templateStore'
+import { getDialog, resolveDialog } from '../../lib/dialog'
+import { toast } from '../../lib/toast'
+import { noteMenuItems } from '../noteMenuItems'
+import { importTemplate, removeTemplate, templateFromNote } from './templateActions'
+import { TemplatesHost } from './TemplatesHost'
+import { closeTemplates, getTemplateView, openTemplates } from './templateUiStore'
+
+/** The picker behind the editor reads workspaces. */
+const respond = (answers: Record<string, unknown> = {}) =>
+  vi.mocked(invoke).mockImplementation(async (cmd) => answers[cmd] ?? (cmd === 'list_workspaces' ? [] : undefined))
+
+const template: NoteTemplate = {
+  id: 'user:1', version: 1, source: 'user', name: 'Lecture', icon: 'x', description: '',
+  fields: [{ key: 'course', label: 'Course', type: 'text', required: false }],
+  title: '{{course}}', body: 'About {{course}}',
+}
+const saves = () => vi.mocked(invoke).mock.calls.filter((c) => c[0] === 'save_note_template')
+const savedDef = () => JSON.parse((saves()[0][1] as { template: { definition: string } }).template.definition) as NoteTemplate
+const box = (name: string) => screen.getByLabelText(name) as HTMLInputElement
+const type = (el: HTMLElement, value: string) => {
+  fireEvent.change(el, { target: { value } })
+  fireEvent.blur(el)
+}
+const answer = async (value: string | null) => {
+  await waitFor(() => expect(getDialog()).toBeTruthy())
+  act(() => resolveDialog(value))
+}
+const open = (t?: NoteTemplate) => {
+  render(<TemplatesHost />)
+  act(() => openTemplates({ view: 'edit', template: t }))
+}
+const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+beforeEach(() => {
+  vi.mocked(invoke).mockReset()
+  respond()
+  closeTemplates()
+  if (getDialog()) resolveDialog(null)
+})
+
+describe('TemplateEditor', () => {
+  it('renames a saved placeholder in title and body and sends the original key once', async () => {
+    open(template)
+    type(box('Placeholder for Course'), 'topic')
+    type(box('Placeholder for Course'), 'subject')
+    expect(box('Title').value).toBe('{{subject}}')
+    expect(box('Body').value).toBe('About {{subject}}')
+    save()
+    await waitFor(() => expect(saves()).toHaveLength(1))
+    expect((saves()[0][1] as { renames: unknown }).renames).toEqual([['course', 'subject']])
+  })
+
+  it("sends nothing for a new field's rename", async () => {
+    open(template)
+    fireEvent.click(screen.getByRole('button', { name: 'Add field' }))
+    const labels = () => screen.getAllByLabelText('Label')
+    type(labels()[1], 'Week')
+    type(labels()[1], 'Term')
+    expect(screen.getByText('{{term}}')).toBeTruthy()
+    save()
+    await waitFor(() => expect(saves()).toHaveLength(1))
+    expect((saves()[0][1] as { renames: unknown }).renames).toEqual([])
+    expect(savedDef().fields.map((f) => f.key)).toEqual(['course', 'term'])
+  })
+
+  it('removes a used field from the text when asked, then offers its saved answers', async () => {
+    respond({ count_field_answers: 2 })
+    open(template)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Course' }))
+    await answer('strip')
+    await waitFor(() => expect(box('Body').value).toBe('About '))
+    expect(box('Title').value).toBe('')
+    save()
+    await waitFor(() => expect(getDialog()?.title).toBe('Answers to removed fields'))
+    await answer('remove')
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('remove_field_answers', { templateId: 'user:1', keys: ['course'] }))
+  })
+
+  it('stays open with its text when the save fails', async () => {
+    const error = vi.spyOn(toast, 'error')
+    vi.mocked(invoke).mockRejectedValue('no')
+    open(template)
+    fireEvent.change(box('Name'), { target: { value: 'Changed' } })
+    save()
+    await waitFor(() => expect(error).toHaveBeenCalledWith("Couldn't save the template."))
+    expect(box('Name').value).toBe('Changed')
+    error.mockRestore()
+  })
+
+  it('asks before Esc discards changes', async () => {
+    open(template)
+    fireEvent.change(box('Name'), { target: { value: 'Changed' } })
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    await waitFor(() => expect(getDialog()?.title).toBe('Discard changes?'))
+    await answer(null)
+    expect(box('Name').value).toBe('Changed')
+  })
+})
+
+describe('template actions', () => {
+  it("resets a changed built-in by deleting its row", async () => {
+    const builtin = BUILTIN_TEMPLATES[0]
+    respond({ list_note_templates: [{ id: builtin.id, definition: JSON.stringify(builtin), createdAt: 1, updatedAt: 1 }] })
+    await loadTemplates()
+    const done = removeTemplate(builtin)
+    expect(getDialog()?.title).toBe('Reset to default')
+    await answer('confirm')
+    await done
+    expect(invoke).toHaveBeenCalledWith('delete_note_template', { id: builtin.id })
+  })
+
+  it('never keeps an imported id', async () => {
+    await importTemplate(new File([JSON.stringify(template)], 'a.json'))
+    const view = getTemplateView()
+    expect(view?.view === 'edit' && view.template?.id).toBe('')
+  })
+
+  it('makes a template that renders a note back as written', async () => {
+    vi.mocked(invoke).mockResolvedValue({ id: 'n', title: 'N', content: 'on {{date}}', tags: [], createdAt: 0, updatedAt: 0 })
+    await templateFromNote('n')
+    const view = getTemplateView()
+    const made = view?.view === 'edit' ? view.template! : undefined
+    expect(renderTemplate(made!, {}, new Date()).body).toBe('on {{date}}')
+  })
+
+  it('offers "Save as template" for text notes only', () => {
+    const has = (kind: string | null) => noteMenuItems({ id: 'n', kind }).some((i) => i.label === 'Save as template…')
+    expect(has(null)).toBe(true)
+    expect(has('canvas')).toBe(false)
+  })
+})

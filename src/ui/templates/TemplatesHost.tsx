@@ -10,12 +10,13 @@ import { renderTemplate } from '../../core/templates/render'
 import type { Answers, NoteTemplate, TemplateField } from '../../core/templates/template'
 import { toast } from '../../lib/toast'
 import { makeNoteFromTemplate } from './makeNote'
+import { TemplateEditor } from './TemplateEditor'
 import { TemplateForm } from './TemplateForm'
 import { TemplatePicker } from './TemplatePicker'
-import { closeTemplates, getTemplateView, openTemplates, restoreTemplateFocus, subscribeTemplateView, type InsertInto } from './templateUiStore'
+import { backToPicker, closeTemplates, getTemplateView, openTemplates, restoreTemplateFocus, subscribeTemplateView, type InsertInto } from './templateUiStore'
 import styles from './Templates.module.css'
 
-const FOCUSABLE = 'button:not([disabled]), input, textarea, summary, [tabindex]:not([tabindex="-1"])'
+const FOCUSABLE = 'button:not([disabled]), a[href], input, textarea, summary, [tabindex]:not([tabindex="-1"])'
 
 function trapTab(e: React.KeyboardEvent<HTMLDivElement>) {
   if (e.key !== 'Tab') return
@@ -58,6 +59,9 @@ export function TemplatesHost() {
   }
 
   const view = () => {
+    if (state.view === 'edit') {
+      return <TemplateEditor key={state.key} template={state.template} notes={notes} onDone={backToPicker} />
+    }
     if (state.view === 'form') {
       return (
         <TemplateForm

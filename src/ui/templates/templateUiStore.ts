@@ -14,6 +14,8 @@ export type TemplateView =
 
 let state: (TemplateView & { key: number }) | null = null
 let opener: HTMLElement | null = null
+/** Kept so the editor can return to a picker that was opened by `/template`. */
+let pickInsert: InsertInto | undefined
 let nextKey = 1
 const listeners = new Set<() => void>()
 const emit = () => listeners.forEach((l) => l())
@@ -27,9 +29,17 @@ export const getTemplateView = () => state
 
 export function openTemplates(v: TemplateView): void {
   // Switching views keeps the element that opened the modal.
-  if (!state) opener = document.activeElement as HTMLElement | null
+  if (!state) {
+    opener = document.activeElement as HTMLElement | null
+    pickInsert = undefined
+  }
+  if (v.view !== 'edit') pickInsert = v.insert
   state = { ...v, key: nextKey++ }
   emit()
+}
+
+export function backToPicker(): void {
+  openTemplates({ view: 'pick', insert: pickInsert })
 }
 
 export function closeTemplates(): void {

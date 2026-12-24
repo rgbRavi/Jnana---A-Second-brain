@@ -9,6 +9,7 @@ import {
 } from '../../core/workspaces'
 import { getActiveVaultId } from '../../hooks/useVaults'
 import { toast } from '../../lib/toast'
+import { firstGrapheme } from '../../lib/firstGrapheme'
 import type { Workspace } from '../../types'
 import styles from './Workspaces.module.css'
 
@@ -24,16 +25,6 @@ const PALETTE: { hex: string; name: string }[] = [
 ]
 
 const QUICK_ICONS = ['📁', '📚', '🎓', '🔬', '📝', '💡', '🧪', '🗂️']
-
-/** Keep only the first user-perceived character, so the icon is one emoji even
- *  when several are typed or pasted (a ZWJ family emoji is one grapheme). */
-function firstGrapheme(text: string): string {
-  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
-    const first = new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)[Symbol.iterator]().next()
-    return first.done ? '' : first.value.segment
-  }
-  return Array.from(text)[0] ?? ''
-}
 
 const FOCUSABLE = 'button:not([disabled]), input, textarea, [tabindex]:not([tabindex="-1"])'
 

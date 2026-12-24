@@ -1,17 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { orderFor } from '../../core/templates/builtins'
 import type { NoteTemplate } from '../../core/templates/template'
 import { useEscapeKey } from '../../hooks/useEscapeKey'
 import { useNoteTemplates } from '../../hooks/useNoteTemplates'
 import { getWorkspaceScope } from '../../hooks/useWorkspaceScope'
 import { useWorkspaces } from '../../hooks/useWorkspaces'
+import { isChanged } from '../../core/templates/templateStore'
+import { ContextMenu } from '../ContextMenu'
+import { duplicateTemplate, exportTemplate, importTemplate, removeTemplate } from './templateActions'
+import { openTemplates } from './templateUiStore'
 import styles from './Templates.module.css'
 
 export function TemplatePicker({ onChoose, onClose }: { onChoose: (t: NoteTemplate) => void; onClose: () => void }) {
-  useEscapeKey(onClose)
+  const [menu, setMenu] = useState<{ x: number; y: number; t: NoteTemplate } | null>(null)
+  // An open menu owns Esc.
+  useEscapeKey(() => { if (!menu) onClose() })
+  const fileRef = useRef<HTMLInputElement>(null)
   const templates = useNoteTemplates()
   const { allWorkspaces } = useWorkspaces()
   const [query, setQuery] = useState('')
@@ -44,7 +51,22 @@ export function TemplatePicker({ onChoose, onClose }: { onChoose: (t: NoteTempla
         <ul className={styles.list} aria-label="Templates">
           {shown.map((t) => (
             <li key={t.id}>
-              <button type="button" className={styles.card} onClick={() => onChoose(t)}>
+              <button
+                type="button"
+                className={styles.card}
+                title="Right-click or Shift+F10 to edit, duplicate or export"
+                onClick={() => onChoose(t)}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  setMenu({ x: e.clientX, y: e.clientY, t })
+                }}
+                onKeyDown={(e) => {
+                  if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return
+                  e.preventDefault()
+                  const r = e.currentTarget.getBoundingClientRect()
+                  setMenu({ x: r.left, y: r.bottom + 4, t })
+                }}
+              >
                 <span className={styles.icon} aria-hidden>{t.icon}</span>
                 <span className={styles.cardText}>
                   <span className={styles.cardName}>{t.name}</span>
@@ -57,8 +79,41 @@ export function TemplatePicker({ onChoose, onClose }: { onChoose: (t: NoteTempla
         {!shown.length && <p className={styles.hint} role="status">No template matches.</p>}
       </div>
       <div className={styles.footer}>
+        <div className={styles.footerLeft}>
+          <button type="button" className={styles.secondary} onClick={() => openTemplates({ view: 'edit' })}>New</button>
+          <button type="button" className={styles.secondary} onClick={() => fileRef.current?.click()}>Import</button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".json,application/json"
+            aria-label="Template file"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (file) void importTemplate(file)
+            }}
+          />
+        </div>
         <button type="button" className={styles.secondary} onClick={onClose}>Close</button>
       </div>
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          items={[
+            { label: 'Edit', onClick: () => openTemplates({ view: 'edit', template: menu.t }) },
+            { label: 'Duplicate', onClick: () => void duplicateTemplate(menu.t) },
+            { label: 'Export', onClick: () => void exportTemplate(menu.t) },
+            ...(isChanged(menu.t.id)
+              ? [{ label: 'Reset to default', danger: true, separator: true, onClick: () => void removeTemplate(menu.t) }]
+              : menu.t.source === 'user'
+                ? [{ label: 'Delete', danger: true, separator: true, onClick: () => void removeTemplate(menu.t) }]
+                : []),
+          ]}
+        />
+      )}
     </div>
   )
 }

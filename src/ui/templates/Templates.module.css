@@ -262,3 +262,66 @@
   font-size: 0.85rem;
   color: var(--text-1);
 }
+
+.row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-sm);
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.iconInput {
+  width: 3.2rem;
+  text-align: center;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.fieldRow {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.bodyText {
+  min-height: 12rem;
+}
+
+.preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  background: var(--surface-2);
+  border-radius: var(--radius-md);
+}
+
+.previewTitle {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--text-1);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
