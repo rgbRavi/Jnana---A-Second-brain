@@ -2,11 +2,12 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useEffect, useId, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { ArrowDown, ArrowUp, Sparkles, X } from 'lucide-react'
 import { loadAiConfig } from '../../core/ai/config'
 import { draftTemplate } from '../../core/templates/draftTemplate'
 import { countFieldAnswers, removeFieldAnswers } from '../../core/templates/noteFields'
-import { placeholdersIn, removePlaceholder, renamePlaceholder, renderTemplate } from '../../core/templates/render'
+import { composeSections, countSections, MAX_SECTIONS, placeholdersIn, removePlaceholder, renamePlaceholder, renderTemplate } from '../../core/templates/render'
 import {
   FIELD_TYPES, KEY_PATTERN, keyFromLabel, LIMITS, RESERVED_KEYS, validateTemplate, WORKSPACE_KINDS,
   type Answers, type FieldType, type NoteTemplate, type TemplateField, type WorkspaceKind,
@@ -30,6 +31,7 @@ const KIND_LABELS: Record<WorkspaceKind, string> = {
   research: 'Research Project', course: 'University Course', writing: 'Writing Project', kb: 'Knowledge Base', personal: 'Personal',
 }
 const BUILTIN_PLACEHOLDERS = ['title', 'date', 'time', 'cursor']
+const AI_PROMPT = 'What to write here'
 
 interface FieldForm {
   uid: number
@@ -244,7 +246,9 @@ function Preview({ form, notes }: { form: Form; notes: Note[] }) {
   const { fields } = v.template
   // An unanswered field prints as its label.
   const shown = { ...Object.fromEntries(fields.map((f) => [f.key, f.label])), ...answers }
-  const { title, body } = renderTemplate(v.template, shown, new Date())
+  const rendered = renderTemplate(v.template, shown, new Date())
+  const { title } = rendered
+  const { body } = composeSections(rendered.body, rendered.sections, rendered.sections.map((s) => `*AI writes: ${s.instruction}*`), null)
   return (
     <div className={styles.preview}>
       {fields.map((f) => (
@@ -275,6 +279,18 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
   const savedKeys = template?.id ? template.fields.map((f) => f.key) : []
+  const bodyRef = useRef<HTMLTextAreaElement>(null)
+  // An untouched box reports a caret at 0; a section then belongs at the end.
+  const bodyUsed = useRef(false)
+
+  const addSection = () => {
+    const box = bodyRef.current!
+    const from = bodyUsed.current ? box.selectionStart : form.body.length
+    const to = bodyUsed.current ? box.selectionEnd : from
+    flushSync(() => set('body', `${form.body.slice(0, from)}<<ai: ${AI_PROMPT}>>${form.body.slice(to)}`))
+    box.focus()
+    box.setSelectionRange(from + '<<ai: '.length, from + '<<ai: '.length + AI_PROMPT.length)
+  }
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }))
   const patch = (uid: number, p: Partial<FieldForm>) =>
@@ -466,8 +482,11 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
         </label>
         <label className={styles.field}>
           <span className={styles.label}>Body</span>
-          <textarea className={`${styles.textarea} ${styles.bodyText}`} value={form.body} maxLength={LIMITS.body} onChange={(e) => set('body', e.target.value)} />
+          <textarea ref={bodyRef} className={`${styles.textarea} ${styles.bodyText}`} value={form.body} maxLength={LIMITS.body} onFocus={() => { bodyUsed.current = true }} onChange={(e) => set('body', e.target.value)} />
         </label>
+        <button type="button" className={styles.secondary} onClick={addSection}>Add AI section</button>
+        <p className={styles.hint}>{'AI writes <<ai: …>> sections when the note is made. \\<<ai: writes it as plain text.'}</p>
+        {countSections(form.body) > MAX_SECTIONS && <p className={styles.hint} role="status">Only the first {MAX_SECTIONS} AI sections are filled.</p>}
         <p className={styles.hint}>{'Write {{placeholder}} where an answer goes. {{date}}, {{time}}, {{title}} and {{cursor}} also work.'}</p>
         {unknown.length > 0 && (
           <p className={styles.hint} role="status">

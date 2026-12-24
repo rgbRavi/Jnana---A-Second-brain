@@ -91,3 +91,17 @@ describe('TemplateForm', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
+
+describe('the AI line', () => {
+  const line = 'If AI is on, it writes 2 sections from these answers and any file you attach.'
+  const ai = { ...template, body: '<<ai: a>> <<ai: b>>' }
+
+  it('tells what is sent before Create, and only then', () => {
+    expect(screen.queryByText(/If AI is on/)).toBeNull()
+    act(() => openTemplates({ view: 'form', template: ai }))
+    expect(screen.getByText(line)).toBeTruthy()
+    act(() => openTemplates({ view: 'form', template: ai, insert: () => {} }))
+    expect(screen.getByRole('button', { name: 'Insert' })).toBeTruthy()
+    expect(screen.queryByText(/If AI is on/)).toBeNull()
+  })
+})

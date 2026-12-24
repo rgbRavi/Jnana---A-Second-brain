@@ -10,13 +10,15 @@ type FieldSpec = [key: string, label: string, type: `${FieldType}${'*' | ''}`, e
 
 function pack(
   name: string, id: string, icon: string, description: string, specs: FieldSpec[],
-  title: string, headings: string[], kinds: WorkspaceKind[],
+  title: string, headings: (string | [heading: string, instruction: string])[], kinds: WorkspaceKind[],
 ): NoteTemplate {
   const fields = specs.map(([key, label, type, extra]): TemplateField => ({
     key, label, type: type.replace('*', '') as FieldType, required: type.endsWith('*'), ...extra,
   }))
   const lines = fields.filter((f) => f.type !== 'file').map((f) => `**${f.label}:** {{${f.key}}}`)
-  const sections = headings.map((h, i) => `## ${h}\n${i === 0 ? '\n{{cursor}}' : ''}\n`)
+  const sections = headings.map((h, i) => (Array.isArray(h) ? `## ${h[0]}\n\n<<ai: ${h[1]}>>\n` : `## ${h}\n${i === 0 ? '\n{{cursor}}' : ''}\n`))
+  // The user writes above AI's sections, not inside one.
+  if (Array.isArray(headings[0])) sections.unshift('{{cursor}}\n')
   const files = fields.filter((f) => f.type === 'file').map((f) => `{{${f.key}}}`)
   const body = [...(lines.length ? [lines.join('\n') + '\n'] : []), ...sections, ...files].join('\n')
   return { id: `builtin:${id}`, version: 1, source: 'builtin', name, icon, description, fields, title, body, workspaceKinds: kinds }
@@ -48,6 +50,14 @@ export const BUILTIN_TEMPLATES: NoteTemplate[] = [
     '{{working_title}}', ['Idea', 'Outline', 'Draft', 'To fix'], ['writing']),
   pack('Daily', 'daily', '📅', 'A note for today.', [],
     '{{date:YYYY-MM-DD}}', ['Today', 'Notes', 'Tomorrow'], ['personal']),
+  pack('Concept', 'concept', '💡', 'One idea explained: definition, intuition, example and pitfalls.', [['concept', 'Concept', 'text*']],
+    '{{concept}}', [
+      ['Definition', 'Define {{concept}} in two or three plain sentences.'],
+      ['Intuition', 'Explain the idea behind {{concept}} with an everyday comparison.'],
+      ['Example', 'Work through one short, concrete example of {{concept}}.'],
+      ['Pitfalls', 'List two or three common mistakes about {{concept}}.'],
+      ['Sources', 'List the sources you used, by title and site. If you used none, write: None yet.'],
+    ], ['kb']),
 ]
 
 /** Templates for this kind of workspace first; otherwise the given order. */

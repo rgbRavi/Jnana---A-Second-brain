@@ -171,3 +171,34 @@ describe('template actions', () => {
     expect(has('canvas')).toBe(false)
   })
 })
+
+describe('AI sections', () => {
+  const body = () => box('Body') as unknown as HTMLTextAreaElement
+  const add = () => fireEvent.click(screen.getByRole('button', { name: 'Add AI section' }))
+  const selected = () => body().value.slice(body().selectionStart, body().selectionEnd)
+
+  it('adds a section at the end of an untouched body, else at the caret, instruction selected', () => {
+    open(template)
+    add()
+    expect(body().value).toBe('About {{course}}<<ai: What to write here>>')
+    expect(selected()).toBe('What to write here')
+    fireEvent.change(body(), { target: { value: 'ab' } })
+    body().focus()
+    body().setSelectionRange(1, 1)
+    add()
+    expect(body().value).toBe('a<<ai: What to write here>>b')
+    expect(selected()).toBe('What to write here')
+    expect(screen.getByText('AI writes <<ai: …>> sections when the note is made. \\<<ai: writes it as plain text.')).toBeTruthy()
+    expect(screen.queryByText('Only the first 10 AI sections are filled.')).toBeNull()
+    fireEvent.change(body(), { target: { value: '<<ai: x>>\n'.repeat(11) } })
+    expect(screen.getByText('Only the first 10 AI sections are filled.')).toBeTruthy()
+  })
+
+  it('previews a section as text, without calling a model', () => {
+    complete.mockClear()
+    open({ ...template, body: '<<ai: Sum up {{course}}>>' })
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+    expect(screen.getByText('AI writes: Sum up Course')).toBeTruthy()
+    expect(complete).not.toHaveBeenCalled()
+  })
+})
