@@ -109,6 +109,9 @@ beforeEach(() => {
   m.undoSavedFile.mockResolvedValue(undefined)
 })
 
+// The KB agent writes through a template; these tests are about folders, not its shape.
+const plainTarget = () => ({ ...(targetRef.v as StagedNoteTarget), template: undefined })
+
 describe('runManager', () => {
   it('finishing a run never saves a conversation (a deleted chat must not come back)', async () => {
     await launchRun(KB, 'p', 'v', C)
@@ -234,7 +237,7 @@ describe('runManager', () => {
   ])('names the review folder from the first line: %j', async (prompt, name) => {
     m.createStagedNote.mockResolvedValue({ id: 'n' })
     m.runAgent.mockImplementationOnce(async () => {
-      await makeStagedNoteTool(targetRef.v as StagedNoteTarget).run({ title: 'A', content: 'c' }, {} as never)
+      await makeStagedNoteTool(plainTarget()).run({ title: 'A', content: 'c' }, {} as never)
       return { answer: 'ok', steps: [], proposals: [], reasoning: '' }
     })
     await launchRun(KB, prompt, 'v', C)
@@ -245,7 +248,7 @@ describe('runManager', () => {
   it('the first note creates the review folder, the second reuses it', async () => {
     m.createStagedNote.mockResolvedValue({ id: 'n' })
     m.runAgent.mockImplementationOnce(async () => {
-      const t = makeStagedNoteTool(targetRef.v as StagedNoteTarget)
+      const t = makeStagedNoteTool(plainTarget())
       await t.run({ title: 'A', content: 'c' }, {} as never)
       await t.run({ title: 'B', content: 'c' }, {} as never)
       return { answer: 'ok', steps: [], proposals: [], reasoning: '' }
