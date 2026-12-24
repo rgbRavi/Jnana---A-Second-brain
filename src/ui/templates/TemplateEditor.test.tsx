@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
+const complete = vi.fn()
+vi.mock('../../core/ai/provider', () => ({ getChatProvider: () => ({ complete }), getEmbeddingProvider: () => ({}) }))
 vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }))
 vi.mock('../../context/NotesContext', () => ({ useNotesContext: () => ({ notes: [], create: vi.fn(), update: vi.fn() }) }))
 
@@ -109,6 +111,31 @@ describe('TemplateEditor', () => {
     await waitFor(() => expect(getDialog()?.title).toBe('Discard changes?'))
     await answer(null)
     expect(box('Name').value).toBe('Changed')
+  })
+})
+
+describe('drafting', () => {
+  const describeBox = () => screen.getByLabelText(/with AI$/)
+
+  it('fills the form and saves nothing; a kept key keeps its answers', async () => {
+    respond({ get_ai_config: { enabled: true, chatBaseUrl: 'http://localhost' } })
+    complete.mockResolvedValue(JSON.stringify({ ...template, name: 'Drafted', body: 'New {{course}}' }))
+    open(template)
+    fireEvent.change(describeBox(), { target: { value: 'tidy it' } })
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Revise' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: 'Revise' }))
+    await waitFor(() => expect(box('Name').value).toBe('Drafted'))
+    expect(box('Body').value).toBe('New {{course}}')
+    expect(saves()).toHaveLength(0)
+    expect(screen.getByLabelText('Placeholder for Course')).toBeTruthy()
+  })
+
+  it('is disabled while AI is off', async () => {
+    respond({ get_ai_config: { enabled: false } })
+    open()
+    fireEvent.change(describeBox(), { target: { value: 'a lab' } })
+    await screen.findByText('Turn on AI in Settings → AI to draft a template.')
+    expect((screen.getByRole('button', { name: 'Draft' }) as HTMLButtonElement).disabled).toBe(true)
   })
 })
 

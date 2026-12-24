@@ -325,3 +325,27 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
+
+.describe {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.describe > .primary {
+  align-self: flex-end;
+}
+
+.aiLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--accent);
+}

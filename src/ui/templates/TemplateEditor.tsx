@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, X } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { ArrowDown, ArrowUp, Sparkles, X } from 'lucide-react'
+import { loadAiConfig } from '../../core/ai/config'
+import { draftTemplate } from '../../core/templates/draftTemplate'
 import { countFieldAnswers, removeFieldAnswers } from '../../core/templates/noteFields'
 import { placeholdersIn, removePlaceholder, renamePlaceholder, renderTemplate } from '../../core/templates/render'
 import {
@@ -15,10 +17,12 @@ import { showChoiceDialog, showConfirmDialog } from '../../lib/dialog'
 import { firstGrapheme } from '../../lib/firstGrapheme'
 import { plural } from '../../lib/plural'
 import { toast } from '../../lib/toast'
-import type { Note } from '../../types'
+import { noteDisplayTitle } from '../../lib/noteTypes'
+import type { AiConfig, Note } from '../../types'
 import { NoteView } from '../editor/NoteRenderer'
 import { SettingSelect, SettingToggle } from '../settings/SettingControls'
 import { FieldInput } from './FieldInput'
+import { NotePicker } from './NotePicker'
 import styles from './Templates.module.css'
 
 const TYPE_LABELS: Record<FieldType, string> = { text: 'Text', number: 'Number', date: 'Date', choice: 'Choice', note: 'Note', file: 'File' }
@@ -37,6 +41,8 @@ interface FieldForm {
   required: boolean
   options: string // one per line
   default: string
+  /** The label was typed here, so a new field's key follows it. */
+  touched?: boolean
 }
 interface Form {
   name: string
@@ -86,7 +92,7 @@ function withKey(form: Form, uid: number, key: string): Form {
  *  a half-typed key could capture a placeholder that was already in the text. */
 function withKeyFromLabel(form: Form, uid: number): Form {
   const f = form.fields.find((x) => x.uid === uid)
-  if (!f || f.orig !== undefined || !f.label.trim()) return form
+  if (!f || f.orig !== undefined || !f.label.trim() || (f.key && !f.touched)) return form
   const key = keyFromLabel(f.label, otherKeys(form, uid))
   return key === f.key ? form : withKey(form, uid, key)
 }
@@ -137,6 +143,97 @@ function KeyInput({ value, taken, label, onCommit }: { value: string; taken: str
       />
       {error && <span className={styles.error} role="alert">{error}</span>}
     </label>
+  )
+}
+
+/** A draft replaces the form. A field keeps its saved answers only if its key survives. */
+function fromDraft(draft: NoteTemplate, current: Form, savedKeys: string[]): Form {
+  const next = toForm(draft)
+  const origOf = (key: string) => {
+    const kept = current.fields.find((f) => f.key === key && f.orig !== undefined)
+    if (kept) return kept.orig
+    return savedKeys.includes(key) && !current.fields.some((f) => f.orig === key) ? key : undefined
+  }
+  return { ...next, fields: next.fields.map((f) => ({ ...f, orig: origOf(f.key) })), workspaceKinds: current.workspaceKinds }
+}
+
+/** "Draft with AI" / "Revise with AI". */
+function DraftBox({ revising, notes, onDraft }: {
+  revising: boolean
+  notes: Note[]
+  onDraft: (description: string, learnFrom: Note[], config: AiConfig) => Promise<string[]>
+}) {
+  const id = useId()
+  const [config, setConfig] = useState<AiConfig | null>(null)
+  const [describe, setDescribe] = useState('')
+  const [learnFrom, setLearnFrom] = useState<Note[]>([])
+  const [drafting, setDrafting] = useState(false)
+  const [errors, setErrors] = useState<string[]>([])
+
+  useEffect(() => {
+    let live = true
+    loadAiConfig().then((c) => live && setConfig(c)).catch(() => {})
+    return () => { live = false }
+  }, [])
+
+  const aiOff = !config?.enabled
+  const draft = async () => {
+    if (!config) return
+    setDrafting(true)
+    setErrors([])
+    try {
+      const problems = await onDraft(describe.trim(), learnFrom, config)
+      setErrors(problems)
+      if (!problems.length) setDescribe('')
+    } catch (e) {
+      setErrors([e instanceof Error ? e.message : String(e)])
+    } finally {
+      setDrafting(false)
+    }
+  }
+
+  return (
+    <div className={styles.describe}>
+      <label htmlFor={`${id}-describe`} className={styles.aiLabel}>
+        <Sparkles size={13} aria-hidden />
+        {revising ? 'Revise with AI' : 'Draft with AI'}
+      </label>
+      <span className={styles.hint}>Fills in this form. Nothing is saved until you press Save.</span>
+      <textarea
+        id={`${id}-describe`}
+        className={styles.textarea}
+        value={describe}
+        placeholder={revising ? 'e.g. Add a section for open questions' : 'e.g. A template for my chemistry lab reports'}
+        onChange={(e) => setDescribe(e.target.value)}
+      />
+      <span className={styles.label}>Learn from notes</span>
+      {learnFrom.map((n) => (
+        <span key={n.id} className={styles.chosen}>
+          <span className={styles.chosenName}>{noteDisplayTitle(n)}</span>
+          <button type="button" className={styles.iconButton} title={`Remove ${noteDisplayTitle(n)}`} aria-label={`Remove ${noteDisplayTitle(n)}`} onClick={() => setLearnFrom((l) => l.filter((x) => x.id !== n.id))}>
+            <X size={14} aria-hidden />
+          </button>
+        </span>
+      ))}
+      {learnFrom.length < 5 && (
+        <NotePicker
+          notes={notes.filter((n) => !n.kind && !learnFrom.some((x) => x.id === n.id))}
+          ariaLabel="Learn from notes"
+          onPick={(n) => setLearnFrom((l) => [...l, n])}
+        />
+      )}
+      {errors.length > 0 && <ul className={styles.errors} role="alert">{errors.map((m) => <li key={m}>{m}</li>)}</ul>}
+      {config && aiOff && <span className={styles.hint}>Turn on AI in Settings → AI to draft a template.</span>}
+      <button
+        type="button"
+        className={styles.primary}
+        disabled={aiOff || drafting || (!describe.trim() && !learnFrom.length)}
+        title={aiOff ? 'Turn on AI in Settings → AI to draft a template.' : 'Fill the form. Nothing is saved.'}
+        onClick={() => void draft()}
+      >
+        {drafting ? (revising ? 'Revising…' : 'Drafting…') : revising ? 'Revise' : 'Draft'}
+      </button>
+    </div>
   )
 }
 
@@ -265,6 +362,19 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
     }
   }
 
+  // Once there is a body (editing, or after a first draft), the AI revises rather than starting over.
+  const revising = form.body.trim() !== ''
+  const draft = async (description: string, learnFrom: Note[], config: AiConfig) => {
+    const current = revising
+      ? (toTemplate(form, template?.id ?? '', template?.source ?? 'user') as NoteTemplate)
+      : undefined
+    const r = await draftTemplate({ description, notes: learnFrom, current }, config)
+    if (!r.ok) return r.errors
+    setForm((f) => fromDraft(r.template, f, savedKeys))
+    setErrors([])
+    return []
+  }
+
   const keys = form.fields.map((f) => f.key)
   const unknown = placeholdersIn(`${form.title}\n${form.body}`).filter((k) => !keys.includes(k) && !BUILTIN_PLACEHOLDERS.includes(k))
 
@@ -289,6 +399,8 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
           <input className={styles.input} value={form.description} maxLength={LIMITS.description} onChange={(e) => set('description', e.target.value)} />
         </label>
 
+        <DraftBox revising={revising} notes={notes} onDraft={draft} />
+
         <fieldset className={styles.group}>
           <legend className={styles.label}>Fields</legend>
           {form.fields.map((f, i) => {
@@ -302,7 +414,7 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
                       className={styles.input}
                       value={f.label}
                       maxLength={LIMITS.label}
-                      onChange={(e) => patch(f.uid, { label: e.target.value })}
+                      onChange={(e) => patch(f.uid, { label: e.target.value, touched: true })}
                       onBlur={() => setForm((x) => withKeyFromLabel(x, f.uid))}
                     />
                   </label>
