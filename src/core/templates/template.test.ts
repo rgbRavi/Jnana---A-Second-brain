@@ -42,3 +42,20 @@ describe('keys and files', () => {
     expect(parseTemplateFile('nope')).toEqual({ ok: false, errors: ["This file isn't a note template (not valid JSON)."] })
   })
 })
+
+describe('long text and tables', () => {
+  const table = { key: 'results', label: 'Results', type: 'table' as const, required: false, columns: ['A', 'B'] }
+  it('keeps the columns and drops a default', () =>
+    expect(validateTemplate({ ...valid, fields: [field, { ...table, default: 'x' }] })).toEqual({ ok: true, template: { ...valid, fields: [field, table] } }))
+  it.each([[{ ...table, columns: [] }], [{ ...table, columns: Array.from({ length: 13 }, (_, i) => `c${i}`) }], [{ ...table, columns: ['a'.repeat(61)] }]])(
+    'refuses bad columns', (f) => expect(validateTemplate({ ...valid, title: '', fields: [f] }).ok).toBe(false))
+  it('refuses a table inside a table, and accepts AI in one', () => {
+    const inTable = (cell: string) => validateTemplate({ ...valid, title: '', fields: [table], body: '```table\nA\n' + cell + '\n```' })
+    expect(inTable('{{results}}')).toEqual({ ok: false, errors: ["{{results}} is a table, so it can't go inside another table."] })
+    expect(inTable('<<ai: x>>').ok).toBe(true)
+  })
+  it('keeps long text and tables out of the title', () => {
+    expect(validateTemplate({ ...valid, fields: [{ ...field, type: 'longtext' }] })).toEqual({ ok: false, errors: ["{{course}} is long text, so it can't be used in the title."] })
+    expect(validateTemplate({ ...valid, title: '{{results}}', fields: [table] })).toEqual({ ok: false, errors: ["{{results}} is a table, so it can't be used in the title."] })
+  })
+})

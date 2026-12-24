@@ -2,12 +2,11 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useEffect, useId, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
 import { ArrowDown, ArrowUp, Sparkles, X } from 'lucide-react'
 import { loadAiConfig } from '../../core/ai/config'
 import { draftTemplate } from '../../core/templates/draftTemplate'
 import { countFieldAnswers, removeFieldAnswers } from '../../core/templates/noteFields'
-import { composeSections, countSections, MAX_SECTIONS, placeholdersIn, removePlaceholder, renamePlaceholder, renderTemplate } from '../../core/templates/render'
+import { composeSections, countSections, MAX_SECTIONS, placeholdersIn, removePlaceholder, renamePlaceholder, renderTemplate, tableText } from '../../core/templates/render'
 import {
   FIELD_TYPES, KEY_PATTERN, keyFromLabel, LIMITS, RESERVED_KEYS, validateTemplate, WORKSPACE_KINDS,
   type Answers, type FieldType, type NoteTemplate, type TemplateField, type WorkspaceKind,
@@ -20,13 +19,15 @@ import { plural } from '../../lib/plural'
 import { toast } from '../../lib/toast'
 import { noteDisplayTitle } from '../../lib/noteTypes'
 import type { AiConfig, Note } from '../../types'
+import type { LiveEditorHandle } from '../editor/LiveEditor'
 import { NoteView } from '../editor/NoteRenderer'
 import { SettingSelect, SettingToggle } from '../settings/SettingControls'
 import { FieldInput } from './FieldInput'
 import { NotePicker } from './NotePicker'
+import { BODY_HIDDEN, commitTyping, RichText } from './RichText'
 import styles from './Templates.module.css'
 
-const TYPE_LABELS: Record<FieldType, string> = { text: 'Text', number: 'Number', date: 'Date', choice: 'Choice', note: 'Note', file: 'File' }
+const TYPE_LABELS: Record<FieldType, string> = { text: 'Text', longtext: 'Long text', number: 'Number', date: 'Date', choice: 'Choice', note: 'Note', file: 'File', table: 'Table' }
 const KIND_LABELS: Record<WorkspaceKind, string> = {
   research: 'Research Project', course: 'University Course', writing: 'Writing Project', kb: 'Knowledge Base', personal: 'Personal',
 }
@@ -42,6 +43,7 @@ interface FieldForm {
   type: FieldType
   required: boolean
   options: string // one per line
+  columns: string // one per line
   default: string
   /** The label was typed here, so a new field's key follows it. */
   touched?: boolean
@@ -65,6 +67,7 @@ const toFieldForm = (f: TemplateField, saved: boolean): FieldForm => ({
   type: f.type,
   required: f.required,
   options: (f.options ?? []).join('\n'),
+  columns: (f.columns ?? []).join('\n'),
   default: f.default ?? '',
 })
 const toForm = (t?: NoteTemplate): Form => ({
@@ -73,9 +76,12 @@ const toForm = (t?: NoteTemplate): Form => ({
   description: t?.description ?? '',
   fields: (t?.fields ?? []).map((f) => toFieldForm(f, !!t?.id)),
   title: t?.title ?? '',
-  body: t?.body ?? '',
+  // The editor keeps \n only: an imported \r\n would otherwise read as a change.
+  body: (t?.body ?? '').replace(/\r\n?/g, '\n'),
   workspaceKinds: t?.workspaceKinds ?? [],
 })
+
+const lines = (text: string) => text.split('\n').map((l) => l.trim()).filter(Boolean)
 
 const otherKeys = (form: Form, uid: number) => form.fields.filter((f) => f.uid !== uid).map((f) => f.key)
 
@@ -111,7 +117,8 @@ const toTemplate = (form: Form, id: string, source: NoteTemplate['source']) => (
     label: f.label,
     type: f.type,
     required: f.required,
-    options: f.type === 'choice' ? f.options.split('\n').map((o) => o.trim()).filter(Boolean) : undefined,
+    options: f.type === 'choice' ? lines(f.options) : undefined,
+    columns: f.type === 'table' ? lines(f.columns) : undefined,
     default: f.default || undefined,
   })),
   title: form.title,
@@ -239,13 +246,14 @@ function DraftBox({ revising, notes, onDraft }: {
   )
 }
 
-function Preview({ form, notes }: { form: Form; notes: Note[] }) {
+function Preview({ form, notes, onCancel }: { form: Form; notes: Note[]; onCancel: () => void }) {
   const [answers, setAnswers] = useState<Answers>({})
   const v = validateTemplate(toTemplate({ ...form, name: form.name || 'Preview' }, '', 'user'))
   if (!v.ok) return <p className={styles.hint} role="status">Fix these to preview: {v.errors.join(' ')}</p>
   const { fields } = v.template
-  // An unanswered field prints as its label.
-  const shown = { ...Object.fromEntries(fields.map((f) => [f.key, f.label])), ...answers }
+  // An unanswered field prints as its label; a table, as one row of dots.
+  const blank = (f: TemplateField) => (f.type === 'table' ? { columns: f.columns!, rows: [f.columns!.map(() => '…')] } : f.label)
+  const shown = { ...Object.fromEntries(fields.map((f) => [f.key, blank(f)])), ...answers }
   const rendered = renderTemplate(v.template, shown, new Date())
   const { title } = rendered
   const { body } = composeSections(rendered.body, rendered.sections, rendered.sections.map((s) => `*AI writes: ${s.instruction}*`), null)
@@ -257,6 +265,7 @@ function Preview({ form, notes }: { form: Form; notes: Note[] }) {
           field={f}
           value={answers[f.key]}
           notes={notes}
+          onCancel={onCancel}
           onChange={(value) => setAnswers((a) => {
             const next = { ...a }
             if (value === undefined) delete next[f.key]
@@ -279,17 +288,19 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
   const savedKeys = template?.id ? template.fields.map((f) => f.key) : []
-  const bodyRef = useRef<HTMLTextAreaElement>(null)
+  const formRef = useRef(form)
+  formRef.current = form
+  const bodyRef = useRef<LiveEditorHandle>(null)
   // An untouched box reports a caret at 0; a section then belongs at the end.
   const bodyUsed = useRef(false)
 
   const addSection = () => {
     const box = bodyRef.current!
-    const from = bodyUsed.current ? box.selectionStart : form.body.length
-    const to = bodyUsed.current ? box.selectionEnd : from
-    flushSync(() => set('body', `${form.body.slice(0, from)}<<ai: ${AI_PROMPT}>>${form.body.slice(to)}`))
-    box.focus()
-    box.setSelectionRange(from + '<<ai: '.length, from + '<<ai: '.length + AI_PROMPT.length)
+    if (!bodyUsed.current) box.setViewState({ anchor: form.body.length, head: form.body.length, scrollTop: 0 })
+    box.insertAtCursor(`<<ai: ${AI_PROMPT}>>`)
+    const at = box.getViewState()!
+    const end = at.head - '>>'.length
+    box.setViewState({ ...at, anchor: end - AI_PROMPT.length, head: end })
   }
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }))
@@ -298,7 +309,8 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
 
   const requestClose = async () => {
     if (savingRef.current) return
-    if (JSON.stringify(form) !== JSON.stringify(initial)) {
+    commitTyping()
+    if (JSON.stringify(formRef.current) !== JSON.stringify(initial)) {
       const ok = await showConfirmDialog({ title: 'Discard changes?', message: 'Your changes to this template will be lost.', confirmLabel: 'Discard', danger: true })
       if (!ok) return
     }
@@ -357,7 +369,9 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
 
   const save = async () => {
     if (savingRef.current) return
-    const ready = form.fields.reduce((f, x) => (x.key ? f : withKeyFromLabel(f, x.uid)), form)
+    commitTyping()
+    const typed = formRef.current
+    const ready = typed.fields.reduce((f, x) => (x.key ? f : withKeyFromLabel(f, x.uid)), typed)
     const v = validateTemplate(toTemplate(ready, template?.id ?? '', template?.source ?? 'user'))
     setErrors(v.ok ? [] : v.errors)
     if (!v.ok) return
@@ -439,7 +453,7 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
                     <SettingSelect
                       ariaLabel={`Type of ${name}`}
                       value={f.type}
-                      onChange={(type) => patch(f.uid, { type: type as FieldType, default: '' })}
+                      onChange={(type) => patch(f.uid, { type: type as FieldType, default: '', columns: type === 'table' && !f.columns ? 'Column 1\nColumn 2' : f.columns })}
                       options={FIELD_TYPES.map((t) => ({ value: t, label: TYPE_LABELS[t] }))}
                     />
                   </div>
@@ -456,10 +470,18 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
                     <textarea className={styles.textarea} value={f.options} onChange={(e) => patch(f.uid, { options: e.target.value })} />
                   </label>
                 )}
-                {f.type !== 'note' && f.type !== 'file' && (
+                {f.type === 'table' && (
+                  <label className={styles.field}>
+                    <span className={styles.label}>Columns, one per line</span>
+                    <textarea className={styles.textarea} value={f.columns} onChange={(e) => patch(f.uid, { columns: e.target.value })} />
+                  </label>
+                )}
+                {f.type !== 'note' && f.type !== 'file' && f.type !== 'table' && (
                   <label className={styles.field}>
                     <span className={styles.label}>{f.type === 'date' ? "Default ('today' or YYYY-MM-DD)" : 'Default'}</span>
-                    <input className={styles.input} value={f.default} onChange={(e) => patch(f.uid, { default: e.target.value })} />
+                    {f.type === 'longtext'
+                      ? <textarea className={styles.textarea} value={f.default} onChange={(e) => patch(f.uid, { default: e.target.value })} />
+                      : <input className={styles.input} value={f.default} onChange={(e) => patch(f.uid, { default: e.target.value })} />}
                   </label>
                 )}
                 <SettingToggle checked={f.required} onChange={(required) => patch(f.uid, { required })} label="Required" />
@@ -480,12 +502,13 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
           <span className={styles.label}>Title</span>
           <input className={styles.input} value={form.title} maxLength={LIMITS.title} placeholder="{{course}} — Lecture {{number}}" onChange={(e) => set('title', e.target.value)} />
         </label>
-        <label className={styles.field}>
+        <div className={styles.field} onFocus={() => { bodyUsed.current = true }}>
           <span className={styles.label}>Body</span>
-          <textarea ref={bodyRef} className={`${styles.textarea} ${styles.bodyText}`} value={form.body} maxLength={LIMITS.body} onFocus={() => { bodyUsed.current = true }} onChange={(e) => set('body', e.target.value)} />
-        </label>
+          <RichText ref={bodyRef} tall value={form.body} onChange={(body) => set('body', body)} ariaLabel="Body" notes={notes} hiddenCommands={BODY_HIDDEN} onCancel={() => void requestClose()} />
+        </div>
         <button type="button" className={styles.secondary} onClick={addSection}>Add AI section</button>
         <p className={styles.hint}>{'AI writes <<ai: …>> sections when the note is made. \\<<ai: writes it as plain text.'}</p>
+        {countSections(tableText(form.body)) > 0 && <p className={styles.hint} role="status">{'AI can\'t fill a table cell, so <<ai: …>> stays as written there.'}</p>}
         {countSections(form.body) > MAX_SECTIONS && <p className={styles.hint} role="status">Only the first {MAX_SECTIONS} AI sections are filled.</p>}
         <p className={styles.hint}>{'Write {{placeholder}} where an answer goes. {{date}}, {{time}}, {{title}} and {{cursor}} also work.'}</p>
         {unknown.length > 0 && (
@@ -509,7 +532,7 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
         <button type="button" className={styles.secondary} aria-expanded={preview} onClick={() => setPreview((p) => !p)}>
           {preview ? 'Hide preview' : 'Preview'}
         </button>
-        {preview && <Preview form={form} notes={notes} />}
+        {preview && <Preview form={form} notes={notes} onCancel={() => void requestClose()} />}
 
         {errors.length > 0 && <ul className={styles.errors} role="alert">{errors.map((m) => <li key={m}>{m}</li>)}</ul>}
       </div>

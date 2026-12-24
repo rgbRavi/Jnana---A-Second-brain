@@ -8,11 +8,14 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { X } from 'lucide-react'
 import { importMedia } from '../../core/media'
 import { basenameOf, classifyFile, MEDIA_EXTENSIONS } from '../../core/media/classify'
+import { answerProblem, isTable } from '../../core/templates/tableAnswer'
 import { LIMITS, type FieldValue, type TemplateField } from '../../core/templates/template'
 import { toast } from '../../lib/toast'
 import type { Note } from '../../types'
 import { SettingSelect } from '../settings/SettingControls'
 import { NotePicker } from './NotePicker'
+import { TableInput } from './TableInput'
+import { LONG_TEXT_HIDDEN, RichText } from './RichText'
 import styles from './Templates.module.css'
 
 interface Props {
@@ -21,9 +24,11 @@ interface Props {
   onChange: (v: FieldValue | undefined) => void
   notes: Note[]
   autoFocus?: boolean
+  /** Esc in a long text box, which keeps the key to itself. */
+  onCancel?: () => void
 }
 
-export function FieldInput({ field, value, onChange, notes, autoFocus }: Props) {
+export function FieldInput({ field, value, onChange, notes, autoFocus, onCancel }: Props) {
   const id = useId()
   const labelId = `${id}-label`
   const { type, label } = field
@@ -52,7 +57,20 @@ export function FieldInput({ field, value, onChange, notes, autoFocus }: Props) 
     </span>
   )
 
+  const problem = answerProblem(field, value)
+
   const control = () => {
+    if (type === 'table') {
+      return <TableInput label={label} columns={field.columns ?? []} value={isTable(value) ? value : undefined} onChange={onChange} autoFocus={autoFocus} />
+    }
+    if (type === 'longtext') {
+      return (
+        <>
+          <RichText value={String(scalar)} onChange={(v) => onChange(v || undefined)} ariaLabel={label} notes={notes} hiddenCommands={LONG_TEXT_HIDDEN} autoFocus={autoFocus} onCancel={onCancel} />
+          {problem && <p className={styles.error} role="alert">{problem}</p>}
+        </>
+      )
+    }
     if (type === 'choice') {
       return (
         <SettingSelect
@@ -93,12 +111,15 @@ export function FieldInput({ field, value, onChange, notes, autoFocus }: Props) 
     )
   }
 
+  // A click in a <label> would press the first button inside it; these two have no single input to name.
+  const Label = type === 'longtext' || type === 'table' ? 'span' : 'label'
+
   return (
     <div className={styles.field}>
-      <label className={styles.label} id={labelId} htmlFor={id}>
+      <Label className={styles.label} id={labelId} htmlFor={Label === 'label' ? id : undefined}>
         {label}
         {field.required && <span className={styles.required} aria-hidden> *</span>}
-      </label>
+      </Label>
       {control()}
     </div>
   )

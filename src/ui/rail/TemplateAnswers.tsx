@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { registerCloseFlush } from '../../core/closeGuard'
 import { getNoteFields, setNoteFields } from '../../core/templates/noteFields'
+import { answerProblem, answerText } from '../../core/templates/tableAnswer'
 import type { Answers, FieldValue, TemplateField } from '../../core/templates/template'
 import type { AnswerMoves } from '../../core/templates/templateStore'
 import { useNoteTemplates } from '../../hooks/useNoteTemplates'
@@ -18,8 +19,6 @@ import { FieldInput } from '../templates/FieldInput'
 import fieldStyles from '../templates/Templates.module.css'
 import styles from './RightRail.module.css'
 
-const show = (v: FieldValue) => (typeof v !== 'object' ? String(v) : 'title' in v ? v.title : v.name)
-
 export function TemplateAnswers({ noteId, notes }: { noteId: string; notes: Note[] }) {
   const templates = useNoteTemplates()
   const [templateId, setTemplateId] = useState<string | null>(null)
@@ -28,6 +27,7 @@ export function TemplateAnswers({ noteId, notes }: { noteId: string; notes: Note
   const draftRef = useRef<Answers>({})
   const saved = useRef<Answers>({})
   const owner = useRef<string | null>(null)
+  const fieldsRef = useRef<TemplateField[]>([])
   /** Set while saved answers are being moved or removed elsewhere; nothing is written until it settles. */
   const rewrite = useRef<Promise<Map<string, string | null>> | null>(null)
   const rewrites = useRef(0)
@@ -108,6 +108,9 @@ export function TemplateAnswers({ noteId, notes }: { noteId: string; notes: Note
     const value = draftRef.current[key]
     const before = saved.current[key]
     if (!owner.current || value === before) return
+    const field = fieldsRef.current.find((f) => f.key === key)
+    const problem = field && answerProblem(field, value)
+    if (problem) return void toast.error(problem) // what was typed stays on screen
     const put = (to: Answers, v: FieldValue | undefined) => {
       const next = { ...to }
       if (v === undefined) delete next[key]
@@ -143,6 +146,7 @@ export function TemplateAnswers({ noteId, notes }: { noteId: string; notes: Note
   if (!templateId) return null
   const template = templates.find((t) => t.id === templateId)
   const fields: TemplateField[] = template?.fields ?? []
+  fieldsRef.current = fields
   const extra = Object.keys(draft).filter((k) => !fields.some((f) => f.key === k))
 
   const change = (key: string, value: FieldValue | undefined, now: boolean) => {
@@ -163,9 +167,10 @@ export function TemplateAnswers({ noteId, notes }: { noteId: string; notes: Note
     <section className={styles.section} aria-label="Template answers">
       <div className={styles.sectionTitle}>Template answers</div>
       {fields.map((f) => {
-        const typed = f.type === 'text' || f.type === 'number' || f.type === 'date'
+        const typed = f.type === 'text' || f.type === 'longtext' || f.type === 'table' || f.type === 'number' || f.type === 'date'
         return (
-          <div key={f.key} onBlur={typed ? () => void commit(f.key) : undefined}>
+          // Moving to a toolbar button of the same field isn't leaving it.
+          <div key={f.key} onBlur={typed ? (e) => { if (!e.currentTarget.contains(e.relatedTarget)) void commit(f.key) } : undefined}>
             <FieldInput field={f} value={draft[f.key]} notes={notes} onChange={(v) => change(f.key, v, !typed)} />
             {draft[f.key] === undefined && (f.type === 'note' || f.type === 'file') && <span className={fieldStyles.hint}>—</span>}
           </div>
@@ -173,21 +178,26 @@ export function TemplateAnswers({ noteId, notes }: { noteId: string; notes: Note
       })}
       {extra.map((key) => {
         const value = draft[key]
+        // By the saved type: a half-typed number must not swap the box out from under the cursor.
+        const numeric = typeof saved.current[key] === 'number'
         return (
           <div key={key} className={fieldStyles.chosen}>
             <label className={fieldStyles.label} htmlFor={`answer-${key}`}>{key}</label>
             {/* A deleted template's text answers can still be edited; a removed field's can only be removed. */}
-            {!template && typeof value !== 'object'
-              ? (
-                <input
-                  id={`answer-${key}`}
-                  className={fieldStyles.input}
-                  value={value}
-                  onChange={(e) => change(key, typeof value === 'number' && Number.isFinite(Number(e.target.value)) && e.target.value !== '' ? Number(e.target.value) : e.target.value, false)}
-                  onBlur={() => void commit(key)}
-                />
-              )
-              : <span id={`answer-${key}`} className={fieldStyles.chosenName}>{show(value)}</span>}
+            {!template && numeric && typeof value !== 'object' && (
+              <input
+                id={`answer-${key}`}
+                className={fieldStyles.input}
+                value={value}
+                onChange={(e) => change(key, Number.isFinite(Number(e.target.value)) && e.target.value !== '' ? Number(e.target.value) : e.target.value, false)}
+                onBlur={() => void commit(key)}
+              />
+            )}
+            {/* An <input> would drop a long answer's line breaks. */}
+            {!template && !numeric && typeof value === 'string' && (
+              <textarea id={`answer-${key}`} rows={1} className={fieldStyles.input} value={value} onChange={(e) => change(key, e.target.value, false)} onBlur={() => void commit(key)} />
+            )}
+            {(template || typeof value === 'object') && <span id={`answer-${key}`} className={fieldStyles.chosenName}>{answerText(value)}</span>}
             {template && remove(key)}
           </div>
         )

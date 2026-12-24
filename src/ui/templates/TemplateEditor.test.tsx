@@ -3,6 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { EditorView } from '@codemirror/view'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 const complete = vi.fn()
@@ -46,6 +47,9 @@ const open = (t?: NoteTemplate) => {
   render(<TemplatesHost />)
   act(() => openTemplates({ view: 'edit', template: t }))
 }
+const bodyView = () => EditorView.findFromDOM(screen.getByLabelText('Body'))!
+const bodyText = () => bodyView().state.doc.toString()
+const setBody = (insert: string) => act(() => bodyView().dispatch({ changes: { from: 0, to: bodyView().state.doc.length, insert } }))
 const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
 beforeEach(() => {
@@ -61,7 +65,7 @@ describe('TemplateEditor', () => {
     type(box('Placeholder for Course'), 'topic')
     type(box('Placeholder for Course'), 'subject')
     expect(box('Title').value).toBe('{{subject}}')
-    expect(box('Body').value).toBe('About {{subject}}')
+    expect(bodyText()).toBe('About {{subject}}')
     save()
     await waitFor(() => expect(saves()).toHaveLength(1))
     expect((saves()[0][1] as { renames: unknown }).renames).toEqual([['course', 'subject']])
@@ -85,7 +89,7 @@ describe('TemplateEditor', () => {
     open(template)
     fireEvent.click(screen.getByRole('button', { name: 'Remove Course' }))
     await answer('strip')
-    await waitFor(() => expect(box('Body').value).toBe('About '))
+    await waitFor(() => expect(bodyText()).toBe('About '))
     expect(box('Title').value).toBe('')
     save()
     await waitFor(() => expect(getDialog()?.title).toBe('Answers to removed fields'))
@@ -125,7 +129,7 @@ describe('drafting', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: 'Revise' }) as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(screen.getByRole('button', { name: 'Revise' }))
     await waitFor(() => expect(box('Name').value).toBe('Drafted'))
-    expect(box('Body').value).toBe('New {{course}}')
+    await waitFor(() => expect(bodyText()).toBe('New {{course}}'))
     expect(saves()).toHaveLength(0)
     expect(screen.getByLabelText('Placeholder for Course')).toBeTruthy()
   })
@@ -173,24 +177,22 @@ describe('template actions', () => {
 })
 
 describe('AI sections', () => {
-  const body = () => box('Body') as unknown as HTMLTextAreaElement
   const add = () => fireEvent.click(screen.getByRole('button', { name: 'Add AI section' }))
-  const selected = () => body().value.slice(body().selectionStart, body().selectionEnd)
+  const selected = () => bodyView().state.sliceDoc(bodyView().state.selection.main.from, bodyView().state.selection.main.to)
 
   it('adds a section at the end of an untouched body, else at the caret, instruction selected', () => {
     open(template)
     add()
-    expect(body().value).toBe('About {{course}}<<ai: What to write here>>')
+    expect(bodyText()).toBe('About {{course}}<<ai: What to write here>>')
     expect(selected()).toBe('What to write here')
-    fireEvent.change(body(), { target: { value: 'ab' } })
-    body().focus()
-    body().setSelectionRange(1, 1)
+    setBody('ab')
+    act(() => { bodyView().focus(); bodyView().dispatch({ selection: { anchor: 1 } }) })
     add()
-    expect(body().value).toBe('a<<ai: What to write here>>b')
+    expect(bodyText()).toBe('a<<ai: What to write here>>b')
     expect(selected()).toBe('What to write here')
     expect(screen.getByText('AI writes <<ai: …>> sections when the note is made. \\<<ai: writes it as plain text.')).toBeTruthy()
     expect(screen.queryByText('Only the first 10 AI sections are filled.')).toBeNull()
-    fireEvent.change(body(), { target: { value: '<<ai: x>>\n'.repeat(11) } })
+    setBody('<<ai: x>>\n'.repeat(11))
     expect(screen.getByText('Only the first 10 AI sections are filled.')).toBeTruthy()
   })
 
@@ -200,5 +202,99 @@ describe('AI sections', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
     expect(screen.getByText('AI writes: Sum up Course')).toBeTruthy()
     expect(complete).not.toHaveBeenCalled()
+  })
+})
+
+describe('formatting tools', () => {
+  it('formats a placeholder and keeps it as typed', () => {
+    open(template)
+    act(() => bodyView().dispatch({ selection: { anchor: 6, head: 16 } }))
+    fireEvent.click(screen.getByRole('button', { name: 'Bold' }))
+    expect(bodyText()).toBe('About **{{course}}**')
+  })
+
+  it('closes the palette first on Esc', () => {
+    open(template)
+    fireEvent.click(screen.getByRole('button', { name: 'Text colour' }))
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(getTemplateView()?.view).toBe('edit')
+  })
+
+  it('closes the table size picker first on Esc, typed from the body', () => {
+    open(template)
+    fireEvent.change(box('Name'), { target: { value: 'Changed' } })
+    fireEvent.contextMenu(bodyView().contentDOM)
+    fireEvent.click(screen.getByText('Add table'))
+    expect(screen.getByRole('dialog', { name: 'Insert table' })).toBeTruthy()
+    fireEvent.keyDown(bodyView().contentDOM, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Insert table' })).toBeNull()
+    expect(getDialog()).toBeFalsy()
+  })
+
+  it('closes the right-click menu first on Esc', () => {
+    open(template)
+    fireEvent.change(box('Name'), { target: { value: 'Changed' } })
+    fireEvent.contextMenu(bodyView().contentDOM)
+    expect(screen.getByRole('menu')).toBeTruthy()
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(getDialog()).toBeFalsy()
+  })
+
+  it('asks before Esc drops a table cell that is still being typed in', async () => {
+    open({ ...template, body: '```table\nA,B\n1,2\n```' })
+    const cell = document.querySelector<HTMLTextAreaElement>('textarea[data-r="1"][data-c="0"]')!
+    cell.focus()
+    fireEvent.change(cell, { target: { value: '9' } })
+    fireEvent.keyDown(cell, { key: 'Escape' })
+    await waitFor(() => expect(getDialog()?.title).toBe('Discard changes?'))
+    await answer(null)
+    expect(bodyText()).toContain('9,2')
+  })
+
+  it('keeps focus on Save when the save is refused', () => {
+    open({ ...template, name: '' })
+    const button = screen.getByRole('button', { name: 'Save' })
+    button.focus()
+    fireEvent.click(button)
+    expect(screen.getByRole('alert').textContent).toContain('The name must be')
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('closes an untouched body with Windows line ends without asking', () => {
+    open({ ...template, body: 'a\r\nb' })
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(getDialog()).toBeFalsy()
+    expect(getTemplateView()?.view).not.toBe('edit')
+  })
+
+  it('says AI cannot fill a table cell, and still saves', async () => {
+    open({ ...template, body: '```table\nA\n<<ai: x>>\n```' })
+    expect(screen.getByText('AI can\'t fill a table cell, so <<ai: …>> stays as written there.')).toBeTruthy()
+    save()
+    await waitFor(() => expect(saves()).toHaveLength(1))
+  })
+})
+
+describe('table fields', () => {
+  it('asks for columns, saves them, previews them and keeps a table out of the title', async () => {
+    open({ ...template, title: '', body: '{{results}}', fields: [{ key: 'results', label: 'Results', type: 'text', required: false }] })
+    fireEvent.click(screen.getByRole('combobox', { name: /^Type of Results/ }))
+    fireEvent.pointerDown(screen.getByRole('option', { name: 'Table' }))
+    const columns = () => screen.getByLabelText('Columns, one per line') as HTMLTextAreaElement
+    expect(columns().value).toBe('Column 1\nColumn 2')
+    expect(screen.queryByLabelText('Default')).toBeNull()
+    fireEvent.change(columns(), { target: { value: 'Reading\nUnit\n' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+    for (const name of ['Reading', 'Unit']) expect(screen.getAllByText(name, { selector: 'th, td, th *, td *' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('…')).toHaveLength(2)
+    fireEvent.change(box('Title'), { target: { value: '{{results}}' } })
+    save()
+    expect(screen.getByRole('alert').textContent).toContain("{{results}} is a table, so it can't be used in the title.")
+    fireEvent.change(box('Title'), { target: { value: '' } })
+    save()
+    await waitFor(() => expect(saves()).toHaveLength(1))
+    expect(savedDef().fields[0].columns).toEqual(['Reading', 'Unit'])
   })
 })

@@ -3,6 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { EditorView } from '@codemirror/view'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }))
@@ -13,6 +14,7 @@ vi.mock('./makeNote', () => ({
 }))
 
 import { formatPattern } from '../../core/templates/render'
+import { getDialog, resolveDialog } from '../../lib/dialog'
 import type { NoteTemplate } from '../../core/templates/template'
 import { TemplatesHost } from './TemplatesHost'
 import { closeTemplates, openTemplates } from './templateUiStore'
@@ -61,6 +63,14 @@ describe('TemplateForm', () => {
     expect(create.mock.calls[1][1]).not.toHaveProperty('number')
   })
 
+  it('blocks a required table with no filled row', () => {
+    const fields: NoteTemplate['fields'] = [{ key: 'results', label: 'Results', type: 'table', required: true, columns: ['A'] }]
+    act(() => { closeTemplates(); openTemplates({ view: 'form', template: { ...template, title: '', fields } }) })
+    fireEvent.click(button())
+    expect(screen.getByRole('alert').textContent).toBe('Results is required.')
+    expect(create).not.toHaveBeenCalled()
+  })
+
   it('keeps focus in the dialog when the first field cannot autofocus', () => {
     const fields: NoteTemplate['fields'] = [{ key: 'kind', label: 'Kind', type: 'choice', required: false, options: ['a'] }]
     act(() => { closeTemplates(); openTemplates({ view: 'form', template: { ...template, fields } }) })
@@ -103,5 +113,72 @@ describe('the AI line', () => {
     act(() => openTemplates({ view: 'form', template: ai, insert: () => {} }))
     expect(screen.getByRole('button', { name: 'Insert' })).toBeTruthy()
     expect(screen.queryByText(/If AI is on/)).toBeNull()
+  })
+})
+
+describe('long text answers', () => {
+  const fields: NoteTemplate['fields'] = [{ key: 'notes', label: 'Notes', type: 'longtext', required: true }]
+  const view = () => EditorView.findFromDOM(screen.getByLabelText('Notes'))!
+  const write = (insert: string) => act(() => view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert } }))
+  beforeEach(() => act(() => { closeTemplates(); openTemplates({ view: 'form', template: { ...template, title: '', fields } }) }))
+
+  it('focuses the text box, not Bold, when empty, and passes on what was typed', async () => {
+    ;(document.activeElement as HTMLElement).blur()
+    fireEvent.click(button())
+    expect(screen.getByRole('alert').textContent).toBe('Notes is required.')
+    expect(document.activeElement).toBe(view().contentDOM)
+    write('- a\n- b')
+    fireEvent.click(button())
+    await waitFor(() => expect(create).toHaveBeenCalled())
+    expect(create.mock.calls[0][1]).toEqual({ notes: '- a\n- b' })
+  })
+
+  it('blocks an answer over the limit', () => {
+    write('x'.repeat(20_001))
+    fireEvent.click(button())
+    expect(screen.getByRole('alert').textContent).toBe('Notes must be 20,000 characters or fewer.')
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('asks before Esc drops what was typed', async () => {
+    write('a')
+    fireEvent.keyDown(view().contentDOM, { key: 'Escape' })
+    await waitFor(() => expect(getDialog()?.title).toBe('Discard your answers?'))
+    act(() => resolveDialog(null))
+  })
+
+  it('adds a table row without submitting the form', () => {
+    write('```table\nA,B\n1,2\n```')
+    const form = button().closest('form')!
+    const buttons = Array.from(form.querySelectorAll('textarea[data-r]')[0].closest('.cm-editor')!.querySelectorAll('button'))
+    expect(buttons.filter((b) => b.getAttribute('type') !== 'button')).toEqual([])
+    const rows = () => form.querySelectorAll('textarea[data-c="0"]').length
+    const before = rows()
+    fireEvent.click(screen.getByRole('button', { name: /Row$/ }))
+    expect(rows()).toBe(before + 1)
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it("ignores a submit from a button inside the text", () => {
+    write('a')
+    const own = button().closest('form')!.querySelector('[data-field]')!.appendChild(document.createElement('button'))
+    fireEvent.click(own)
+    expect(create).not.toHaveBeenCalled()
+  })
+})
+
+describe('table answers', () => {
+  it('focuses Add row when empty, and passes on a filled table', async () => {
+    const fields: NoteTemplate['fields'] = [{ key: 'results', label: 'Results', type: 'table', required: true, columns: ['A', 'B'] }]
+    act(() => { closeTemplates(); openTemplates({ view: 'form', template: { ...template, title: '', fields } }) })
+    ;(document.activeElement as HTMLElement).blur()
+    fireEvent.click(button())
+    const addRow = screen.getByRole('button', { name: 'Add row' })
+    expect(document.activeElement).toBe(addRow)
+    fireEvent.click(addRow)
+    fireEvent.change(screen.getByLabelText('B, row 1'), { target: { value: '2' } })
+    fireEvent.click(button())
+    await waitFor(() => expect(create).toHaveBeenCalled())
+    expect(create.mock.calls[0][1]).toEqual({ results: { columns: ['A', 'B'], rows: [['', '2']] } })
   })
 })

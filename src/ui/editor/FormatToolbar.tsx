@@ -5,12 +5,15 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type R
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Link2, Quote } from 'lucide-react'
 import type { FormatKind } from '../../core/markdown/format'
 import { COLOR_PALETTE } from '../../core/markdown/colors'
+import { useEscapeKey } from '../../hooks/useEscapeKey'
 import type { LiveEditorHandle } from './LiveEditor'
 import styles from './FormatToolbar.module.css'
 
 interface Props {
   editorRef: RefObject<LiveEditorHandle | null>
   disabled?: boolean
+  /** The colour menus open downwards. */
+  menusBelow?: boolean
 }
 
 type ButtonDef = { kind: FormatKind; label: ReactNode; title: string; style?: CSSProperties }
@@ -39,7 +42,7 @@ export const ALIGN_BUTTONS: ButtonDef[] = [
 /** A row of markdown formatting buttons that wrap/prefix the live editor's
  *  current selection (see core/markdown/format.ts) — shared by NoteCreator,
  *  NoteItem's edit mode, and NoteModal's edit mode. */
-export function FormatToolbar({ editorRef, disabled }: Props) {
+export function FormatToolbar({ editorRef, disabled, menusBelow }: Props) {
   return (
     <div className={styles.toolbar}>
       <FormatButtons buttons={BUTTONS} editorRef={editorRef} disabled={disabled} />
@@ -48,12 +51,14 @@ export function FormatToolbar({ editorRef, disabled }: Props) {
         glyph={<span className={styles.colorGlyph} aria-hidden="true">A</span>}
         onPick={(color) => editorRef.current?.applyColorAtSelection(color)}
         disabled={disabled}
+        below={menusBelow}
       />
       <SwatchDropdown
         title="Highlight"
         glyph={<span className={styles.highlightGlyph} aria-hidden="true">A</span>}
         onPick={(color) => editorRef.current?.applyHighlightAtSelection(color)}
         disabled={disabled}
+        below={menusBelow}
       />
     </div>
   )
@@ -91,13 +96,14 @@ interface SwatchDropdownProps {
   glyph: ReactNode
   onPick: (color: string) => void
   disabled?: boolean
+  below?: boolean
 }
 
 /** A colour-swatch dropdown — the curated palette plus a native custom-colour
  *  picker. `onPick` receives a palette name or a raw `#hex` (both understood by
  *  colors.ts). Closes on pick, Escape, or an outside press. Shared by the text-
  *  colour and highlight buttons. */
-function SwatchDropdown({ title, glyph, onPick, disabled }: SwatchDropdownProps) {
+function SwatchDropdown({ title, glyph, onPick, disabled, below }: SwatchDropdownProps) {
   const [open, setOpen] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
 
@@ -106,15 +112,8 @@ function SwatchDropdown({ title, glyph, onPick, disabled }: SwatchDropdownProps)
     const onDown = (e: PointerEvent) => {
       if (!wrapRef.current?.contains(e.target as Node)) setOpen(false)
     }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
-    }
     document.addEventListener('pointerdown', onDown)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('pointerdown', onDown)
-      document.removeEventListener('keydown', onKey)
-    }
+    return () => document.removeEventListener('pointerdown', onDown)
   }, [open])
 
   const pick = (color: string) => {
@@ -128,6 +127,7 @@ function SwatchDropdown({ title, glyph, onPick, disabled }: SwatchDropdownProps)
         type="button"
         className={styles.btn}
         title={title}
+        aria-label={title}
         disabled={disabled}
         aria-haspopup="true"
         aria-expanded={open}
@@ -135,32 +135,38 @@ function SwatchDropdown({ title, glyph, onPick, disabled }: SwatchDropdownProps)
       >
         {glyph}
       </button>
-      {open && (
-        <div className={styles.palette} role="menu">
-          {COLOR_PALETTE.map((c) => (
-            <button
-              key={c.name}
-              type="button"
-              className={styles.swatch}
-              style={{ background: c.hex }}
-              title={c.label}
-              aria-label={c.label}
-              onClick={() => pick(c.name)}
-            />
-          ))}
-          {/* Custom colour — a directly-styled native picker (no opacity-0
-              overlay, which didn't reliably forward clicks in the webview). The
-              token accepts a raw #hex (see colors.ts). `change` fires once, on
-              commit, so it applies + closes exactly once. */}
-          <input
-            type="color"
-            className={styles.customSwatch}
-            title="Custom colour…"
-            aria-label="Custom colour"
-            onChange={(e) => pick(e.currentTarget.value)}
-          />
-        </div>
-      )}
+      {open && <Palette onPick={pick} onClose={() => setOpen(false)} below={below} />}
+    </div>
+  )
+}
+
+// Mounted only while open: an `onTop` Escape hook that stayed mounted would swallow every Esc.
+function Palette({ onPick, onClose, below }: { onPick: (color: string) => void; onClose: () => void; below?: boolean }) {
+  useEscapeKey(onClose, { onTop: true })
+  return (
+    <div className={below ? `${styles.palette} ${styles.paletteBelow}` : styles.palette} role="menu">
+      {COLOR_PALETTE.map((c) => (
+        <button
+          key={c.name}
+          type="button"
+          className={styles.swatch}
+          style={{ background: c.hex }}
+          title={c.label}
+          aria-label={c.label}
+          onClick={() => onPick(c.name)}
+        />
+      ))}
+      {/* Custom colour — a directly-styled native picker (no opacity-0
+          overlay, which didn't reliably forward clicks in the webview). The
+          token accepts a raw #hex (see colors.ts). `change` fires once, on
+          commit, so it applies + closes exactly once. */}
+      <input
+        type="color"
+        className={styles.customSwatch}
+        title="Custom colour…"
+        aria-label="Custom colour"
+        onChange={(e) => onPick(e.currentTarget.value)}
+      />
     </div>
   )
 }

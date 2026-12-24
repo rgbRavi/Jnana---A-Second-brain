@@ -3,6 +3,7 @@
 
 import { useRef, useState } from 'react'
 import { countSections, defaultAnswers, MAX_SECTIONS } from '../../core/templates/render'
+import { answerProblem, isBlank } from '../../core/templates/tableAnswer'
 import type { Answers, FieldValue, NoteTemplate, TemplateField } from '../../core/templates/template'
 import { useEscapeKey } from '../../hooks/useEscapeKey'
 import { showConfirmDialog } from '../../lib/dialog'
@@ -10,6 +11,7 @@ import { plural } from '../../lib/plural'
 import { toast } from '../../lib/toast'
 import type { Note } from '../../types'
 import { FieldInput } from './FieldInput'
+import { commitTyping } from './RichText'
 import styles from './Templates.module.css'
 
 interface Props {
@@ -30,12 +32,16 @@ export function TemplateForm({ template, fields, notes, onSubmit, onBack, submit
   // A ref, not state: a second click arrives before the re-render.
   const busyRef = useRef(false)
   const formRef = useRef<HTMLFormElement>(null)
+  const submitRef = useRef<HTMLButtonElement>(null)
+  const answersRef = useRef(answers)
+  answersRef.current = answers
   // Inserted text is never filled.
   const sections = submitLabel === 'Create' ? Math.min(countSections(template.body), MAX_SECTIONS) : 0
 
   const back = async () => {
     if (busyRef.current) return
-    if (JSON.stringify(answers) !== JSON.stringify(initial)) {
+    commitTyping()
+    if (JSON.stringify(answersRef.current) !== JSON.stringify(initial)) {
       const ok = await showConfirmDialog({ title: 'Discard your answers?', confirmLabel: 'Discard', danger: true })
       if (!ok) return
     }
@@ -55,11 +61,16 @@ export function TemplateForm({ template, fields, notes, onSubmit, onBack, submit
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (busyRef.current) return
-    const empty = fields.filter((f) => f.required && String(answers[f.key] ?? '').trim() === '').map((f) => f.key)
+    // A widget inside long text has buttons of its own.
+    const submitter = (e.nativeEvent as SubmitEvent).submitter
+    if (busyRef.current || (submitter && submitter !== submitRef.current)) return
+    const empty = fields.filter((f) => f.required && isBlank(answers[f.key])).map((f) => f.key)
     setMissing(empty)
-    if (empty.length) {
-      formRef.current?.querySelector<HTMLElement>(`[data-field="${empty[0]}"] :is(input, button)`)?.focus()
+    const bad = fields.find((f) => empty.includes(f.key) || answerProblem(f, answers[f.key]))
+    if (bad) {
+      // In long text the toolbar comes first: the text box is what to focus.
+      const box = formRef.current?.querySelector(`[data-field="${bad.key}"]`)
+      ;(box?.querySelector<HTMLElement>('[contenteditable="true"]') ?? box?.querySelector<HTMLElement>('input, textarea, button'))?.focus()
       return
     }
     busyRef.current = true
@@ -82,7 +93,7 @@ export function TemplateForm({ template, fields, notes, onSubmit, onBack, submit
       <div className={styles.body}>
         {fields.map((f, i) => (
           <div key={f.key} data-field={f.key}>
-            <FieldInput field={f} value={answers[f.key]} onChange={(v) => set(f.key, v)} notes={notes} autoFocus={i === 0} />
+            <FieldInput field={f} value={answers[f.key]} onChange={(v) => set(f.key, v)} notes={notes} autoFocus={i === 0} onCancel={() => void back()} />
             {missing.includes(f.key) && <p className={styles.error} role="alert">{f.label} is required.</p>}
           </div>
         ))}
@@ -90,7 +101,7 @@ export function TemplateForm({ template, fields, notes, onSubmit, onBack, submit
       </div>
       <div className={styles.footer}>
         <button type="button" className={styles.secondary} onClick={() => void back()}>Back</button>
-        <button type="submit" className={styles.primary} disabled={busy}>{submitLabel}</button>
+        <button ref={submitRef} type="submit" className={styles.primary} disabled={busy}>{submitLabel}</button>
       </div>
     </form>
   )

@@ -6,41 +6,64 @@
 
 import { formatDate } from '../dateFormat'
 import { classifyFile } from '../media/classify'
+import { parseCsv, serializeCsv, tableToGfm } from '../table'
+import { isBlank, isTable, tableGrid } from './tableAnswer'
 import type { Answers, FieldValue, NoteTemplate, TemplateField } from './template'
 
 // `\{{`, or `{{key}}` / `{{key.name}}` / `{{key:format}}`.
 const TOKEN = /\\\{\{|\{\{ *([a-z][a-z0-9_]{0,39}) *(?:(\. *name)|: *([^{}\n]*?))? *\}\}/g
 
-// `\<<ai:`, or `<<ai: instruction>>` with no `<<` inside.
-const SECTION = /\\<<ai:|<<ai:((?:(?!<<|>>)[\s\S])*)>>/g
+// `\<<ai:`, `<<ai: instruction>>` with no `<<` inside, or a ```table block.
+const PART = /\\<<ai:|<<ai:((?:(?!<<|>>)[\s\S])*)>>|```table((?: [^\n]*)?)\n([\s\S]*?)```/g
+
+// Long text that starts a list, heading, quote or code block.
+const BLOCK_START = /^ {0,3}(?:[-*+] |\d+[.)] |#{1,6} |>|```)/
 
 export const UNFILLED = '*Not filled by AI.*'
 export const MAX_SECTIONS = 10
 /** `at`: where this section's UNFILLED line starts in `body`. */
 export interface AiSection { at: number; instruction: string }
 
-/** The body as text and sections (`ai`), in order. */
-function splitSections(source: string): { text: string; ai: boolean }[] {
-  const parts: { text: string; ai: boolean }[] = []
-  let text = ''
+/** `at`: where `text` starts in the source. A table's `text` is the whole block. */
+type Part = { at: number; text: string } & ({ kind: 'text' | 'ai' } | { kind: 'table'; info: string; csv: string })
+
+/** The body as text, sections and tables, in order. */
+function splitParts(source: string): Part[] {
+  const parts: Part[] = []
   let last = 0
-  for (const m of source.matchAll(SECTION)) {
-    const instruction = m[1]?.trim()
-    if (m[1] !== undefined && (!instruction || instruction.length > 1000)) continue
-    text += source.slice(last, m.index)
-    last = m.index + m[0].length
-    if (!instruction) text += '<<ai:'
-    else {
-      parts.push({ text, ai: false }, { text: instruction, ai: true })
-      text = ''
+  const text = (end: number) => parts.push({ kind: 'text', at: last, text: source.slice(last, end) })
+  const re = new RegExp(PART.source, 'g')
+  for (let m = re.exec(source); m; m = re.exec(source)) {
+    const [match, instruction, info, csv] = m
+    if (match === '\\<<ai:') {
+      text(m.index)
+      last = m.index + 1 // drops the backslash
+      continue
     }
+    if (instruction !== undefined) {
+      const trimmed = instruction.trim()
+      if (!trimmed || trimmed.length > 1000) {
+        re.lastIndex = m.index + 1 // what it holds may still be a table
+        continue
+      }
+      text(m.index)
+      parts.push({ kind: 'ai', at: m.index + 5 + instruction.length - instruction.trimStart().length, text: trimmed })
+    } else {
+      text(m.index)
+      parts.push({ kind: 'table', at: m.index, text: match, info, csv })
+    }
+    last = m.index + match.length
   }
-  parts.push({ text: text + source.slice(last), ai: false })
+  text(source.length)
   return parts
 }
 
+/** The CSV of every ```table block in a body, joined by line breaks. */
+export const tableText = (body: string): string =>
+  splitParts(body.replace(/\r\n/g, '\n')).flatMap((p) => (p.kind === 'table' ? [p.csv] : [])).join('\n')
+
 /** The instructions as written, in order. */
-export const rawSections = (body: string): string[] => splitSections(body.replace(/\r\n/g, '\n')).flatMap((p) => (p.ai ? [p.text] : []))
+export const rawSections = (body: string): string[] => splitParts(body.replace(/\r\n/g, '\n')).flatMap((p) => (p.kind === 'ai' ? [p.text] : []))
 
 export const countSections = (text: string): number => rawSections(text).length
 
@@ -91,7 +114,13 @@ function localDate(ymd: string): Date | null {
 
 const bare = (name: string) => name.replace(/\.[^.]+$/, '')
 
-function printValue(value: FieldValue, field: TemplateField, inTitle: boolean, wantName: boolean, format: string | undefined): string {
+const noFence = (s: string) => s.replace(/```/g, "'''")
+
+function printValue(value: FieldValue, field: TemplateField, inTitle: boolean, wantName: boolean, format: string | undefined, inAi: boolean): string {
+  if (isTable(value)) {
+    const grid = tableGrid(value).map((row) => row.map(noFence))
+    return inAi ? tableToGfm(grid) : `\`\`\`table\n${serializeCsv(grid)}\n\`\`\``
+  }
   if (typeof value === 'object') {
     if ('noteId' in value) return inTitle || wantName ? value.title : `[[${value.title}]]`
     if (inTitle || wantName) return bare(value.name)
@@ -115,19 +144,28 @@ export function renderTemplate(
   let emptyInTitle = false
   let title = ''
   // `base`: where this piece starts in the output; null sets no caret.
-  const fill = (source: string, inTitle: boolean, base: number | null = null) => {
+  // `at`: where it starts in `source`, the whole body; null keeps an answer where it is.
+  const source = t.body.replace(/\r\n/g, '\n')
+  const fill = (piece: string, inTitle: boolean, base: number | null = null, at: number | null = null, inAi = false) => {
     let shift = 0
-    return source.replace(TOKEN, (match: string, key: string | undefined, name: string | undefined, format: string | undefined, offset: number) => {
+    return piece.replace(TOKEN, (match: string, key: string | undefined, name: string | undefined, format: string | undefined, offset: number) => {
       const out = ((): string => {
         if (!key) return '{{'
         const field = t.fields.find((f) => f.key === key)
         if (field) {
           const value = answers[key]
-          if (value === undefined || value === '') {
+          if (value === undefined || value === '' || (isTable(value) && isBlank(value))) {
             if (inTitle) emptyInTitle = true
             return ''
           }
-          return printValue(value, field, inTitle, !!name, format)
+          const printed = printValue(value, field, inTitle, !!name, format, inAi)
+          if (at === null || !(isTable(value) || (field.type === 'longtext' && BLOCK_START.test(printed)))) return printed
+          // It needs lines of its own.
+          const start = at + offset
+          const end = source.indexOf('\n', start + match.length)
+          const before = source.slice(source.lastIndexOf('\n', start - 1) + 1, start)
+          const after = source.slice(start + match.length, end < 0 ? undefined : end)
+          return `${/\S/.test(before) ? '\n\n' : ''}${printed}${/\S/.test(after) ? '\n\n' : ''}`
         }
         if (name) return match
         if (key === 'date') return format ? formatPattern(now, format) : formatDate(now.getTime())
@@ -144,16 +182,23 @@ export function renderTemplate(
       return out
     })
   }
+  /** A block's cells are filled one by one, so an answer can't add a column or end the block. */
+  const fillTable = (block: string, info: string, csv: string) => {
+    if (csv.search(TOKEN) < 0 && !csv.includes('\\<<ai:')) return block
+    const rows = parseCsv(csv).map((row) => row.map((cell) => noFence(fill(cell.replace(/\\<<ai:/g, '<<ai:'), false))))
+    return `\`\`\`table${info}\n${serializeCsv(rows)}\n\`\`\``
+  }
   title = fill(t.title.replace(/\r\n/g, '\n'), true).replace(/\s+/g, ' ').trim()
   if (emptyInTitle) title = title.replace(/^[ —–\-:|,]+|[ —–\-:|,]+$/g, '')
-  // Split before filling, so an answer can never make a section.
+  // Split before filling, so an answer can never make a section or a table.
   let body = ''
   const sections: AiSection[] = []
-  for (const part of splitSections(t.body.replace(/\r\n/g, '\n'))) {
-    if (part.ai) {
-      sections.push({ at: body.length, instruction: fill(part.text, false).trim() })
+  for (const part of splitParts(source)) {
+    if (part.kind === 'ai') {
+      sections.push({ at: body.length, instruction: fill(part.text, false, null, part.at, true).trim() })
       body += UNFILLED
-    } else body += fill(part.text, false, body.length)
+    } else if (part.kind === 'table') body += fillTable(part.text, part.info, part.csv)
+    else body += fill(part.text, false, body.length, part.at)
   }
   return { title, body, caret, sections }
 }

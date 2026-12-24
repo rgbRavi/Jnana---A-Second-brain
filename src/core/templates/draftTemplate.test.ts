@@ -59,3 +59,12 @@ it('tells the model about AI sections and keeps the ones it drafts', async () =>
   expect(complete.mock.calls[0][1].system).toContain("<<ai: instruction>> in the body is a section the app's AI writes")
   expect(r).toMatchObject({ ok: true, template: { body: '## Summary\n\n<<ai: Sum up the paper>>' } })
 })
+
+it('teaches the model tables and long text, and keeps a drafted table', async () => {
+  const fields = [{ key: 'r', label: 'Results', type: 'table', required: false, columns: ['A', 'B'] }]
+  complete.mockReset().mockResolvedValue(JSON.stringify({ ...reply, fields, body: '{{r}}' }))
+  const res = await draftTemplate({ description: 'a lab' }, cfg)
+  expect(complete.mock.calls[0][1].system).toContain('table only: 1-12')
+  expect(complete.mock.calls[0][1].system).toContain('Use longtext for an answer of several sentences')
+  expect(res).toMatchObject({ ok: true, template: { fields } })
+})

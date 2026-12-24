@@ -6,6 +6,8 @@
 import { invoke } from '../ipc'
 import { eventBus } from '../../lib/eventBus'
 import { log } from '../../lib/logger'
+import { serializeCsv } from '../table'
+import { isBlank, isTable, tableGrid } from './tableAnswer'
 import { getTemplates, rewritingAnswers } from './templateStore'
 import { RESERVED_KEYS, type Answers } from './template'
 
@@ -43,6 +45,7 @@ export function exportFields(f: NoteFields, titleOf: (id: string) => string | un
     // Keys come from the database: only plain ones may become YAML keys.
     if (!/^\w+$/.test(key) || RESERVED_KEYS.includes(key)) return []
     if (typeof v === 'string' || typeof v === 'number') return [[key, v]]
+    if (isTable(v)) return isBlank(v) ? [] : [[key, serializeCsv(tableGrid(v))]]
     if (v && 'noteId' in v) return [[key, `[[${titleOf(v.noteId) ?? v.title}]]`]]
     return v && 'name' in v ? [[key, v.name]] : []
   })

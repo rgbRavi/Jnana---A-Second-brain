@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { describe, expect, it } from 'vitest'
-import { composeSections, countSections, escapePlaceholders, formatPattern, placeholdersIn, removePlaceholder, renamePlaceholder, renderTemplate, UNFILLED } from './render'
+import { composeSections, countSections, escapePlaceholders, formatPattern, placeholdersIn, removePlaceholder, renamePlaceholder, renderTemplate, tableText, UNFILLED } from './render'
 import type { Answers, FieldType, TemplateField } from './template'
 
 const f = (key: string, type: FieldType = 'text'): TemplateField => ({ key, label: key, type, required: false })
@@ -82,5 +82,50 @@ describe('AI sections', () => {
     expect(renamePlaceholder('<<ai: {{a}}>>', 'a', 'b')).toBe('<<ai: {{b}}>>')
     expect(ai(escapePlaceholders('<<ai: {{a}}>>'))).toMatchObject({ body: '<<ai: {{a}}>>', sections: [] })
     expect(countSections('<<ai: x>> \\<<ai: y>>')).toBe(1)
+  })
+})
+
+describe('tables', () => {
+  const F = '```'
+  const ai = (b: string, a: Answers = {}, fields: TemplateField[] = []) => renderTemplate({ fields, title: 'T', body: b }, a, now)
+  const r = { columns: ['A', 'B'], rows: [['1', 'x, y'], ['', '']] }
+  const printed = `${F}table\nA,B\n1,"x, y"\n${F}`
+  it('prints a table on lines of its own', () => {
+    expect(body('## R\n\n{{r}}\n', { r }, [f('r', 'table')])).toBe(`## R\n\n${printed}\n`)
+    expect(body('**R:** {{r}} end', { r }, [f('r', 'table')])).toBe(`**R:** \n\n${printed}\n\n end`)
+    expect(body('a{{r}}b', { r: { columns: ['A'], rows: [['']] } }, [f('r', 'table')])).toBe('ab')
+    expect(body('{{r}}', { r: { columns: ['A'], rows: [[`x${F}y`]] } }, [f('r', 'table')])).toBe(`${F}table\nA\nx'''y\n${F}`)
+  })
+  it('counts an AI section on the same line as text', () =>
+    expect(body('<<ai: a>>{{r}}', { r }, [f('r', 'table')])).toBe(`${UNFILLED}\n\n${printed}`))
+  it('gives AI a table as Markdown', () =>
+    expect(ai('<<ai: Explain {{r}}>>', { r }, [f('r', 'table')]).sections[0].instruction).toBe('Explain \n\n| A | B |\n| --- | --- |\n| 1 | x, y |'))
+  it('moves a list to its own line, and leaves a paragraph', () => {
+    const n = [f('n', 'longtext')]
+    expect(body('**N:** {{n}}', { n: '- a\n- b' }, n)).toBe('**N:** \n\n- a\n- b')
+    expect(body('**N:** {{n}}', { n: 'one\n\ntwo' }, n)).toBe('**N:** one\n\ntwo')
+    expect(body('[c:red]{{n}}[/c]', { n: 'late' }, n)).toBe('[c:red]late[/c]')
+  })
+  it('keeps an answer inside its cell, and the options of the block', () =>
+    expect(body(`${F}table header=indigo w=8,8\nName,{{a}}\n"{{b}}",2\n${F}`, { a: 'x, "y"', b: `l1\nl2${F}` }, [f('a'), f('b')]))
+      .toBe(`${F}table header=indigo w=8,8\nName,"x, ""y"""\n"l1\nl2'''",2\n${F}`))
+  it('copies a table without placeholders byte for byte', () => {
+    const plain = `${F}table\na,b\n1\n${F}`
+    expect(body(plain)).toBe(plain)
+  })
+  it('finds no caret and no section in a table', () => {
+    expect(ai(`${F}table\n{{cursor}}a\n${F}|{{cursor}}`)).toMatchObject({ body: `${F}table\na\n${F}|`, caret: 15 })
+    const t = `${F}table\n<<ai: x>>,{{a}}\n${F}\n<<ai: y>>`
+    expect(ai(t, { a: '1' }, [f('a')])).toMatchObject({ body: `${F}table\n<<ai: x>>,1\n${F}\n${UNFILLED}`, sections: [{ at: 25, instruction: 'y' }] })
+    expect(countSections(t)).toBe(1)
+    expect(countSections(tableText(t))).toBe(1)
+  })
+  it('never reads a table in an answer as template text', () => {
+    const a = `${F}table\n{{date}}\n${F}`
+    expect(body('{{a}}', { a }, [f('a')])).toBe(a)
+  })
+  it('gives a note saved as a template back as written', () => {
+    const note = `${F}table\n<<ai: x>>,{{date}}\n${F}`
+    expect(body(escapePlaceholders(note))).toBe(note)
   })
 })
