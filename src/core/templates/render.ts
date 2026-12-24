@@ -11,6 +11,59 @@ import type { Answers, FieldValue, NoteTemplate, TemplateField } from './templat
 // `\{{`, or `{{key}}` / `{{key.name}}` / `{{key:format}}`.
 const TOKEN = /\\\{\{|\{\{ *([a-z][a-z0-9_]{0,39}) *(?:(\. *name)|: *([^{}\n]*?))? *\}\}/g
 
+// `\<<ai:`, or `<<ai: instruction>>` with no `<<` inside.
+const SECTION = /\\<<ai:|<<ai:((?:(?!<<|>>)[\s\S])*)>>/g
+
+export const UNFILLED = '*Not filled by AI.*'
+export const MAX_SECTIONS = 10
+/** `at`: where this section's UNFILLED line starts in `body`. */
+export interface AiSection { at: number; instruction: string }
+
+/** The body as text and sections (`ai`), in order. */
+function splitSections(source: string): { text: string; ai: boolean }[] {
+  const parts: { text: string; ai: boolean }[] = []
+  let text = ''
+  let last = 0
+  for (const m of source.matchAll(SECTION)) {
+    const instruction = m[1]?.trim()
+    if (m[1] !== undefined && (!instruction || instruction.length > 1000)) continue
+    text += source.slice(last, m.index)
+    last = m.index + m[0].length
+    if (!instruction) text += '<<ai:'
+    else {
+      parts.push({ text, ai: false }, { text: instruction, ai: true })
+      text = ''
+    }
+  }
+  parts.push({ text: text + source.slice(last), ai: false })
+  return parts
+}
+
+export const countSections = (text: string): number => splitSections(text).filter((p) => p.ai).length
+
+/** undefined keeps the UNFILLED line; '' empties the section. */
+export function composeSections(body: string, sections: AiSection[], results: (string | undefined)[], caret: number | null): { body: string; caret: number | null } {
+  let out = body
+  let moved = caret
+  // Back to front, so earlier `at`s stay true.
+  for (let i = sections.length - 1; i >= 0; i--) {
+    const result = results[i]
+    if (result === undefined) continue
+    const { at } = sections[i]
+    out = out.slice(0, at) + result + out.slice(at + UNFILLED.length)
+    if (caret !== null && moved !== null && at < caret) moved += result.length - UNFILLED.length
+  }
+  return { body: out, caret: moved }
+}
+
+export function defaultAnswers(fields: TemplateField[], now: Date): Answers {
+  return Object.fromEntries(fields.flatMap((f): [string, FieldValue][] => {
+    if (!f.default) return []
+    if (f.type === 'number') return [[f.key, Number(f.default)]]
+    return [[f.key, f.type === 'date' && f.default === 'today' ? formatPattern(now, 'YYYY-MM-DD') : f.default]]
+  }))
+}
+
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -54,13 +107,14 @@ export function renderTemplate(
   t: Pick<NoteTemplate, 'fields' | 'title' | 'body'>,
   answers: Answers,
   now: Date,
-): { title: string; body: string; caret: number | null } {
+): { title: string; body: string; caret: number | null; sections: AiSection[] } {
   let caret: number | null = null
   let emptyInTitle = false
   let title = ''
-  const fill = (source: string, inTitle: boolean) => {
+  // `base`: where this piece starts in the output; null sets no caret.
+  const fill = (source: string, inTitle: boolean, base: number | null = null) => {
     let shift = 0
-    return source.replace(/\r\n/g, '\n').replace(TOKEN, (match: string, key: string | undefined, name: string | undefined, format: string | undefined, offset: number) => {
+    return source.replace(TOKEN, (match: string, key: string | undefined, name: string | undefined, format: string | undefined, offset: number) => {
       const out = ((): string => {
         if (!key) return '{{'
         const field = t.fields.find((f) => f.key === key)
@@ -78,7 +132,7 @@ export function renderTemplate(
         if (format !== undefined) return match
         if (key === 'title' && !inTitle) return title
         if (key === 'cursor') {
-          if (!inTitle && caret === null) caret = offset + shift
+          if (base !== null && caret === null) caret = base + offset + shift
           return ''
         }
         return match
@@ -87,10 +141,18 @@ export function renderTemplate(
       return out
     })
   }
-  title = fill(t.title, true).replace(/\s+/g, ' ').trim()
+  title = fill(t.title.replace(/\r\n/g, '\n'), true).replace(/\s+/g, ' ').trim()
   if (emptyInTitle) title = title.replace(/^[ —–\-:|,]+|[ —–\-:|,]+$/g, '')
-  const body = fill(t.body, false)
-  return { title, body, caret }
+  // Split before filling, so an answer can never make a section.
+  let body = ''
+  const sections: AiSection[] = []
+  for (const part of splitSections(t.body.replace(/\r\n/g, '\n'))) {
+    if (part.ai) {
+      sections.push({ at: body.length, instruction: fill(part.text, false).trim() })
+      body += UNFILLED
+    } else body += fill(part.text, false, body.length)
+  }
+  return { title, body, caret, sections }
 }
 
 /** Unique keys, escaped placeholders left out. */
@@ -109,5 +171,5 @@ export function removePlaceholder(text: string, key: string): string {
 }
 
 export function escapePlaceholders(text: string): string {
-  return text.replace(/\{\{/g, '\\{{')
+  return text.replace(/\{\{/g, '\\{{').replace(/<<ai:/g, '\\<<ai:')
 }
