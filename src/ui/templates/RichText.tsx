@@ -17,7 +17,9 @@ export const LONG_TEXT_HIDDEN = [...BODY_HIDDEN, 'table'] as const
 
 /** Makes a table cell that is being typed in hand over its text now. */
 export function commitTyping(): void {
-  flushSync(() => (document.activeElement as HTMLElement | null)?.blur())
+  const focused = document.activeElement as HTMLElement | null
+  flushSync(() => focused?.blur())
+  if (focused?.isConnected) focused.focus()
 }
 
 interface Props {

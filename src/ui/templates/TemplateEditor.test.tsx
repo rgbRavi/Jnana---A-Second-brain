@@ -253,6 +253,15 @@ describe('formatting tools', () => {
     expect(bodyText()).toContain('9,2')
   })
 
+  it('keeps focus on Save when the save is refused', () => {
+    open({ ...template, name: '' })
+    const button = screen.getByRole('button', { name: 'Save' })
+    button.focus()
+    fireEvent.click(button)
+    expect(screen.getByRole('alert').textContent).toContain('The name must be')
+    expect(document.activeElement).toBe(button)
+  })
+
   it('closes an untouched body with Windows line ends without asking', () => {
     open({ ...template, body: 'a\r\nb' })
     fireEvent.keyDown(document.body, { key: 'Escape' })

@@ -178,11 +178,13 @@ export function TemplateAnswers({ noteId, notes }: { noteId: string; notes: Note
       })}
       {extra.map((key) => {
         const value = draft[key]
+        // By the saved type: a half-typed number must not swap the box out from under the cursor.
+        const numeric = typeof saved.current[key] === 'number'
         return (
           <div key={key} className={fieldStyles.chosen}>
             <label className={fieldStyles.label} htmlFor={`answer-${key}`}>{key}</label>
             {/* A deleted template's text answers can still be edited; a removed field's can only be removed. */}
-            {!template && typeof value === 'number' && (
+            {!template && numeric && typeof value !== 'object' && (
               <input
                 id={`answer-${key}`}
                 className={fieldStyles.input}
@@ -192,7 +194,7 @@ export function TemplateAnswers({ noteId, notes }: { noteId: string; notes: Note
               />
             )}
             {/* An <input> would drop a long answer's line breaks. */}
-            {!template && typeof value === 'string' && (
+            {!template && !numeric && typeof value === 'string' && (
               <textarea id={`answer-${key}`} rows={1} className={fieldStyles.input} value={value} onChange={(e) => change(key, e.target.value, false)} onBlur={() => void commit(key)} />
             )}
             {(template || typeof value === 'object') && <span id={`answer-${key}`} className={fieldStyles.chosenName}>{answerText(value)}</span>}

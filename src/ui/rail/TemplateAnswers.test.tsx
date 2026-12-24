@@ -182,6 +182,19 @@ describe('long text answers in the rail', () => {
     expect(writes()).toEqual([{ notes: 'b' }])
   })
 
+  it("keeps a deleted template's number box while it is cleared and retyped", async () => {
+    await serveWith({ number: 7 }, [])
+    const box = screen.getByLabelText('number') as HTMLInputElement
+    box.focus()
+    for (const value of ['', '8']) {
+      fireEvent.change(box, { target: { value } })
+      expect(screen.getByLabelText('number')).toBe(box)
+      expect(document.activeElement).toBe(box)
+    }
+    await act(async () => { box.blur() })
+    expect(writes()).toEqual([{ number: 8 }])
+  })
+
   it("keeps the line breaks of a deleted template's answer", async () => {
     await serveWith({ notes: 'a\nb' }, [])
     const box = screen.getByLabelText('notes') as HTMLTextAreaElement
