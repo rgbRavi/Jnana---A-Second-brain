@@ -95,8 +95,11 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
 ### Note templates
 - **New from template** (command palette, composer, Desk): pick a template, answer a short form, and the
   note is made with its title and headings filled in. `/template` inserts one into the note you're writing
-- A built-in student pack (Lecture, Assignment, Exam review, Paper, Lab report, Meeting, Draft, Daily);
+- A built-in student pack (Lecture, Assignment, Exam review, Paper, Lab report, Meeting, Draft, Daily, Concept);
   a workspace made from a workspace template lists its matching templates first
+- **AI sections** — write `<<ai: what to write>>` in a template and your AI fills it in when the note is made, from your
+  answers and any attached file. The text appears live, with a Stop button; with AI off the section is left marked
+- **Agents can write through a template** — pick one in an agent's settings and every note it drafts has that shape
 - Create, edit, duplicate, import and export your own (`.template.json`; templates hold no code), turn a
   note into one, or have AI draft it from a description or a few notes. AI never saves on its own
 - Answers are kept with the note as data: edit them later in the Note tools panel, and they're written
