@@ -69,4 +69,19 @@ describe('TemplateForm', () => {
     fireEvent.submit(button().closest('form')!)
     expect(create).toHaveBeenCalledTimes(1)
   })
+
+  it('in insert mode asks no file field and makes no note', async () => {
+    const insert = vi.fn()
+    const withFile: NoteTemplate = {
+      ...template, body: '{{course}}{{paper}}{{cursor}}',
+      fields: [template.fields[0], { key: 'paper', label: 'Paper', type: 'file', required: true }],
+    }
+    act(() => { closeTemplates(); openTemplates({ view: 'form', template: withFile, insert }) })
+    expect(screen.queryByText('Paper')).toBeNull()
+    fireEvent.change(course(), { target: { value: 'ML' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
+    await waitFor(() => expect(insert).toHaveBeenCalledWith('ML', 2))
+    expect(create).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
 })

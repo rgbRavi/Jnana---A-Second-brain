@@ -4,6 +4,12 @@
 import { describe, it, expect } from 'vitest'
 import { detectSlashContext, filterSlashCommands, SLASH_COMMANDS } from './slashCommands'
 
+describe('template command', () => {
+  it('is found by "template"', () => {
+    expect(filterSlashCommands('template').map((c) => c.id)).toContain('template')
+  })
+})
+
 describe('embed-note command', () => {
   it('is found by "embed"', () => {
     expect(filterSlashCommands('embed').map((c) => c.id)).toContain('embed-note')

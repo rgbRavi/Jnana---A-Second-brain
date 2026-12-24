@@ -6,7 +6,8 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useNotesContext } from '../../context/NotesContext'
-import type { Answers, NoteTemplate } from '../../core/templates/template'
+import { renderTemplate } from '../../core/templates/render'
+import type { Answers, NoteTemplate, TemplateField } from '../../core/templates/template'
 import { toast } from '../../lib/toast'
 import { makeNoteFromTemplate } from './makeNote'
 import { TemplateForm } from './TemplateForm'
@@ -46,18 +47,27 @@ export function TemplatesHost() {
     navigate('/notes')
   }
 
+  const insert: InsertInto | undefined = state.view === 'edit' ? undefined : state.insert
+  // Inserted text isn't a note made from the template: no files are asked for and no answers kept.
+  const asked = (t: NoteTemplate): TemplateField[] => (insert ? t.fields.filter((f) => f.type !== 'file') : t.fields)
+  const use = async (t: NoteTemplate, answers: Answers) => {
+    if (!insert) return make(t, answers)
+    const { body, caret } = renderTemplate(t, answers, new Date())
+    closeTemplates()
+    insert(body, caret)
+  }
+
   const view = () => {
-    const insert: InsertInto | undefined = state.view === 'edit' ? undefined : state.insert
     if (state.view === 'form') {
       return (
         <TemplateForm
           key={state.key}
           template={state.template}
-          fields={state.template.fields}
+          fields={asked(state.template)}
           notes={notes}
-          submitLabel="Create"
+          submitLabel={insert ? 'Insert' : 'Create'}
           onBack={() => openTemplates({ view: 'pick', insert })}
-          onSubmit={(answers) => make(state.template, answers)}
+          onSubmit={(answers) => use(state.template, answers)}
         />
       )
     }
@@ -66,10 +76,10 @@ export function TemplatesHost() {
         key={state.key}
         onClose={closeTemplates}
         onChoose={(t) => {
-          if (t.fields.length) return openTemplates({ view: 'form', template: t, insert })
+          if (asked(t).length) return openTemplates({ view: 'form', template: t, insert })
           if (creating.current) return
           creating.current = true
-          void make(t, {})
+          void use(t, {})
             .catch(() => toast.error("Couldn't make the note."))
             .finally(() => { creating.current = false })
         }}
