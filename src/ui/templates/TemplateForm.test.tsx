@@ -61,6 +61,12 @@ describe('TemplateForm', () => {
     expect(create.mock.calls[1][1]).not.toHaveProperty('number')
   })
 
+  it('keeps focus in the dialog when the first field cannot autofocus', () => {
+    const fields: NoteTemplate['fields'] = [{ key: 'kind', label: 'Kind', type: 'choice', required: false, options: ['a'] }]
+    act(() => { closeTemplates(); openTemplates({ view: 'form', template: { ...template, fields } }) })
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+  })
+
   it('makes one note for two clicks', async () => {
     create.mockReturnValue(new Promise(() => {}))
     fireEvent.change(course(), { target: { value: 'ML' } })

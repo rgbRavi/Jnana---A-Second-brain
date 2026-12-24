@@ -34,6 +34,13 @@ export function TemplatesHost() {
   const { notes, create, update } = useNotesContext()
   const navigate = useNavigate()
   const creating = useRef(false)
+  const modalRef = useRef<HTMLDivElement>(null)
+
+  // A view with no autofocused control (a form that starts with a choice) must still hold focus.
+  useEffect(() => {
+    const modal = modalRef.current
+    if (modal && !modal.contains(document.activeElement)) modal.querySelector<HTMLElement>(FOCUSABLE)?.focus()
+  }, [state?.key])
 
   useEffect(() => {
     if (!open) return
@@ -93,7 +100,7 @@ export function TemplatesHost() {
 
   return (
     <div className={styles.overlay}>
-      <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="templates-title" onKeyDown={trapTab}>
+      <div ref={modalRef} className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="templates-title" onKeyDown={trapTab}>
         {view()}
       </div>
     </div>
