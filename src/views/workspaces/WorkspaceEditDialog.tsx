@@ -116,6 +116,8 @@ export function WorkspaceEditDialog({ existing, onClose, onSaved }: Props) {
         icon: icon || '📁',
         color,
         description: description.trim(),
+        // Which note templates to list first; set on create only.
+        ...(editing ? {} : { template: template.key === 'blank' ? null : template.key }),
         updatedAt: Date.now(),
       }
       await saveWorkspace(ws)

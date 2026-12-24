@@ -101,7 +101,7 @@ export function validateTemplate(raw: unknown): TemplateResult {
   const body = text(r.body)
   if (typeof r.body !== 'string' || body.length > LIMITS.body) errors.push(`The body must be text of ${LIMITS.body} characters or fewer.`)
   if (errors.length) return { ok: false, errors }
-  const kinds = Array.isArray(r.workspaceKinds) ? WORKSPACE_KINDS.filter((k) => (r.workspaceKinds as unknown[]).includes(k)) : []
+  const kinds = Array.isArray(r.workspaceKinds) ? [...new Set(r.workspaceKinds as WorkspaceKind[])].filter((k) => WORKSPACE_KINDS.includes(k)) : []
   return {
     ok: true,
     template: {
