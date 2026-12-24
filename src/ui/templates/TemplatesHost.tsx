@@ -60,8 +60,9 @@ export function TemplatesHost() {
   const asked = (t: NoteTemplate): TemplateField[] => (insert ? t.fields.filter((f) => f.type !== 'file') : t.fields)
   const use = async (t: NoteTemplate, answers: Answers) => {
     if (!insert) return make(t, answers)
-    const { body, caret } = renderTemplate(t, answers, new Date())
+    const { body, caret, sections } = renderTemplate(t, answers, new Date())
     closeTemplates()
+    if (sections.length) toast('AI sections are only filled in a new note.')
     insert(body, caret)
   }
 

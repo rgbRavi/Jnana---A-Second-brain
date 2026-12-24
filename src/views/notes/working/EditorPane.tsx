@@ -3,6 +3,7 @@
 
 import { useState, useRef, useEffect, useLayoutEffect, useCallback, useId } from 'react'
 import { setEditHold, useHeldBy } from '../../../lib/noteEditHolds'
+import { stopNoteFill, useNoteFill } from '../../../lib/noteFills'
 import { subscribePendingPart, takePendingPart } from '../../../lib/pendingNotePart'
 import { findSlice } from '../../../core/markdown/noteSlices'
 import type { Note } from '../../../types'
@@ -261,16 +262,25 @@ export function EditorPane({ noteId, active = true }: { noteId: string; active?:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [title, content, tags])
 
-  // Restore caret/scroll on mount and focus; save them on unmount. Layout effect
-  // so the cleanup runs before the editor handle detaches.
+  // While AI fills this note the pane only shows the live text (ui/templates/fillNote.ts).
+  const fill = useNoteFill(noteId)
+  const filling = !!fill
+  const wasFillingRef = useRef(filling)
+
+  // Restore caret/scroll on mount, and when a fill ends, and focus; save them on unmount.
+  // Layout effect so the cleanup runs before the editor handle detaches.
   useEffect(() => {
+    const fillEnded = wasFillingRef.current && !filling
+    wasFillingRef.current = filling
+    if (filling) return
     // Passive: LiveEditor creates its view in a passive effect, which runs before this one.
     const saved = viewStateByNote.get(noteId)
     if (saved) editorRef.current?.setViewState(saved)
     // With several panes restored at once, only the one last worked in takes the focus.
-    if (active) editorRef.current?.focus()
+    // After a fill, never pull the user out of another box.
+    if (active && (!fillEnded || document.activeElement === document.body)) editorRef.current?.focus()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [noteId])
+  }, [noteId, filling])
   // A part link (`[[Note#Heading]]`) opened this note: scroll to that part.
   // Runs on mount (note just opened) and on notification (note already open).
   const modeRef = useRef(mode)
@@ -412,7 +422,7 @@ export function EditorPane({ noteId, active = true }: { noteId: string; active?:
           setContent((prev) => (prev.includes(wl) ? prev : `${prev.trimEnd()}\n\n${wl}\n`))
         },
         typed: !!noteType,
-        editing: mode === 'edit' && !noteType,
+        editing: mode === 'edit' && !noteType && !fill,
         editorRef,
         toolbarProps,
         uploading,
@@ -519,6 +529,7 @@ export function EditorPane({ noteId, active = true }: { noteId: string; active?:
           className={Styles.titleInput}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
+          readOnly={filling}
           onFocus={() => {
             titleAtFocusRef.current = title
           }}
@@ -613,7 +624,13 @@ export function EditorPane({ noteId, active = true }: { noteId: string; active?:
       {/* Tags, AI suggestions, media + formatting live in the right rail's
           "Note tools" panel (NoteToolsPanel), fed through lib/activeNote. */}
       {heldByEmbed && <p className={Styles.holdNotice} role="status">Being edited in an embed</p>}
-      {mode === 'edit' && !heldByEmbed ? (
+      {fill && (
+        <div className={Styles.fillBar}>
+          <span role="status">Writing section {fill.done + 1} of {fill.total}…</span>
+          <button type="button" className={Styles.fillStop} onClick={() => stopNoteFill(noteId)}>Stop</button>
+        </div>
+      )}
+      {mode === 'edit' && !heldByEmbed && !fill ? (
         noteType ? (
           <div className={Styles.typedFill}>
             <NoteTypeEditor note={note} value={content} onChange={setContent} />
@@ -642,7 +659,7 @@ export function EditorPane({ noteId, active = true }: { noteId: string; active?:
         <div className={Styles.readBody} ref={bodyRef} onScroll={handleBodyScroll}>
           {/* A real box for the width cap: NoteView's own wrapper is display:contents. */}
           <div className={Styles.readColumn}>
-            <NoteView note={note} content={content} lazy={false} fullscreen />
+            <NoteView note={note} content={fill ? fill.text : content} lazy={false} fullscreen />
             <time className={Styles.time}>{new Date(note.updatedAt).toLocaleString()}</time>
           </div>
         </div>

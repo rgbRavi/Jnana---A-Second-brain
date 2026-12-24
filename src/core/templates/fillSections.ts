@@ -53,7 +53,10 @@ async function fileMaterial(r: FillRequest, instructions: string, config: AiConf
 /** Rejects with the model's error; finished sections were already given to onSection. */
 export async function fillSections(r: FillRequest, config: AiConfig, cb: FillCallbacks): Promise<{ warnings: string[] }> {
   const sections = r.sections.slice(0, MAX_SECTIONS)
-  const material = await fileMaterial(r, sections.map((s) => s.instruction).join('\n'), config)
+  // Reading a file (a transcript) can take minutes; Stop must not wait for it.
+  const stopped = new Promise<null>((resolve) => cb.signal.addEventListener('abort', () => resolve(null), { once: true }))
+  const material = await Promise.race([fileMaterial(r, sections.map((s) => s.instruction).join('\n'), config), stopped])
+  if (!material) return { warnings: [] }
   const { warnings } = material
   if (r.sections.length > MAX_SECTIONS) warnings.push(`Only the first ${MAX_SECTIONS} AI sections were filled.`)
   const answers = r.template.fields.flatMap((f) => {

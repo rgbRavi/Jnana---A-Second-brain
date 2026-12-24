@@ -4,6 +4,7 @@
 // Makes a note from a template: the note first, then its files, answers and
 // workspace. Only a failed note rejects; a retry must not make a second one.
 
+import { loadAiConfig } from '../../core/ai/config'
 import { registerMediaRef } from '../../core/media'
 import { classifyFile } from '../../core/media/classify'
 import { setNoteFields } from '../../core/templates/noteFields'
@@ -12,11 +13,13 @@ import type { Answers, NoteTemplate } from '../../core/templates/template'
 import { addWorkspaceNote } from '../../core/workspaces'
 import { getWorkspaceScope } from '../../hooks/useWorkspaceScope'
 import { log } from '../../lib/logger'
+import { plural } from '../../lib/plural'
 import { toast } from '../../lib/toast'
 import type { Note } from '../../types'
 import { setNoteMode } from '../../views/notes/working/noteModes'
 import { viewStateByNote } from '../../views/notes/working/noteViewState'
 import { openNoteInWorking } from '../../views/notes/working/useWorkingLayout'
+import { fillNote } from './fillNote'
 
 export interface MakeDeps {
   create: (title: string, content: string, id?: string) => Promise<Note>
@@ -26,7 +29,7 @@ export interface MakeDeps {
 }
 
 export async function makeNoteFromTemplate(t: NoteTemplate, answers: Answers, deps: MakeDeps): Promise<Note> {
-  const { title, body, caret } = renderTemplate(t, answers, deps.now ?? new Date())
+  const { title, body, caret, sections } = renderTemplate(t, answers, deps.now ?? new Date())
   const note = await deps.create(title, body)
 
   const problems = new Set<string>()
@@ -56,6 +59,12 @@ export async function makeNoteFromTemplate(t: NoteTemplate, answers: Answers, de
 
   if (caret !== null) viewStateByNote.set(note.id, { anchor: caret, head: caret, scrollTop: 0 })
   setNoteMode(note.id, 'edit')
+  if (sections.length) {
+    const config = await loadAiConfig().catch(() => null)
+    // Not awaited: the fill holds the note before this returns, so no editor opens on the unfilled text.
+    if (config?.enabled && config.chatModel) void fillNote(note, { template: t, answers, title: note.title, body, sections, caret }, config)
+    else toast.info(`AI is off, so ${plural(sections.length, 'section')} ${sections.length === 1 ? "wasn't" : "weren't"} filled.`)
+  }
   openNoteInWorking(note.id, note.vaultId ?? undefined)
   return note
 }

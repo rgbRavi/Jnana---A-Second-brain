@@ -51,19 +51,20 @@ let writing: Promise<unknown> = Promise.resolve()
 
 /** Gives a live note the text `work` returns (null = nothing to write); the result says why it couldn't.
  *  Working out tags takes a while, so the note may be typed in or saved meanwhile: it is checked again
- *  just before the save. One rewrite at a time, so two can't start from the same text. */
-export function rewriteNote(noteId: string, work: (note: Note) => string | null): Promise<'gone' | 'held' | 'changed' | null> {
+ *  just before the save. One rewrite at a time, so two can't start from the same text.
+ *  `owner`'s own hold doesn't count. */
+export function rewriteNote(noteId: string, work: (note: Note) => string | null, owner = ''): Promise<'gone' | 'held' | 'changed' | null> {
   const rewrite = async () => {
     for (let attempt = 0; attempt < 2; attempt++) {
       const note = await liveNote(noteId)
       if (!note) return 'gone'
-      if (heldBy(noteId, '')) return 'held'
+      if (heldBy(noteId, owner)) return 'held'
       const content = work(note)
       if (content === null) return null
       const auto = await inferTags({ ...note, content })
       const now = await liveNote(noteId)
       if (!now) return 'gone'
-      if (heldBy(noteId, '')) return 'held'
+      if (heldBy(noteId, owner)) return 'held'
       if (now.content !== note.content || now.kind !== note.kind) continue
       await saveNote({ ...now, content, tags: [...auto, ...now.tags.filter((t) => !isAutoTag(t))], updatedAt: Date.now() })
       return null

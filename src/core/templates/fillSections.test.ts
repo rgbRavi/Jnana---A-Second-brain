@@ -119,6 +119,15 @@ describe('fillSections', () => {
     expect(streamChat).toHaveBeenCalledTimes(1)
   })
 
+  it('stops without waiting for a file that is still being read', async () => {
+    buildUserTurn.mockReturnValue(new Promise(() => {}))
+    const stop = new AbortController()
+    const done = run(request('<<ai: a>>', { paper: { file: 'u.mp3', name: 'A.mp3' } }), stop.signal)
+    stop.abort()
+    expect((await done).done).toEqual([])
+    expect(streamChat).not.toHaveBeenCalled()
+  })
+
   it('rejects with a model error after giving the finished sections', async () => {
     replies('one', new Error('boom'))
     const done: unknown[] = []

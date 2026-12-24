@@ -175,7 +175,8 @@ function EmbedFrame({ source, part, label, chain, self, hostNoteId, editable, wi
   }, [editing, active, owner, leave])
 
   const onToggleTask = (i: number) => {
-    if (heldBy(source.id, owner) === 'pane') return
+    const hold = heldBy(source.id, owner)
+    if (hold === 'pane' || hold === 'fill') return
     toggleTask(source.id, part, i)
       .then((r) => { if (r !== 'saved') toast.error(GONE) })
       .catch(() => toast.error(WRITE_FAILED))
