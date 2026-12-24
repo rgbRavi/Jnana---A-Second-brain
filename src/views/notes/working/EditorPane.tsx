@@ -16,7 +16,7 @@ import { exportNotes, toastExported } from '../../../core/export'
 import { toast } from '../../../lib/toast'
 import { NoteView, NoteTypeEditor } from '../../../ui/editor/NoteRenderer'
 import { getNoteType } from '../../../lib/noteTypes'
-import { LiveEditor, type LiveEditorHandle, type EditorViewState } from '../../../ui/editor/LiveEditor'
+import { LiveEditor, type LiveEditorHandle } from '../../../ui/editor/LiveEditor'
 import { useFavourites } from '../../../hooks/useFavourites'
 import { MoreVertical, SlidersHorizontal, Circle, BookOpen, PenLine } from 'lucide-react'
 import { ContextMenu, type MenuItem } from '../../../ui/ContextMenu'
@@ -33,6 +33,7 @@ import { registerCloseFlush } from '../../../core/closeGuard'
 import { useFullWidth } from '../../../lib/editorWidth'
 import { countWords } from './wordCount'
 import { noteMode, setNoteMode, type NoteMode as Mode } from './noteModes'
+import { viewStateByNote } from './noteViewState'
 
 const AUTOSAVE_MS = 800
 /** A change unsaved this long means a save is overdue — only then do we warn. */
@@ -40,9 +41,6 @@ const OVERDUE_MS = 3000
 const TOOLS_AUTO_KEY = 'jnana.noteTools.autoOpened.v1'
 /** Wait before the nth automatic retry of a failed save (last value repeats). */
 const RETRY_MS = [5000, 15000, 60000]
-
-/** Caret + scroll per note, so a tab switch (which unmounts the CM6 view) keeps your place. */
-const viewStateByNote = new Map<string, EditorViewState>()
 
 function sameUserTags(a: string[], b: string[]): boolean {
   const ua = a.filter((t) => !isAutoTag(t))

@@ -3,7 +3,7 @@
 
 import { createRef } from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent, render, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, waitFor } from '@testing-library/react'
 import { EditorView } from '@codemirror/view'
 import { LiveEditor, type LiveEditorHandle } from './LiveEditor'
 
@@ -40,6 +40,8 @@ vi.mock('../AsyncYouTube', () => ({ AsyncYouTube: () => <div data-testid="async-
 vi.mock('../media/PdfViewer', () => ({ PdfViewer: () => <div data-testid="pdf-viewer" /> }))
 vi.mock('../media/PdfThumbnail', () => ({ PdfThumbnail: () => <div data-testid="pdf-thumbnail" /> }))
 vi.mock('../WebEmbed', () => ({ WebEmbed: () => <div data-testid="web-embed" /> }))
+
+import { closeTemplates, getTemplateView } from '../templates/templateUiStore'
 
 const NOTES = [{ id: '1', title: 'Existing Note', content: '', tags: [], createdAt: 0, updatedAt: 0 }] as any
 
@@ -167,6 +169,33 @@ describe('LiveEditor', () => {
       fireEvent.keyDown(view.contentDOM, { key: 'Backspace' })
       expect(view.state.doc.toString()).toBe(`Hi ${TOKEN} ther`)
     })
+  })
+
+  it('/template opens the picker, and its insert goes in at the caret', async () => {
+    const { container, unmount } = render(<LiveEditor value="xy" onChange={vi.fn()} notes={NOTES} />)
+    const view = EditorView.findFromDOM(container.querySelector('.cm-editor') as HTMLElement)!
+    vi.spyOn(view, 'coordsAtPos').mockReturnValue({ left: 0, right: 0, top: 0, bottom: 0 }) // no layout in jsdom
+    Element.prototype.scrollIntoView = vi.fn()
+    act(() => view.dispatch({ changes: { from: 0, insert: '/template' }, selection: { anchor: 9 } }))
+    fireEvent.keyDown(view.contentDOM, { key: 'Enter' })
+    const open = getTemplateView()
+    const insert = open?.view === 'pick' ? open.insert! : undefined
+    expect(insert).toBeTypeOf('function')
+    expect(view.state.doc.toString()).toBe('xy')
+
+    view.dispatch({ selection: { anchor: 1 } })
+    act(() => insert!('ab\ncd', 3))
+    expect(view.state.doc.toString()).toBe('xab\ncdy')
+    expect(view.state.selection.main.head).toBe(4)
+
+    view.dispatch({ selection: { anchor: 0 } })
+    act(() => insert!('zz', null))
+    expect(view.state.selection.main.head).toBe(2)
+
+    unmount()
+    expect(() => insert!('late', null)).not.toThrow()
+    expect(view.state.doc.toString()).not.toContain('late')
+    closeTemplates()
   })
 
   it('calls onChange when the document changes', async () => {

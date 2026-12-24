@@ -11,6 +11,7 @@ use crate::commands::web::LinkPreview;
 use crate::commands::workspaces::{WorkspaceNoteRow, WorkspaceRow};
 use crate::commands::chat::{ConversationMeta, ConversationRow};
 use crate::commands::media::RecentMediaRow;
+use crate::commands::note_templates::NoteFieldsRow;
 use crate::commands::notes::{NoteProgressRow, NoteRow};
 use crate::commands::themes::ThemeRow;
 use crate::commands::media_layout::MediaLayoutRow;
@@ -567,7 +568,7 @@ pub fn delete_project_knowledge(conn: &Connection, id: &str) -> Result<()> {
 
 pub fn list_workspaces(conn: &Connection) -> Result<Vec<WorkspaceRow>> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, icon, color, description, vault_id, created_at, updated_at, archived_at
+        "SELECT id, name, icon, color, description, vault_id, created_at, updated_at, archived_at, template
          FROM workspaces ORDER BY updated_at DESC",
     )?;
     let rows = stmt.query_map([], |row| {
@@ -581,6 +582,7 @@ pub fn list_workspaces(conn: &Connection) -> Result<Vec<WorkspaceRow>> {
             created_at: row.get(6)?,
             updated_at: row.get(7)?,
             archived_at: row.get(8)?,
+            template: row.get(9)?,
         })
     })?;
     rows.collect()
@@ -588,8 +590,8 @@ pub fn list_workspaces(conn: &Connection) -> Result<Vec<WorkspaceRow>> {
 
 pub fn upsert_workspace(conn: &Connection, w: &WorkspaceRow) -> Result<()> {
     conn.execute(
-        "INSERT INTO workspaces (id, name, icon, color, description, vault_id, created_at, updated_at, archived_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+        "INSERT INTO workspaces (id, name, icon, color, description, vault_id, created_at, updated_at, archived_at, template)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT(id) DO UPDATE SET
            name        = excluded.name,
            icon        = excluded.icon,
@@ -597,7 +599,7 @@ pub fn upsert_workspace(conn: &Connection, w: &WorkspaceRow) -> Result<()> {
            description = excluded.description,
            updated_at  = excluded.updated_at,
            archived_at = excluded.archived_at",
-        params![w.id, w.name, w.icon, w.color, w.description, w.vault_id, w.created_at, w.updated_at, w.archived_at],
+        params![w.id, w.name, w.icon, w.color, w.description, w.vault_id, w.created_at, w.updated_at, w.archived_at, w.template],
     )?;
     Ok(())
 }
@@ -1958,6 +1960,124 @@ pub fn fetch_all_attachment_text(
     Ok(out)
 }
 
+// ─── Note templates and answers ─────────────────────────
+
+pub fn list_note_templates(conn: &Connection) -> Result<Vec<AgentDefRow>> {
+    let mut stmt = conn.prepare("SELECT id, definition, created_at, updated_at FROM note_templates ORDER BY created_at")?;
+    let rows = stmt.query_map([], |r| {
+        Ok(AgentDefRow { id: r.get(0)?, definition: r.get(1)?, created_at: r.get(2)?, updated_at: r.get(3)? })
+    })?;
+    rows.collect()
+}
+
+/// (note_id, answers) of one template's notes; unreadable answers are left out, so they're never rewritten.
+fn template_answers(conn: &Connection, template_id: &str) -> Result<Vec<(String, serde_json::Map<String, serde_json::Value>)>> {
+    let mut stmt = conn.prepare("SELECT note_id, answers FROM note_fields WHERE template_id = ?1")?;
+    let rows = stmt
+        .query_map(params![template_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<Result<Vec<_>>>()?;
+    Ok(rows.into_iter().filter_map(|(id, json)| Some((id, serde_json::from_str(&json).ok()?))).collect())
+}
+
+fn write_answers(conn: &Connection, note_id: &str, answers: serde_json::Map<String, serde_json::Value>) -> Result<()> {
+    conn.execute(
+        "UPDATE note_fields SET answers = ?2 WHERE note_id = ?1",
+        params![note_id, serde_json::Value::Object(answers).to_string()],
+    )?;
+    Ok(())
+}
+
+/// Saves the template and moves saved answers to renamed keys, in one transaction.
+/// Each note's object is rebuilt from the old one, so two keys can swap.
+pub fn save_note_template(conn: &mut Connection, t: &AgentDefRow, renames: &[(String, String)]) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute(
+        "INSERT INTO note_templates (id, definition, created_at, updated_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(id) DO UPDATE SET definition = excluded.definition, updated_at = excluded.updated_at",
+        params![t.id, t.definition, t.created_at, t.updated_at],
+    )?;
+    if !renames.is_empty() {
+        let map: std::collections::HashMap<&str, &str> = renames.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        for (note_id, old) in template_answers(&tx, &t.id)? {
+            let (moved, kept): (Vec<_>, Vec<_>) = old.into_iter().partition(|(k, _)| map.contains_key(k.as_str()));
+            if moved.is_empty() {
+                continue;
+            }
+            let mut next: serde_json::Map<String, serde_json::Value> =
+                moved.into_iter().map(|(k, v)| (map[k.as_str()].to_string(), v)).collect();
+            for (key, value) in kept {
+                // A removed field's answer in the way of a rename moves aside instead of being lost.
+                let mut free = key.clone();
+                let mut n = 2;
+                while next.contains_key(&free) {
+                    free = format!("{key}_{n}");
+                    n += 1;
+                }
+                next.insert(free, value);
+            }
+            write_answers(&tx, &note_id, next)?;
+        }
+    }
+    tx.commit()
+}
+
+pub fn delete_note_template(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute("DELETE FROM note_templates WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+fn note_fields_row(r: &rusqlite::Row) -> Result<NoteFieldsRow> {
+    let json: String = r.get(2)?;
+    Ok(NoteFieldsRow {
+        note_id: r.get(0)?,
+        template_id: r.get(1)?,
+        answers: serde_json::from_str(&json).unwrap_or(serde_json::Value::Null),
+    })
+}
+
+pub fn get_note_fields(conn: &Connection, note_id: &str) -> Result<Option<NoteFieldsRow>> {
+    conn.query_row(
+        "SELECT note_id, template_id, answers FROM note_fields WHERE note_id = ?1",
+        params![note_id],
+        note_fields_row,
+    )
+    .optional()
+}
+
+pub fn list_note_fields(conn: &Connection) -> Result<Vec<NoteFieldsRow>> {
+    let mut stmt = conn.prepare("SELECT note_id, template_id, answers FROM note_fields")?;
+    let rows = stmt.query_map([], note_fields_row)?;
+    rows.collect()
+}
+
+pub fn set_note_fields(conn: &Connection, note_id: &str, template_id: &str, answers: &serde_json::Value, now: i64) -> Result<()> {
+    if !answers.is_object() {
+        return Err(rusqlite::Error::InvalidParameterName("answers must be an object".into()));
+    }
+    conn.execute(
+        "INSERT INTO note_fields (note_id, template_id, answers, updated_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(note_id) DO UPDATE SET template_id = excluded.template_id, answers = excluded.answers, updated_at = excluded.updated_at",
+        params![note_id, template_id, answers.to_string(), now],
+    )?;
+    Ok(())
+}
+
+pub fn count_field_answers(conn: &Connection, template_id: &str, keys: &[String]) -> Result<i64> {
+    Ok(template_answers(conn, template_id)?.iter().filter(|(_, a)| keys.iter().any(|k| a.contains_key(k))).count() as i64)
+}
+
+pub fn remove_field_answers(conn: &mut Connection, template_id: &str, keys: &[String]) -> Result<()> {
+    let tx = conn.transaction()?;
+    for (note_id, mut answers) in template_answers(&tx, template_id)? {
+        let before = answers.len();
+        answers.retain(|k, _| !keys.contains(k));
+        if answers.len() != before {
+            write_answers(&tx, &note_id, answers)?;
+        }
+    }
+    tx.commit()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2459,12 +2579,105 @@ mod tests {
             created_at: 1,
             updated_at: 1,
             archived_at: Some(5),
+            template: None,
         };
         upsert_workspace(&conn, &w).unwrap();
         assert_eq!(list_workspaces(&conn).unwrap()[0].archived_at, Some(5));
         w.archived_at = None;
         upsert_workspace(&conn, &w).unwrap();
         assert_eq!(list_workspaces(&conn).unwrap()[0].archived_at, None);
+    }
+
+    #[test]
+    fn upsert_workspace_keeps_its_template() {
+        let conn = setup_db();
+        let mut w = WorkspaceRow {
+            id: "w1".into(), name: "W".into(), icon: "x".into(), color: None, description: "".into(),
+            vault_id: "vault-default".into(), created_at: 1, updated_at: 1, archived_at: None,
+            template: Some("course".into()),
+        };
+        upsert_workspace(&conn, &w).unwrap();
+        w.template = None;
+        upsert_workspace(&conn, &w).unwrap();
+        assert_eq!(list_workspaces(&conn).unwrap()[0].template.as_deref(), Some("course"));
+    }
+
+    fn template_row(id: &str) -> AgentDefRow {
+        AgentDefRow { id: id.into(), definition: "{}".into(), created_at: 1, updated_at: 1 }
+    }
+
+    fn answers_of(conn: &Connection, note: &str) -> Option<serde_json::Value> {
+        get_note_fields(conn, note).unwrap().map(|f| f.answers)
+    }
+
+    #[test]
+    fn renames_move_answers_and_can_swap() {
+        let mut conn = setup_db();
+        add_note(&conn, "n1", "A");
+        add_note(&conn, "n2", "B");
+        set_note_fields(&conn, "n1", "t1", &serde_json::json!({"a": 1, "b": 2}), 1).unwrap();
+        set_note_fields(&conn, "n2", "t2", &serde_json::json!({"a": 1}), 1).unwrap();
+        let swap = [("a".to_string(), "b".to_string()), ("b".to_string(), "a".to_string())];
+        save_note_template(&mut conn, &template_row("t1"), &swap).unwrap();
+        assert_eq!(answers_of(&conn, "n1"), Some(serde_json::json!({"a": 2, "b": 1})));
+        assert_eq!(answers_of(&conn, "n2"), Some(serde_json::json!({"a": 1})));
+        assert_eq!(list_note_templates(&conn).unwrap().len(), 1);
+    }
+
+    /// A removed field's kept answer must survive another field being renamed onto its key.
+    #[test]
+    fn a_rename_onto_a_kept_key_keeps_both_answers() {
+        let mut conn = setup_db();
+        add_note(&conn, "n1", "A");
+        set_note_fields(&conn, "n1", "t1", &serde_json::json!({"a": 1, "b": 2}), 1).unwrap();
+        save_note_template(&mut conn, &template_row("t1"), &[("a".to_string(), "b".to_string())]).unwrap();
+        assert_eq!(answers_of(&conn, "n1"), Some(serde_json::json!({"b": 1, "b_2": 2})));
+    }
+
+    #[test]
+    fn trash_keeps_answers_and_hard_delete_removes_them() {
+        let conn = setup_db();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        add_note(&conn, "n1", "A");
+        set_note_fields(&conn, "n1", "t1", &serde_json::json!({"a": 1}), 1).unwrap();
+        trash_note(&conn, "n1", 5).unwrap();
+        assert!(answers_of(&conn, "n1").is_some());
+        remove_note(&conn, "n1").unwrap();
+        assert!(list_note_fields(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn set_note_fields_refuses_a_list() {
+        let conn = setup_db();
+        add_note(&conn, "n1", "A");
+        assert!(set_note_fields(&conn, "n1", "t1", &serde_json::json!([1]), 1).is_err());
+        assert!(list_note_fields(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn remove_field_answers_keeps_other_keys() {
+        let mut conn = setup_db();
+        add_note(&conn, "n1", "A");
+        add_note(&conn, "n2", "B");
+        set_note_fields(&conn, "n1", "t1", &serde_json::json!({"a": 1, "b": 2}), 1).unwrap();
+        set_note_fields(&conn, "n2", "t2", &serde_json::json!({"a": 1}), 1).unwrap();
+        let keys = ["a".to_string()];
+        assert_eq!(count_field_answers(&conn, "t1", &keys).unwrap(), 1);
+        remove_field_answers(&mut conn, "t1", &keys).unwrap();
+        assert_eq!(answers_of(&conn, "n1"), Some(serde_json::json!({"b": 2})));
+        assert_eq!(answers_of(&conn, "n2"), Some(serde_json::json!({"a": 1})));
+        assert_eq!(count_field_answers(&conn, "t1", &keys).unwrap(), 0);
+    }
+
+    #[test]
+    fn deleting_a_template_keeps_answers() {
+        let mut conn = setup_db();
+        add_note(&conn, "n1", "A");
+        save_note_template(&mut conn, &template_row("t1"), &[]).unwrap();
+        set_note_fields(&conn, "n1", "t1", &serde_json::json!({"a": 1}), 1).unwrap();
+        delete_note_template(&conn, "t1").unwrap();
+        assert!(list_note_templates(&conn).unwrap().is_empty());
+        assert!(answers_of(&conn, "n1").is_some());
     }
 
     fn run_row(id: &str, status: &str) -> AgentRunRow {

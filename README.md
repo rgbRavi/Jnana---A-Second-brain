@@ -92,6 +92,16 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
   it, **Delete forever**, or **Empty Trash** from the Trash view, with a configurable auto-purge retention
   (Settings → General)
 
+### Note templates
+- **New from template** (command palette, composer, Desk): pick a template, answer a short form, and the
+  note is made with its title and headings filled in. `/template` inserts one into the note you're writing
+- A built-in student pack (Lecture, Assignment, Exam review, Paper, Lab report, Meeting, Draft, Daily);
+  a workspace made from a workspace template lists its matching templates first
+- Create, edit, duplicate, import and export your own (`.template.json`; templates hold no code), turn a
+  note into one, or have AI draft it from a description or a few notes. AI never saves on its own
+- Answers are kept with the note as data: edit them later in the Note tools panel, and they're written
+  into the YAML frontmatter on export and in the Markdown mirror
+
 ### Knowledge graph
 - Interactive force-directed graph of your notes and their links
 - Focus a node to see just its neighbourhood; search and jump to any node
@@ -232,7 +242,7 @@ through Rust to only the host you configured.
 
 ### Export
 - Export a single note or **all notes** to Markdown; each file carries YAML frontmatter (title, tags,
-  workspaces, created/updated), media references are rewritten to a relative `assets/` folder (copied alongside),
+  workspaces, template answers, created/updated), media references are rewritten to a relative `assets/` folder (copied alongside),
   and tables/embeds export portably (Obsidian/VS Code friendly).
 - Markdown export is intentionally scoped to the note text + media. Presentation/metadata that lives
   outside the note — PDF highlights, canvas, media layout — is **not** in the

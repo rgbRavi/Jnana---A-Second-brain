@@ -33,6 +33,9 @@ pub struct WorkspaceRow {
     /// When the workspace was archived (v23); `None` = active.
     #[serde(default)]
     pub archived_at: Option<i64>,
+    /// The workspace template it was made from (v31). Set on create only.
+    #[serde(default)]
+    pub template: Option<String>,
 }
 
 /// A note's membership in a workspace, carrying the per-workspace pin flag.

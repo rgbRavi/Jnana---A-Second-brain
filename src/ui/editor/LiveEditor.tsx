@@ -17,7 +17,7 @@ import type { PointerEvent as ReactPointerEvent } from 'react'
 import { EditorSelection, EditorState, type Text } from '@codemirror/state'
 import { EditorView, keymap, placeholder as placeholderExt } from '@codemirror/view'
 import { search, searchKeymap } from '@codemirror/search'
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
 import { commonmarkLanguage, markdown } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
 import { writeText, readText } from '@tauri-apps/plugin-clipboard-manager'
@@ -43,6 +43,7 @@ import { useComposerOptions } from '../../hooks/useComposerOptions'
 import { SlashMenu } from './SlashMenu'
 import { WikilinkMenu, buildWikilinkItems, type WikilinkItem } from './WikilinkMenu'
 import { detectSlashContext, filterSlashCommands, type SlashCommand } from '../../core/markdown/slashCommands'
+import { openTemplates } from '../templates/templateUiStore'
 import { detectWikilinkContext, parseWikilink } from '../../core/markdown/wikilinks'
 import { liveDecorations, tableDecorationsField, forceRebuildMediaLayout, forceRebuildTables, type LiveContext } from './LiveEditor.decorations'
 import styles from './LiveEditor.module.css'
@@ -771,6 +772,21 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
       else applyColorAtSelection(action.color)
     } else if (action.kind === 'table') {
       setTableOpen(true)
+    } else if (action.kind === 'template') {
+      openTemplates({
+        view: 'pick',
+        insert: (body, caret) => {
+          // The editor may have unmounted (or been rebuilt) while the form was open.
+          if (viewRef.current !== view) return
+          const { from, to } = view.state.selection.main
+          view.dispatch({
+            changes: { from, to, insert: body },
+            selection: { anchor: from + (caret ?? body.length) },
+            annotations: isolateHistory.of('full'), // one undo removes it
+          })
+          view.focus()
+        },
+      })
     } else {
       switch (action.which) {
         case 'image': imageInputRef.current?.click(); break

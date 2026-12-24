@@ -18,6 +18,7 @@ pub mod fonts;
 pub mod launch;
 pub mod notes;
 pub mod media;
+pub mod note_templates;
 pub mod plugins;
 pub mod plugin_loader;
 pub mod media_layout;

@@ -37,6 +37,7 @@ const MIGRATIONS: &[(i32, fn(&Connection) -> Result<()>)] = &[
     (28, migrate_v28),
     (29, migrate_v29),
     (30, migrate_v30),
+    (31, migrate_v31),
 ];
 
 /// Stable id of the auto-seeded default vault (migrate_v14). Existing notes and
@@ -48,7 +49,7 @@ pub const DEFAULT_VAULT_ID: &str = "vault-default";
 /// `MIGRATIONS` via a `debug_assert` in `run_migrations`, and used by `init_db` to
 /// decide whether an existing DB is about to be upgraded (and so should be
 /// snapshotted first). Bump this when you add a `migrate_vN`.
-pub const LATEST_VERSION: i32 = 30;
+pub const LATEST_VERSION: i32 = 31;
 
 /// Run all pending migrations in order.
 /// This is safe to call on every app launch — it only applies new migrations.
@@ -871,6 +872,28 @@ fn migrate_v30(conn: &Connection) -> Result<()> {
     )
 }
 
+/// V31: note templates (JSON definitions, never notes), the answers kept with a
+/// note made from one, and which workspace template a workspace came from.
+fn migrate_v31(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE note_templates (
+            id TEXT PRIMARY KEY,
+            definition TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE note_fields (
+            note_id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+            template_id TEXT NOT NULL,
+            answers TEXT NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+        CREATE INDEX idx_note_fields_template ON note_fields(template_id);
+        ALTER TABLE workspaces ADD COLUMN template TEXT;
+        INSERT INTO schema_version VALUES (31);",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -888,7 +911,7 @@ mod tests {
             .query_row("SELECT MAX(version) FROM schema_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(version, LATEST_VERSION);
-        assert_eq!(LATEST_VERSION, 30);
+        assert_eq!(LATEST_VERSION, 31);
 
         // ai_rules + ai_project_rules exist
         let n: i64 = conn
@@ -948,9 +971,29 @@ mod tests {
             "workspaces.archived_at column should exist"
         );
 
+        // v31 added the template tables and workspaces.template
+        assert!(tables.contains(&"note_templates".to_string()));
+        assert!(tables.contains(&"note_fields".to_string()));
+        assert!(
+            conn.prepare("SELECT template FROM workspaces LIMIT 0").is_ok(),
+            "workspaces.template column should exist"
+        );
+
         // Running again should be safe (idempotent)
         let result2 = run_migrations(&mut conn);
         assert!(result2.is_ok());
+    }
+
+    #[test]
+    fn v31_keeps_existing_workspaces() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate_to(&mut conn, 30).unwrap();
+        conn.execute("INSERT INTO workspaces (id, name, created_at, updated_at) VALUES ('ws1','WS',1,1)", []).unwrap();
+        run_migrations(&mut conn).unwrap();
+        let row: (String, Option<String>) = conn
+            .query_row("SELECT name, template FROM workspaces WHERE id='ws1'", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap();
+        assert_eq!(row, ("WS".to_string(), None));
     }
 
     /// V27: an old standing grant becomes the agent's "Run without asking" row.
