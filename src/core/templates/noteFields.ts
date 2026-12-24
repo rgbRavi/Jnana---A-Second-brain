@@ -6,7 +6,7 @@
 import { invoke } from '../ipc'
 import { eventBus } from '../../lib/eventBus'
 import { log } from '../../lib/logger'
-import { getTemplates } from './templateStore'
+import { getTemplates, rewritingAnswers } from './templateStore'
 import { RESERVED_KEYS, type Answers } from './template'
 
 export interface NoteFields { noteId: string; templateId: string; answers: Answers }
@@ -53,4 +53,4 @@ export const countFieldAnswers = (templateId: string, keys: string[]): Promise<n
   invoke<number>('count_field_answers', { templateId, keys })
 
 export const removeFieldAnswers = (templateId: string, keys: string[]): Promise<void> =>
-  invoke('remove_field_answers', { templateId, keys })
+  rewritingAnswers(templateId, keys.map((k) => [k, null]), () => invoke('remove_field_answers', { templateId, keys }))

@@ -5,6 +5,7 @@
 // row with a built-in's id replaces it.
 
 import { invoke } from '../ipc'
+import { eventBus } from '../../lib/eventBus'
 import { log } from '../../lib/logger'
 import { BUILTIN_TEMPLATES } from './builtins'
 import { validateTemplate, type NoteTemplate } from './template'
@@ -58,6 +59,27 @@ export async function loadTemplates(): Promise<void> {
   publish()
 }
 
+/** Old key to new key, or null when its answers are removed. */
+export type AnswerMoves = [string, string | null][]
+
+/**
+ * Wraps a write that moves or removes saved answers. Announced before the write,
+ * so a view holding answers can stop writing its old copy until `done`.
+ */
+export async function rewritingAnswers<T>(templateId: string, moves: AnswerMoves, write: () => Promise<T>): Promise<T> {
+  let finish!: (ok: boolean) => void
+  const done = new Promise<boolean>((resolve) => { finish = resolve })
+  eventBus.emit('note:fields-rewriting', { templateId, moves, done })
+  let ok = false
+  try {
+    const result = await write()
+    ok = true
+    return result
+  } finally {
+    finish(ok)
+  }
+}
+
 /** `renames` are [old key, new key]; saved answers move with them. */
 export async function saveTemplate(t: NoteTemplate, renames: [string, string][] = []): Promise<NoteTemplate> {
   const id = t.id || 'user:' + crypto.randomUUID()
@@ -65,10 +87,11 @@ export async function saveTemplate(t: NoteTemplate, renames: [string, string][] 
   if (!v.ok) throw new Error(v.errors.join(' '))
   const now = Date.now()
   const created = createdAt.get(id) ?? now
-  await invoke('save_note_template', {
+  const write = () => invoke('save_note_template', {
     template: { id, definition: JSON.stringify(v.template), createdAt: created, updatedAt: now },
     renames,
   })
+  await (renames.length ? rewritingAnswers(id, renames, write) : write())
   createdAt.set(id, created)
   saved.set(id, v.template)
   publish()

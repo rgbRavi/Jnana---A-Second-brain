@@ -8,6 +8,9 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 
 import { invoke } from '@tauri-apps/api/core'
 import { toast } from '../../lib/toast'
+import { BUILTIN_TEMPLATES } from '../../core/templates/builtins'
+import { removeFieldAnswers } from '../../core/templates/noteFields'
+import { loadTemplates, saveTemplate } from '../../core/templates/templateStore'
 import { TemplateAnswers } from './TemplateAnswers'
 
 const row = { noteId: 'n1', templateId: 'builtin:lecture', answers: { course: 'ML', gone: 'kept' } }
@@ -54,5 +57,83 @@ describe('TemplateAnswers', () => {
     await waitFor(() => expect(course().value).toBe('ML'))
     expect(error).toHaveBeenCalledWith("Couldn't save the answer.")
     error.mockRestore()
+  })
+})
+
+describe('TemplateAnswers when its template is rewritten', () => {
+  const lecture = BUILTIN_TEMPLATES.find((t) => t.id === 'builtin:lecture')!
+  const renamed = { ...lecture, fields: lecture.fields.map((f) => (f.key === 'course' ? { ...f, key: 'subject', label: 'Subject' } : f)) }
+  /** `db` is what Rust holds; the two rewriting commands change it as Rust would. */
+  let db: Record<string, string>
+  let write: () => Promise<unknown>
+  const writes = () => calls('set_note_fields').map((c) => (c[1] as { answers: unknown }).answers)
+  const box = (label: RegExp) => screen.getByLabelText(label) as HTMLInputElement
+  const type = (label: RegExp, value: string) => fireEvent.change(box(label), { target: { value } })
+  const rename = () => act(async () => { await saveTemplate(renamed, [['course', 'subject']]) })
+
+  beforeEach(async () => {
+    db = { course: 'ML', topic: 'Trees' }
+    write = async () => undefined
+    vi.mocked(invoke).mockImplementation((async (cmd: string) => {
+      if (cmd === 'get_note_fields') return { noteId: 'n1', templateId: 'builtin:lecture', answers: { ...db } }
+      if (cmd === 'list_note_templates') return []
+      if (cmd === 'save_note_template') { const { course: moved, ...rest } = db; db = { ...rest, subject: moved } }
+      if (cmd === 'remove_field_answers') { const { course: _gone, ...rest } = db; db = rest }
+      if (cmd === 'set_note_fields') return write()
+    }) as never)
+    await loadTemplates()
+  })
+
+  const ready = async () => {
+    const view = mount()
+    await waitFor(() => expect(course().value).toBe('ML'))
+    return view
+  }
+
+  it('writes a renamed answer under its new key only', async () => {
+    await ready()
+    await rename()
+    expect(box(/^Subject/).value).toBe('ML')
+    type(/^Topic/, 'Graphs')
+    fireEvent.blur(box(/^Topic/))
+    await waitFor(() => expect(writes()).toEqual([{ subject: 'ML', topic: 'Graphs' }]))
+  })
+
+  it('does not bring back removed answers', async () => {
+    await ready()
+    await act(async () => { await removeFieldAnswers('builtin:lecture', ['course']) })
+    type(/^Topic/, 'Graphs')
+    fireEvent.blur(box(/^Topic/))
+    await waitFor(() => expect(writes()).toEqual([{ topic: 'Graphs' }]))
+  })
+
+  it('writes nothing when unmounted after a rename', async () => {
+    const { unmount } = await ready()
+    await rename()
+    unmount()
+    await act(async () => {})
+    expect(writes()).toEqual([])
+  })
+
+  it('keeps an unsaved draft under its new key', async () => {
+    const { unmount } = await ready()
+    type(/^Course/, 'AI')
+    await rename()
+    unmount()
+    await waitFor(() => expect(writes()).toEqual([{ subject: 'AI', topic: 'Trees' }]))
+  })
+
+  it('does not restore the old key when a write in flight fails after a rename', async () => {
+    let fail!: (e: unknown) => void
+    write = () => new Promise((_, reject) => { fail = reject })
+    await ready()
+    type(/^Course/, 'AI')
+    fireEvent.blur(course())
+    await rename()
+    await act(async () => fail('no'))
+    write = async () => undefined
+    type(/^Topic/, 'Graphs')
+    fireEvent.blur(box(/^Topic/))
+    await waitFor(() => expect(writes().slice(-1)[0]).toEqual({ subject: 'ML', topic: 'Graphs' }))
   })
 })

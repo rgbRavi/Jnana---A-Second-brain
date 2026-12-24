@@ -9,6 +9,7 @@ import { X } from 'lucide-react'
 import { registerCloseFlush } from '../../core/closeGuard'
 import { getNoteFields, setNoteFields } from '../../core/templates/noteFields'
 import type { Answers, FieldValue, TemplateField } from '../../core/templates/template'
+import type { AnswerMoves } from '../../core/templates/templateStore'
 import { useNoteTemplates } from '../../hooks/useNoteTemplates'
 import { eventBus } from '../../lib/eventBus'
 import { toast } from '../../lib/toast'
@@ -27,6 +28,9 @@ export function TemplateAnswers({ noteId, notes }: { noteId: string; notes: Note
   const draftRef = useRef<Answers>({})
   const saved = useRef<Answers>({})
   const owner = useRef<string | null>(null)
+  /** Set while saved answers are being moved or removed elsewhere; nothing is written until it settles. */
+  const rewrite = useRef<Promise<Map<string, string | null>> | null>(null)
+  const rewrites = useRef(0)
 
   const display = useCallback((next: Answers) => {
     draftRef.current = next
@@ -50,15 +54,57 @@ export function TemplateAnswers({ noteId, notes }: { noteId: string; notes: Note
       // Our own writes already show; this is for the ones made elsewhere.
       if (e.noteId === noteId && !owner.current) load()
     }
+    // Also runs after unmount: the flush waits for it.
+    const reload = async (moves: Map<string, string | null>) => {
+      try {
+        const row = await getNoteFields(noteId)
+        if (!row) return
+        const next = { ...row.answers }
+        const drafts = draftRef.current
+        for (const key of new Set([...Object.keys(drafts), ...Object.keys(saved.current)])) {
+          if (drafts[key] === saved.current[key]) continue
+          const to = moves.has(key) ? moves.get(key) : key
+          if (!to) continue
+          const value = drafts[key]
+          if (value === undefined) delete next[to]
+          else next[to] = value
+        }
+        owner.current = row.templateId
+        saved.current = row.answers
+        display(next)
+      } catch {
+        owner.current = null // Better no writes than old ones.
+        toast.error("Couldn't read this note's template answers.")
+      }
+    }
+    const onRewriting = (e: { templateId: string; moves: AnswerMoves; done: Promise<boolean> }) => {
+      if (owner.current && e.templateId !== owner.current) return
+      rewrites.current++
+      const pending: Promise<Map<string, string | null>> = Promise.all([rewrite.current, e.done]).then(async ([, ok]) => {
+        const moves = new Map(ok ? e.moves : [])
+        await reload(moves)
+        if (rewrite.current === pending) rewrite.current = null
+        return moves
+      })
+      rewrite.current = pending
+    }
     eventBus.on('note:fields-changed', onChanged)
+    eventBus.on('note:fields-rewriting', onRewriting)
     return () => {
       live = false
       eventBus.off('note:fields-changed', onChanged)
+      eventBus.off('note:fields-rewriting', onRewriting)
     }
   }, [noteId, display])
 
   /** Saves one key, leaving other boxes that are still being typed in alone. */
   const commit = useCallback(async (key: string) => {
+    if (rewrite.current) {
+      const to = (await rewrite.current).get(key)
+      if (to === null) return
+      key = to ?? key
+    }
+    const version = rewrites.current
     const value = draftRef.current[key]
     const before = saved.current[key]
     if (!owner.current || value === before) return
@@ -72,8 +118,11 @@ export function TemplateAnswers({ noteId, notes }: { noteId: string; notes: Note
     try {
       await setNoteFields({ noteId, templateId: owner.current, answers: saved.current })
     } catch {
-      saved.current = put(saved.current, before)
-      display(put(draftRef.current, before))
+      // After a rewrite the old key may be gone; the reload has what's saved.
+      if (version === rewrites.current) {
+        saved.current = put(saved.current, before)
+        display(put(draftRef.current, before))
+      }
       toast.error("Couldn't save the answer.")
     }
   }, [noteId, display])
@@ -81,6 +130,7 @@ export function TemplateAnswers({ noteId, notes }: { noteId: string; notes: Note
   // A box left without blurring (a tab switched by keyboard, the window closed) still saves.
   useEffect(() => {
     const flush = async () => {
+      await rewrite.current
       for (const key of new Set([...Object.keys(draftRef.current), ...Object.keys(saved.current)])) await commit(key)
     }
     const unregister = registerCloseFlush(flush)
