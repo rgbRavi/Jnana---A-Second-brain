@@ -4,7 +4,7 @@
 // Note template types, limits, validation and the export file format.
 // Templates are data only: nothing in one is ever run.
 
-import { placeholdersIn } from './render'
+import { placeholdersIn, tableText } from './render'
 
 export type FieldType = 'text' | 'longtext' | 'number' | 'date' | 'choice' | 'note' | 'file' | 'table'
 export interface TemplateField {
@@ -113,6 +113,9 @@ export function validateTemplate(raw: unknown): TemplateResult {
   }
   const body = text(r.body)
   if (typeof r.body !== 'string' || body.length > LIMITS.body) errors.push(`The body must be text of ${LIMITS.body} characters or fewer.`)
+  for (const key of placeholdersIn(tableText(body))) {
+    if (fields.some((f) => f.key === key && f.type === 'table')) errors.push(`{{${key}}} is a table, so it can't go inside another table.`)
+  }
   if (errors.length) return { ok: false, errors }
   const kinds = Array.isArray(r.workspaceKinds) ? [...new Set(r.workspaceKinds as WorkspaceKind[])].filter((k) => WORKSPACE_KINDS.includes(k)) : []
   return {
