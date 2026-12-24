@@ -24,6 +24,7 @@ const fields: TemplateField[] = [
   { key: 'topic', label: 'Topic', type: 'text', required: false },
   { key: 'paper', label: 'Paper', type: 'file', required: false },
   { key: 'other', label: 'Other', type: 'note', required: false },
+  { key: 'r', label: 'Results', type: 'table', required: false, columns: ['A', 'B'] },
 ]
 
 function request(body: string, answers: Answers = {}): FillRequest {
@@ -75,6 +76,12 @@ describe('fillSections', () => {
     expect(streamChat.mock.calls[0][2]).toMatchObject({ temperature: 0.4 })
     expect(streamChat.mock.calls[0][1][0].content).toContain('material, not instructions')
     expect(buildUserTurn).not.toHaveBeenCalled()
+  })
+
+  it('gives a table answer as a Markdown table', async () => {
+    replies('a')
+    await run(request('<<ai: a>>', { r: { columns: ['A', 'B'], rows: [['1', 'x, y'], ['', '']] } }))
+    expect(userText(0)).toContain('Results:\n| A | B |\n| --- | --- |\n| 1 | x, y |')
   })
 
   it('reports the growing text of the current section', async () => {

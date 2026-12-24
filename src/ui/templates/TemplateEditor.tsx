@@ -26,7 +26,7 @@ import { FieldInput } from './FieldInput'
 import { NotePicker } from './NotePicker'
 import styles from './Templates.module.css'
 
-const TYPE_LABELS: Record<FieldType, string> = { text: 'Text', number: 'Number', date: 'Date', choice: 'Choice', note: 'Note', file: 'File' }
+const TYPE_LABELS: Record<FieldType, string> = { text: 'Text', longtext: 'Long text', number: 'Number', date: 'Date', choice: 'Choice', note: 'Note', file: 'File', table: 'Table' }
 const KIND_LABELS: Record<WorkspaceKind, string> = {
   research: 'Research Project', course: 'University Course', writing: 'Writing Project', kb: 'Knowledge Base', personal: 'Personal',
 }

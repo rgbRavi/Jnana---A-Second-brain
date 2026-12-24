@@ -61,6 +61,14 @@ describe('TemplateForm', () => {
     expect(create.mock.calls[1][1]).not.toHaveProperty('number')
   })
 
+  it('blocks a required table with no filled row', () => {
+    const fields: NoteTemplate['fields'] = [{ key: 'results', label: 'Results', type: 'table', required: true, columns: ['A'] }]
+    act(() => { closeTemplates(); openTemplates({ view: 'form', template: { ...template, title: '', fields } }) })
+    fireEvent.click(button())
+    expect(screen.getByRole('alert').textContent).toBe('Results is required.')
+    expect(create).not.toHaveBeenCalled()
+  })
+
   it('keeps focus in the dialog when the first field cannot autofocus', () => {
     const fields: NoteTemplate['fields'] = [{ key: 'kind', label: 'Kind', type: 'choice', required: false, options: ['a'] }]
     act(() => { closeTemplates(); openTemplates({ view: 'form', template: { ...template, fields } }) })

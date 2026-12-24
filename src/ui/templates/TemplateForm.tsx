@@ -3,6 +3,7 @@
 
 import { useRef, useState } from 'react'
 import { countSections, defaultAnswers, MAX_SECTIONS } from '../../core/templates/render'
+import { isBlank } from '../../core/templates/tableAnswer'
 import type { Answers, FieldValue, NoteTemplate, TemplateField } from '../../core/templates/template'
 import { useEscapeKey } from '../../hooks/useEscapeKey'
 import { showConfirmDialog } from '../../lib/dialog'
@@ -56,7 +57,7 @@ export function TemplateForm({ template, fields, notes, onSubmit, onBack, submit
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (busyRef.current) return
-    const empty = fields.filter((f) => f.required && String(answers[f.key] ?? '').trim() === '').map((f) => f.key)
+    const empty = fields.filter((f) => f.required && isBlank(answers[f.key])).map((f) => f.key)
     setMissing(empty)
     if (empty.length) {
       formRef.current?.querySelector<HTMLElement>(`[data-field="${empty[0]}"] :is(input, button)`)?.focus()

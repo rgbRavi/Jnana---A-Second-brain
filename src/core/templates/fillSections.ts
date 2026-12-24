@@ -9,7 +9,9 @@ import type { AiConfig } from '../../types'
 import { attachmentFromAsset, buildUserTurn } from '../ai/attachments'
 import { CHARS_PER_TOKEN } from '../ai/noteContext'
 import { streamChat } from '../ai/provider'
+import { tableToGfm } from '../table'
 import { composeSections, MAX_SECTIONS, type AiSection } from './render'
+import { answerText, isBlank, isTable, tableGrid } from './tableAnswer'
 import type { Answers, NoteTemplate } from './template'
 
 export interface FillRequest {
@@ -61,7 +63,8 @@ export async function fillSections(r: FillRequest, config: AiConfig, cb: FillCal
   if (r.sections.length > MAX_SECTIONS) warnings.push(`Only the first ${MAX_SECTIONS} AI sections were filled.`)
   const answers = r.template.fields.flatMap((f) => {
     const v = r.answers[f.key]
-    const shown = typeof v !== 'object' ? String(v ?? '') : 'noteId' in v ? v.title : v.name
+    if (isTable(v)) return isBlank(v) ? [] : [`${f.label}:\n${tableToGfm(tableGrid(v))}`]
+    const shown = v === undefined ? '' : answerText(v)
     return shown ? [`${f.label}: ${shown}`] : []
   }).join('\n')
   const results: (string | undefined)[] = r.sections.map(() => undefined)

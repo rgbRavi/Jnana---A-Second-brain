@@ -6,6 +6,7 @@
 
 import { formatDate } from '../dateFormat'
 import { classifyFile } from '../media/classify'
+import { isTable } from './tableAnswer'
 import type { Answers, FieldValue, NoteTemplate, TemplateField } from './template'
 
 // `\{{`, or `{{key}}` / `{{key.name}}` / `{{key:format}}`.
@@ -92,6 +93,7 @@ function localDate(ymd: string): Date | null {
 const bare = (name: string) => name.replace(/\.[^.]+$/, '')
 
 function printValue(value: FieldValue, field: TemplateField, inTitle: boolean, wantName: boolean, format: string | undefined): string {
+  if (isTable(value)) return ''
   if (typeof value === 'object') {
     if ('noteId' in value) return inTitle || wantName ? value.title : `[[${value.title}]]`
     if (inTitle || wantName) return bare(value.name)

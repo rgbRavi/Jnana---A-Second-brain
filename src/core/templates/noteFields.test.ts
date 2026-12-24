@@ -7,7 +7,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 
 import { invoke } from '@tauri-apps/api/core'
 import { eventBus } from '../../lib/eventBus'
-import { getNoteFields, setNoteFields } from './noteFields'
+import { exportFields, getNoteFields, setNoteFields } from './noteFields'
 
 describe('noteFields', () => {
   it('emits only after the write resolves', async () => {
@@ -25,6 +25,10 @@ describe('noteFields', () => {
     expect(heard).toHaveBeenCalledTimes(1)
     eventBus.off('note:fields-changed', heard)
   })
+
+  it('exports a table as CSV and leaves a blank one out', () =>
+    expect(exportFields({ noteId: 'n', templateId: 't', answers: { r: { columns: ['A', 'B'], rows: [['1', 'x, y']] }, e: { columns: ['A'], rows: [] }, l: 'a\nb' } }, () => undefined).values)
+      .toEqual([['r', 'A,B\n1,"x, y"'], ['l', 'a\nb']]))
 
   it('treats unreadable answers as none', async () => {
     vi.mocked(invoke).mockResolvedValue({ noteId: 'n', templateId: 't', answers: null })

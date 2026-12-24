@@ -6,14 +6,15 @@
 
 import { placeholdersIn } from './render'
 
-export type FieldType = 'text' | 'number' | 'date' | 'choice' | 'note' | 'file'
+export type FieldType = 'text' | 'longtext' | 'number' | 'date' | 'choice' | 'note' | 'file' | 'table'
 export interface TemplateField {
   key: string
   label: string
   type: FieldType
   required: boolean
   options?: string[] // choice only
-  default?: string // text, number, date ('today' or YYYY-MM-DD), choice (one of options)
+  default?: string // text, long text, number, date ('today' or YYYY-MM-DD), choice (one of options)
+  columns?: string[] // table only
 }
 export type WorkspaceKind = 'research' | 'course' | 'writing' | 'kb' | 'personal'
 export interface NoteTemplate {
@@ -28,13 +29,14 @@ export interface NoteTemplate {
   body: string
   workspaceKinds?: WorkspaceKind[]
 }
+export interface TableAnswer { columns: string[]; rows: string[][] }
 /** An unanswered field is absent from `Answers`. */
-export type FieldValue = string | number | { noteId: string; title: string } | { file: string; name: string }
+export type FieldValue = string | number | { noteId: string; title: string } | { file: string; name: string } | TableAnswer
 export type Answers = Record<string, FieldValue>
 export type TemplateResult = { ok: true; template: NoteTemplate } | { ok: false; errors: string[] }
 
-export const LIMITS = { name: 60, description: 200, fields: 20, label: 60, options: 50, option: 80, title: 300, body: 50_000, answer: 5000 }
-export const FIELD_TYPES: FieldType[] = ['text', 'number', 'date', 'choice', 'note', 'file']
+export const LIMITS = { name: 60, description: 200, fields: 20, label: 60, options: 50, option: 80, title: 300, body: 50_000, answer: 5000, longAnswer: 20_000, columns: 12, column: 60, rows: 200, cell: 1000 }
+export const FIELD_TYPES: FieldType[] = ['text', 'longtext', 'number', 'date', 'choice', 'note', 'file', 'table']
 export const WORKSPACE_KINDS: WorkspaceKind[] = ['research', 'course', 'writing', 'kb', 'personal']
 export const RESERVED_KEYS = ['title', 'date', 'time', 'cursor', 'created', 'updated', 'tags', 'workspaces', 'id', 'template']
 export const KEY_PATTERN = /^[a-z][a-z0-9_]{0,39}$/
@@ -46,7 +48,7 @@ function defaultProblem(type: FieldType, value: string, options: string[]): bool
   if (type === 'number') return !Number.isFinite(Number(value))
   if (type === 'date') return value !== 'today' && !/^\d{4}-\d{2}-\d{2}$/.test(value)
   if (type === 'choice') return !options.includes(value)
-  return value.length > LIMITS.answer
+  return value.length > (type === 'longtext' ? LIMITS.longAnswer : LIMITS.answer)
 }
 
 function validateField(raw: unknown, index: number, taken: Set<string>, errors: string[]): TemplateField {
@@ -72,8 +74,15 @@ function validateField(raw: unknown, index: number, taken: Set<string>, errors: 
     }
     field.options = options
   }
+  if (type === 'table') {
+    const columns = Array.isArray(r.columns) ? [...new Set(r.columns.map((c) => text(c).trim()))] : []
+    if (!columns.length || columns.length > LIMITS.columns || columns.some((c) => !c || c.length > LIMITS.column)) {
+      errors.push(`${name}: give 1 to ${LIMITS.columns} columns of 1 to ${LIMITS.column} characters.`)
+    }
+    field.columns = columns
+  }
   const def = typeof r.default === 'number' ? String(r.default) : text(r.default)
-  if (def && type !== 'note' && type !== 'file') {
+  if (def && type !== 'note' && type !== 'file' && type !== 'table') {
     if (defaultProblem(type, def, field.options ?? [])) errors.push(`${name}: the default value doesn't fit the field.`)
     field.default = def
   }
@@ -98,6 +107,10 @@ export function validateTemplate(raw: unknown): TemplateResult {
   const title = text(r.title)
   if (typeof r.title !== 'string' || title.length > LIMITS.title) errors.push(`The title must be text of ${LIMITS.title} characters or fewer.`)
   else if (placeholdersIn(title).includes('title')) errors.push("The title can't use {{title}}.")
+  for (const key of placeholdersIn(title)) {
+    const type = fields.find((f) => f.key === key)?.type
+    if (type === 'longtext' || type === 'table') errors.push(`{{${key}}} is ${type === 'table' ? 'a table' : 'long text'}, so it can't be used in the title.`)
+  }
   const body = text(r.body)
   if (typeof r.body !== 'string' || body.length > LIMITS.body) errors.push(`The body must be text of ${LIMITS.body} characters or fewer.`)
   if (errors.length) return { ok: false, errors }

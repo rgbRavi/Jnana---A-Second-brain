@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { registerCloseFlush } from '../../core/closeGuard'
 import { getNoteFields, setNoteFields } from '../../core/templates/noteFields'
+import { answerText } from '../../core/templates/tableAnswer'
 import type { Answers, FieldValue, TemplateField } from '../../core/templates/template'
 import type { AnswerMoves } from '../../core/templates/templateStore'
 import { useNoteTemplates } from '../../hooks/useNoteTemplates'
@@ -17,8 +18,6 @@ import type { Note } from '../../types'
 import { FieldInput } from '../templates/FieldInput'
 import fieldStyles from '../templates/Templates.module.css'
 import styles from './RightRail.module.css'
-
-const show = (v: FieldValue) => (typeof v !== 'object' ? String(v) : 'title' in v ? v.title : v.name)
 
 export function TemplateAnswers({ noteId, notes }: { noteId: string; notes: Note[] }) {
   const templates = useNoteTemplates()
@@ -187,7 +186,7 @@ export function TemplateAnswers({ noteId, notes }: { noteId: string; notes: Note
                   onBlur={() => void commit(key)}
                 />
               )
-              : <span id={`answer-${key}`} className={fieldStyles.chosenName}>{show(value)}</span>}
+              : <span id={`answer-${key}`} className={fieldStyles.chosenName}>{answerText(value)}</span>}
             {template && remove(key)}
           </div>
         )
