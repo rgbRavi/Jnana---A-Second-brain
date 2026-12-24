@@ -14,6 +14,8 @@
 // Also plugin-listen-only: `note:created { id }`, `note:restored { id }`,
 // `note:favourited { noteId, on }`, `note:tagged { id, tags }` (user tags),
 // `quiz:completed { total, max }` (once, when the last question gets a mark).
+// `note:fields-changed { noteId }`: a note's template answers were written
+// (plugins can listen, never emit).
 // The labelled set motion plugins can claim lives in lib/motion/moments.ts.
 import { logEvent, isLogLevelEnabled } from './logger'
 
@@ -71,6 +73,7 @@ const PLUGIN_BLOCKED_EVENTS = new Set([
   'note:trashing', 'composer:saving', 'route:changed',
   'note:created', 'note:restored', 'note:favourited', 'note:tagged', 'quiz:completed',
   'vault:switched', 'workspace:scoped', 'pane:opened',
+  'note:fields-changed',
 ])
 
 /**
