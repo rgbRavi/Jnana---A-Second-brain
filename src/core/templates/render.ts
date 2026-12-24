@@ -39,7 +39,10 @@ function splitSections(source: string): { text: string; ai: boolean }[] {
   return parts
 }
 
-export const countSections = (text: string): number => splitSections(text).filter((p) => p.ai).length
+/** The instructions as written, in order. */
+export const rawSections = (body: string): string[] => splitSections(body.replace(/\r\n/g, '\n')).flatMap((p) => (p.ai ? [p.text] : []))
+
+export const countSections = (text: string): number => rawSections(text).length
 
 /** undefined keeps the UNFILLED line; '' empties the section. */
 export function composeSections(body: string, sections: AiSection[], results: (string | undefined)[], caret: number | null): { body: string; caret: number | null } {

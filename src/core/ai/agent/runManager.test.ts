@@ -64,6 +64,7 @@ import { agentFingerprint } from './agentDefinition'
 import { registerContext, type ContextRun } from './contextRegistry'
 import { registerNoteType, unregisterNoteType } from '../../../lib/noteTypes'
 import type { AgentDefinition } from './agents'
+import { loadTemplates } from '../../templates/templateStore'
 import { __resetRunManagerForTests, answerAsk, cancelRun, cancelRunsForConversation, discardRun, forgetRun, getRuns, initRunManager, isRateLimited, isRunActive, launchRun, resumeRun, runDepth, runsAtOnce, undoRunFile } from './runManager'
 import { makeStagedNoteTool, type StagedNoteTarget } from './stagedNoteTool'
 
@@ -1087,5 +1088,40 @@ describe('context', () => {
     expect(signal!.aborted).toBe(true)
     expect(getRuns()[0]).toMatchObject({ status: 'cancelled', prompt: 'go' })
     expect(m.runAgent).not.toHaveBeenCalled()
+  })
+})
+
+describe('runManager with a template', () => {
+  const agent = (template: string, tools = ['create_note']): AgentDefinition =>
+    ({ id: 'user:t', version: 1, source: 'user', name: 'T', icon: 'Bot', description: '', instructions: 'x', tools, scope: 'none', outputs: [], runs: ['background'], limits: { maxSteps: 5 }, template })
+  const row = { id: 'user:late', definition: JSON.stringify({ name: 'Late', fields: [], title: 'L', body: 'b' }), createdAt: 1, updatedAt: 1 }
+  const templates = (rows: unknown[]) => vi.mocked(ipc).mockImplementation(async (cmd) => (cmd === 'list_note_templates' ? rows : undefined))
+  afterEach(() => vi.mocked(ipc).mockReset().mockResolvedValue(undefined))
+  const launch = async (def: AgentDefinition) => {
+    await saveUserAgent(def)
+    await launchRun(def.id, 'p', 'v', C)
+    await flush()
+    return getRuns()[0]
+  }
+
+  it('fails before the model when the template was deleted', async () => {
+    templates([])
+    expect(await launch(agent('user:gone'))).toMatchObject({ status: 'failed', error: "The template this agent uses was deleted. Pick another one in the agent's settings." })
+    expect(m.runAgent).not.toHaveBeenCalled()
+  })
+
+  it('looks again after loading the templates', async () => {
+    templates([row])
+    expect((await launch(agent('user:late'))).status).toBe('done')
+    expect((targetRef.v as StagedNoteTarget).template?.at.name).toBe('Late')
+    // the same content loaded again is not a change
+    await loadTemplates()
+    const t = (targetRef.v as StagedNoteTarget).template!
+    expect(t.get()).toBe(t.at)
+  })
+
+  it('runs an agent that makes no notes, dangling template or not', async () => {
+    templates([])
+    expect((await launch(agent('user:gone', ['test.open']))).status).toBe('done')
   })
 })

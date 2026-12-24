@@ -9,6 +9,7 @@ import { makeStagedNoteTool, backgroundTools } from './backgroundTools'
 import { KNOWLEDGE_BASE_CREATOR, agentById, estimateRunTokens } from './agents'
 import { registerTool, type ToolEnv } from './toolRegistry'
 import { createStagedNote } from '../../agentRuns'
+import type { NoteTemplate } from '../../templates/template'
 
 vi.mock('../../agentRuns', () => ({ createStagedNote: vi.fn() }))
 
@@ -123,4 +124,55 @@ describe('agents helpers', () => {
     expect(estimateRunTokens(KNOWLEDGE_BASE_CREATOR)).toBe(40 * 6000)
     expect(estimateRunTokens({ ...KNOWLEDGE_BASE_CREATOR, context: ['a', 'b'] })).toBe(40 * (6000 + 2 * 4000))
   })
+})
+
+describe('makeStagedNoteTool with a template', () => {
+  const template: NoteTemplate = {
+    id: 'user:1', version: 1, source: 'user', name: 'Concept', icon: 'x', description: '',
+    fields: [{ key: 'concept', label: 'Concept', type: 'text', required: true }, { key: 'after', label: 'After', type: 'note', required: false }],
+    title: '{{concept}}', body: `{{after}}\n{{cursor}}\n${'x'.repeat(3000)}`,
+  }
+  const make = (get: () => NoteTemplate | undefined = () => template) =>
+    makeStagedNoteTool({ ...target(), template: { get, at: template } })
+  const empty = { notes: [] } as unknown as ToolContext
+
+  it('takes its parameters from the template and keeps the answers', async () => {
+    vi.mocked(createStagedNote).mockResolvedValue({ id: 'n9', title: 'Heat' } as Note)
+    const tool = make()
+    expect(Object.keys((tool.def.parameters as { properties: object }).properties)).toEqual(['concept', 'after', 'main_text', 'title', 'tags'])
+    expect(tool.def.description).toContain('Notes follow the template "Concept". Its outline:\n{{after}}')
+    expect(tool.def.description.length).toBeLessThan(2200)
+    expect(await tool.run({ concept: 'Heat', tags: ['a'] }, empty)).toMatch(/^Created "Heat" for review/)
+    const call = vi.mocked(createStagedNote).mock.calls[0]
+    expect(call.slice(0, 2)).toEqual(['f', 'Heat'])
+    expect(call.slice(3)).toEqual([['a'], undefined, { templateId: 'user:1', answers: { concept: 'Heat' } }])
+    // a note made earlier in this run can be the answer to a note field
+    expect(await tool.run({ concept: 'Work', after: 'heat' }, empty)).toMatch(/^Created/)
+    expect(vi.mocked(createStagedNote).mock.calls[1][5]).toMatchObject({ answers: { after: { noteId: 'n9', title: 'Heat' } } })
+  })
+
+  it('reports a problem without counting a note', async () => {
+    expect(await make().run({}, empty)).toBe('Not created: concept is required.')
+    expect(createStagedNote).not.toHaveBeenCalled()
+    expect(onCreated).not.toHaveBeenCalled()
+  })
+
+  it('ends the run when the template was changed, even while the folder is made', async () => {
+    await expect(make(() => ({ ...template })).run({ concept: 'Heat' }, empty)).rejects.toBeInstanceOf(FatalToolError)
+    let now = template
+    const tool = makeStagedNoteTool({ ...target(), folder: async () => { now = { ...template }; return 'f' }, template: { get: () => now, at: template } })
+    await expect(tool.run({ concept: 'Heat' }, empty)).rejects.toThrow('The template was changed while this agent was running. Run it again.')
+    expect(createStagedNote).not.toHaveBeenCalled()
+  })
+
+  it('is as before without a template', () =>
+    expect(makeStagedNoteTool(target()).def).toEqual({
+      name: 'create_note',
+      description: 'Write a new note into the review folder for the user to review.',
+      parameters: {
+        type: 'object',
+        properties: { title: { type: 'string' }, content: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } } },
+        required: ['title', 'content'],
+      },
+    }))
 })
