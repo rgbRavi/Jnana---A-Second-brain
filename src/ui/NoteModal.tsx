@@ -18,6 +18,7 @@ import { setNoteProgress } from '../core/notes'
 import { useNotesContext } from '../context/NotesContext'
 import { ComposerSuggestions } from './ai/ComposerSuggestions'
 import { eventBus } from '../lib/eventBus'
+import { noteOpened } from '../lib/activeNote'
 import { toast } from '../lib/toast'
 import { log } from '../lib/logger'
 
@@ -86,6 +87,11 @@ export function NoteModal({ note, isOpen, onClose, onUpdate, onUpdateTags, trash
     if (isOpen && !readOnly) {
       fetchFavourites().then(ids => setIsFavourite(ids.includes(note.id)))
     }
+  }, [note.id, isOpen, readOnly])
+
+  useEffect(() => {
+    if (isOpen && !readOnly) noteOpened(note)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [note.id, isOpen, readOnly])
 
   useEffect(() => {

@@ -7,6 +7,8 @@ import { showConfirmDialog } from '../../lib/dialog'
 import { toast } from '../../lib/toast'
 import { useEscapeKey } from '../../hooks/useEscapeKey'
 import type { AiPreset, PresetKind } from '../../types'
+import { useAgents } from '../../hooks/useAgents'
+import { SettingToggle } from '../settings/SettingControls'
 import { listPresets, savePreset, deletePreset, newPreset } from '../../core/aiWorkspace'
 import styles from './Ai.module.css'
 
@@ -100,6 +102,7 @@ export function PresetManager({ onClose, onChanged }: { onClose: () => void; onC
   const [kind, setKind] = useState<PresetKind>('style')
   const [items, setItems] = useState<AiPreset[]>([])
   const [editing, setEditing] = useState<AiPreset | null>(null)
+  const agents = useAgents()
   // Esc / backdrop close the manager, but not mid-edit — that would drop the draft.
   const dismiss = () => {
     if (!editing) onClose()
@@ -211,6 +214,22 @@ export function PresetManager({ onClose, onChanged }: { onClose: () => void; onC
               value={editing.body}
               onChange={(e) => setEditing({ ...editing, body: e.target.value })}
             />
+            {kind === 'skill' && agents.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-2)' }}>Agents this skill may start</span>
+                {agents.map((a) => (
+                  <SettingToggle
+                    key={a.id}
+                    label={a.name}
+                    checked={(editing.agents ?? []).includes(a.id)}
+                    onChange={(on) => {
+                      const cur = editing.agents ?? []
+                      setEditing({ ...editing, agents: on ? [...cur, a.id] : cur.filter((x) => x !== a.id) })
+                    }}
+                  />
+                ))}
+              </div>
+            )}
             <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
               <button style={pill} onClick={() => setEditing(null)}>Cancel</button>
               <button

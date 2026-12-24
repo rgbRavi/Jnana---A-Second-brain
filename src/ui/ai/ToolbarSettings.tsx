@@ -9,7 +9,7 @@ import { SettingButton } from '../settings/SettingLayout'
 import styles from './AiSettings.module.css'
 
 const LABEL: Record<ToolbarItem, string> = {
-  preset: 'Saved setup switcher', attach: 'Attach', capabilities: 'Capabilities', more: 'More', focused: 'Focused actions',
+  preset: 'Saved setup switcher', attach: 'Attach', capabilities: 'Capabilities', more: 'More', agents: 'Agents', focused: 'Focused actions',
 }
 
 /** What each control holds — the chat shows these as icon menus, so the names alone don't say. */
@@ -17,7 +17,8 @@ const WHAT: Record<ToolbarItem, string> = {
   preset: 'switch between your saved chat setups',
   attach: 'add files or images to a message',
   capabilities: 'reply style, skills and this chat’s instructions',
-  more: 'thinking, deep research, agent and web search',
+  more: 'thinking, deep research, Edit notes and web search',
+  agents: 'run an agent, make a new one, or open the Agents panel',
   focused: 'Analyze, Ask or Quiz using only your notes',
 }
 

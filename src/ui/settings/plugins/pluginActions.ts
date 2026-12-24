@@ -55,8 +55,6 @@ export async function upgradePlugin(
     if (widened && !(await confirmPluginInstall(pkg))) return 'skipped'
     stage = 'install'
     const info = await installPlugin(pkg.consentToken)
-    // Swap only now: loadInstalledPlugin is a no-op while the old one is registered.
-    if (pluginRegistry.isRegistered(info.id)) pluginRegistry.unregister(info.id)
     const ok = await loadInstalledPlugin(info)
     const verb = previous ? 'Updated' : 'Installed'
     toast.success(

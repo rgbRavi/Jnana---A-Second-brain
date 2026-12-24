@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-use crate::db::{assets_dir, DbState};
+use crate::db::{check_outside, data_dir, DbState};
 use serde::Serialize;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -38,10 +38,16 @@ pub fn import_media(
     file_path: String,
     _note_id: String,
 ) -> Result<String, String> {
-    let source = Path::new(&file_path);
+    import_from(&data_dir(), &file_path)
+}
+
+/// `data` is Jnana's data folder: nothing in it (database, keys) may be copied out as media.
+fn import_from(data: &Path, file_path: &str) -> Result<String, String> {
+    let source = Path::new(file_path);
     if !source.exists() {
         return Err(format!("File does not exist: {}", file_path));
     }
+    check_outside(data, source)?;
 
     // Sanitise the extension before interpolating it into the filename — the same
     // way save_asset/import_file do. Not currently exploitable (the name is a UUID),
@@ -56,7 +62,7 @@ pub fn import_media(
     let uuid = uuid::Uuid::new_v4().to_string();
     let filename = if ext.is_empty() { uuid } else { format!("{}.{}", uuid, ext) };
 
-    let dir = assets_dir();
+    let dir = data.join("assets");
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("Failed to create assets dir: {}", e))?;
 
@@ -298,6 +304,22 @@ pub fn get_media_types(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nothing_is_imported_from_the_data_folder() {
+        let root = std::env::temp_dir().join(format!("jnana-import-{}", uuid::Uuid::new_v4()));
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        for p in [data.join("agent_tools.json"), root.join("a.txt")] {
+            std::fs::write(p, "x").unwrap();
+        }
+        let import = |p: std::path::PathBuf| import_from(&data, &p.to_string_lossy());
+        assert_eq!(import(data.join("agent_tools.json")), Err(crate::db::DATA_FOLDER.to_string()));
+        assert!(!data.join("assets").exists());
+        let name = import(root.join("a.txt")).unwrap();
+        assert!(data.join("assets").join(name).is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     /// A GUI app often doesn't inherit the shell PATH (macOS apps opened from
     /// Finder never see Homebrew; the Windows installer doesn't add LibreOffice

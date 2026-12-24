@@ -3,7 +3,8 @@
 
 // src/core/ai/agent/run.ts
 import { chatWithTools, type AgentMessage } from '../provider'
-import { FatalToolError, NATIVE_TOOLS, type AgentTool, type ProposedAction, type ToolContext } from './tools'
+import { FatalToolError, type AgentTool, type ProposedAction, type ToolContext } from './tools'
+import { buildTools } from './toolRegistry'
 import type { AiConfig, Note } from '../../../types'
 
 export interface AgentStep {
@@ -64,7 +65,7 @@ export async function runAgent(
     onCheckpoint?: (messages: AgentMessage[]) => void
   } = {},
 ): Promise<AgentRunResult> {
-  const tools = [...(opts.tools ?? NATIVE_TOOLS), ...(opts.extraTools ?? [])]
+  const tools = [...(opts.tools ?? buildTools('all', { mode: 'chat', config })), ...(opts.extraTools ?? [])]
   const maxSteps = opts.maxSteps ?? 8
   const byName = new Map(tools.map((t) => [t.def.name, t]))
   const toolDefs = tools.map((t) => t.def)

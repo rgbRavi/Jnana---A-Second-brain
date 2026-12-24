@@ -24,12 +24,14 @@ use commands::embeddings::*;
 use commands::export::*;
 use commands::folders::*;
 use commands::fonts::*;
+use commands::launch::*;
 use commands::media::*;
 use commands::media_layout::*;
 use commands::notes::*;
 use commands::plugins::*;
 use commands::plugin_loader::*;
 use commands::themes::*;
+use commands::user_tools::*;
 use commands::vaults::*;
 use commands::web::*;
 use commands::web_search::*;
@@ -190,6 +192,9 @@ fn main() {
         .manage(AiState(Mutex::new(load_config_from_disk())))
         // Cancellation flags for in-flight streaming chat requests.
         .manage(StreamCancels::default())
+        // Form-made agent tools: keys and allowed programs, and the calls now running.
+        .manage(ToolFileState(Mutex::new(load_tool_file(&db::data_dir()))))
+        .manage(ToolCalls::default())
         // Initialize the database after the logger is installed so migrations and
         // any staged restore-swap are logged. Shared with all commands via state.
         .setup(move |app| {
@@ -239,6 +244,7 @@ fn main() {
                     std::process::exit(1);
                 }
             }
+            std::thread::spawn(prune_file_backups);
             #[cfg(target_os = "linux")]
             {
                 if let Some(e) = &media_error {
@@ -425,6 +431,9 @@ fn main() {
             create_review_folder,
             create_staged_note,
             list_staged_notes,
+            create_staged_item,
+            list_staged_items,
+            delete_staged_item,
             approve_review_folder,
             discard_staged_note,
             discard_review_folder,
@@ -433,6 +442,29 @@ fn main() {
             list_agent_runs,
             delete_agent_run,
             mark_interrupted_runs,
+            list_agents,
+            save_agent,
+            delete_agent,
+            list_agent_permissions,
+            set_agent_permissions,
+            list_user_tools,
+            save_user_tool,
+            delete_user_tool,
+            set_user_tool_key,
+            run_user_tool,
+            preview_user_tool,
+            stop_user_tool,
+            resolve_program,
+            set_conversation_agent,
+            list_apps,
+            resolve_open_path,
+            resolve_app_path,
+            open_app,
+            open_path,
+            resolve_save_path,
+            save_file,
+            undo_saved_file,
+            delete_file_backups,
             list_vaults,
             save_vault,
             delete_vault,

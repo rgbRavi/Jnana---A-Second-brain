@@ -6,7 +6,11 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { eventBus } from "./lib/eventBus";
 import { log, logEvent } from "./lib/logger";
 import { purgeExpiredTrash } from "./core/notes";
+import { requestChatAction } from "./hooks/useChatHistory";
+import { goToAiMode } from "./hooks/aiNav";
 import { initRunManager } from "./core/ai/agent/runManager";
+import { loadAgents } from "./core/ai/agent/agentStore";
+import { loadUserTools } from "./core/ai/agent/userTools";
 import { runReviewSweep } from "./core/agentRuns";
 import { installCloseGuard } from "./core/closeGuard";
 import { foldLegacyRulesOnce } from "./core/aiRules";
@@ -18,6 +22,9 @@ import { FileExplorer } from "./ui/folders/FileExplorer";
 import { RightRail } from "./ui/rail/RightRail";
 import { Toaster } from "./ui/Toaster";
 import { DialogHost } from "./ui/DialogHost";
+import { AgentEditorHost } from "./ui/agents/AgentEditor";
+import { ToolEditorHost } from "./ui/agents/ToolEditor";
+import { installAutoStart } from "./ui/agents/autoStart";
 import { CommandPalette } from "./ui/CommandPalette";
 import { PdfRefViewerHost } from "./ui/PdfRefViewerHost";
 import { PluginWidgetHost } from "./ui/PluginWidgetHost";
@@ -119,10 +126,14 @@ function AppInner() {
     // Agent runs: mark stale runs interrupted, then expire review folders at launch and daily.
     useEffect(() => {
         void initRunManager().catch((e) => log.error('Agent run manager init failed', e))
+        void loadAgents().catch((e) => log.error("Agent store load failed", e))
+        void loadUserTools().catch((e) => log.error("Tool store load failed", e))
         void runReviewSweep()
         const t = window.setInterval(() => void runReviewSweep(), 86_400_000)
         return () => window.clearInterval(t)
     }, [])
+    // Agents that start when something happens.
+    useEffect(() => installAutoStart(), [])
     // Flush pending autosaves before the window closes (see core/closeGuard).
     useEffect(() => installCloseGuard(), [])
     // zoomHotkeysEnabled (tauri.conf.json) is what lets trackpad pinch reach the
@@ -241,6 +252,22 @@ function AppInner() {
         eventBus.on('settings:reveal', handler)
         return () => eventBus.off('settings:reveal', handler)
     }, [navigate])
+    // "Open chat" on an agent-run finish toast: load that chat in the AI view.
+    useEffect(() => {
+        const handler = (e: { conversationId: string }) => {
+            requestChatAction('chat', { type: 'load', id: e.conversationId })
+            goToAiMode('chat')
+            navigate('/ai')
+        }
+        eventBus.on('agent:openChat', handler)
+        return () => eventBus.off('agent:openChat', handler)
+    }, [navigate])
+    // Navigate from somewhere with no router (see startAgentFrom).
+    useEffect(() => {
+        const handler = ({ path }: { path: string }) => navigate(path)
+        eventBus.on('app:navigate', handler)
+        return () => eventBus.off('app:navigate', handler)
+    }, [navigate])
     // Materialize a pseudo-note when a missing `[[wikilink]]` is clicked (read/
     // edit mode). The graph handles its own pseudo-node clicks locally.
     useEffect(() => {
@@ -293,6 +320,8 @@ function AppInner() {
             <Tooltip />
             <Toaster />
             <DialogHost />
+            <AgentEditorHost />
+            <ToolEditorHost />
             <ThemeStudioOverlay />
             <OnboardingOverlay />
         </div>

@@ -5,6 +5,7 @@ import type { Note } from '../types'
 import type { MenuItem } from './ContextMenu'
 import { pluginNoteMenuItems } from './pluginNoteMenu'
 import { eventBus } from '../lib/eventBus'
+import { startAgentFrom } from './agents/startAgentFrom'
 import { splitWorkingBeside } from '../views/notes/working/useWorkingLayout'
 
 /** Minimal note shape: callers that only know an id (a tab) or hold a graph node can pass it. */
@@ -58,6 +59,7 @@ export function noteMenuItems(note: NoteMenuTarget, opts: NoteMenuOpts = {}): Me
   if (opts.onRename) items.push({ label: 'Rename', separator: items.length > 0, onClick: opts.onRename })
   if (opts.onRemoveFromFolder) items.push({ label: 'Remove from folder', onClick: opts.onRemoveFromFolder })
   if (opts.extra) items.push(...opts.extra)
+  items.push({ label: 'Run an agent…', onClick: () => void startAgentFrom({ kind: 'note', noteId: note.id }) })
   items.push(...pluginNoteMenuItems(note.id))
   if (opts.onDelete) items.push({ label: 'Delete note', danger: true, separator: true, onClick: opts.onDelete })
   return items

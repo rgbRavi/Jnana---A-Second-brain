@@ -1,0 +1,12 @@
+{
+  "id": "com.jnana.sample-agent",
+  "name": "Sample Agent",
+  "version": "1.0.0",
+  "description": "A sandboxed plugin that adds an agent, two tools and an output to Jnana's AI.",
+  "author": "Jnana Project",
+  "main": "src/index.js",
+  "minAppVersion": "0.1.0",
+  "runtime": "worker",
+  "homepage": "https://github.com/rgbRavi/Jnana---A-Second-brain",
+  "permissions": ["ai", "notes"]
+}

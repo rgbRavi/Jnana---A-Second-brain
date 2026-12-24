@@ -25,6 +25,13 @@ describe('WhatAiSees', () => {
     expect(items[1].textContent).toContain('Not used in Agent mode.')
   })
 
+  it('a layer with text can be expanded to read it', () => {
+    render(<WhatAiSees layers={[{ key: 'app', label: "Jnana's note", description: 'd', active: true, text: 'You are the AI assistant inside Jnana.' }]} />)
+    fireEvent.click(screen.getByRole('button', { name: 'What the AI sees' }))
+    expect(screen.getByText('Show the text')).toBeTruthy()
+    expect(screen.getByText('You are the AI assistant inside Jnana.')).toBeTruthy()
+  })
+
   it('closes on Escape and on outside click', () => {
     render(<WhatAiSees layers={layers} />)
     const btn = screen.getByRole('button', { name: 'What the AI sees' })

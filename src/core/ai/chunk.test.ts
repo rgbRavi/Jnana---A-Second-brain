@@ -120,7 +120,8 @@ describe('saved quizzes and grounding', () => {
     kind: 'quiz',
   })
   beforeAll(() => {
-    quizPlugin.init?.({ log: undefined, registerNoteType } as never)
+    const ai = { registerTool() {}, registerOutput() {}, registerTrigger() {} }
+    quizPlugin.init?.({ log: undefined, registerNoteType, ai } as never)
   })
   afterAll(() => unregisterNoteType('quiz'))
 

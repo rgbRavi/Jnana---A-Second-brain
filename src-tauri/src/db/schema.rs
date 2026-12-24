@@ -32,6 +32,11 @@ const MIGRATIONS: &[(i32, fn(&Connection) -> Result<()>)] = &[
     (23, migrate_v23),
     (24, migrate_v24),
     (25, migrate_v25),
+    (26, migrate_v26),
+    (27, migrate_v27),
+    (28, migrate_v28),
+    (29, migrate_v29),
+    (30, migrate_v30),
 ];
 
 /// Stable id of the auto-seeded default vault (migrate_v14). Existing notes and
@@ -43,7 +48,7 @@ pub const DEFAULT_VAULT_ID: &str = "vault-default";
 /// `MIGRATIONS` via a `debug_assert` in `run_migrations`, and used by `init_db` to
 /// decide whether an existing DB is about to be upgraded (and so should be
 /// snapshotted first). Bump this when you add a `migrate_vN`.
-pub const LATEST_VERSION: i32 = 25;
+pub const LATEST_VERSION: i32 = 30;
 
 /// Run all pending migrations in order.
 /// This is safe to call on every app launch — it only applies new migrations.
@@ -776,6 +781,96 @@ fn migrate_v25(conn: &Connection) -> Result<()> {
     )
 }
 
+/// V26: agents in chats. Conversations remember the agent that started them; runs link
+/// back to their chat and carry skills; skills can be attached to agents; user-defined
+/// agents and their tool grants (keyed by a fingerprint) get their own tables.
+fn migrate_v26(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "ALTER TABLE conversations ADD COLUMN agent_id TEXT;
+        ALTER TABLE conversations ADD COLUMN agent_source TEXT;
+        ALTER TABLE conversations ADD COLUMN agent_source_ref TEXT;
+        ALTER TABLE agent_runs ADD COLUMN conversation_id TEXT;
+        ALTER TABLE agent_runs ADD COLUMN skill_ids TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE ai_presets ADD COLUMN agents TEXT NOT NULL DEFAULT '[]';
+        CREATE TABLE ai_agents (
+            id TEXT PRIMARY KEY,
+            definition TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE agent_grants (
+            agent_id TEXT PRIMARY KEY,
+            fingerprint TEXT NOT NULL,
+            granted_at INTEGER NOT NULL
+        );
+        CREATE INDEX idx_agent_runs_conversation ON agent_runs(conversation_id);
+        INSERT INTO schema_version VALUES (26);",
+    )
+}
+
+/// V27: per-agent permission rows replace `agent_grants`. Every old grant becomes the
+/// agent's "Run without asking" row (same fingerprint, so it stays valid). Runs gain
+/// a parent link and a "someone waited on this" flag for agent-starts-agent.
+fn migrate_v27(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE agent_permissions (
+            agent_id TEXT NOT NULL,
+            permission_id TEXT NOT NULL,
+            target TEXT NOT NULL,
+            label TEXT NOT NULL DEFAULT '',
+            decision TEXT NOT NULL CHECK(decision IN ('ask','allow','refuse')),
+            fingerprint TEXT NOT NULL,
+            PRIMARY KEY (agent_id, permission_id, target)
+        );
+        INSERT INTO agent_permissions (agent_id, permission_id, target, label, decision, fingerprint)
+            SELECT agent_id, 'jnana.runWithoutAsking', '*', '', 'allow', fingerprint FROM agent_grants;
+        DROP TABLE agent_grants;
+        ALTER TABLE agent_runs ADD COLUMN parent_run_id TEXT;
+        ALTER TABLE agent_runs ADD COLUMN waited_on INTEGER NOT NULL DEFAULT 0;
+        INSERT INTO schema_version VALUES (27);",
+    )
+}
+
+/// V28: a run's hand-off depth (1 = started by a person), stored at launch so it survives
+/// discarding the run's parent. Older rows read as 1; the app also walks the parent chain.
+fn migrate_v28(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "ALTER TABLE agent_runs ADD COLUMN depth INTEGER NOT NULL DEFAULT 1;
+        INSERT INTO schema_version VALUES (28);",
+    )
+}
+
+/// V29: staged items — non-note agent output (flashcard decks, canvases…) held in a review
+/// folder until approved. `payload` is JSON owned by the frontend.
+fn migrate_v29(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE staged_items (
+            id TEXT PRIMARY KEY,
+            folder_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            title TEXT NOT NULL,
+            payload TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        );
+        CREATE INDEX idx_staged_items_folder ON staged_items(folder_id);
+        INSERT INTO schema_version VALUES (29);",
+    )
+}
+
+/// V30: agent tools made with a form. `definition` is JSON; keys and program
+/// confirmations live outside the database (see commands/user_tools.rs).
+fn migrate_v30(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE ai_tools (
+            id TEXT PRIMARY KEY,
+            definition TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+        INSERT INTO schema_version VALUES (30);",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -793,7 +888,7 @@ mod tests {
             .query_row("SELECT MAX(version) FROM schema_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(version, LATEST_VERSION);
-        assert_eq!(LATEST_VERSION, 25);
+        assert_eq!(LATEST_VERSION, 30);
 
         // ai_rules + ai_project_rules exist
         let n: i64 = conn
@@ -831,6 +926,14 @@ mod tests {
         assert!(tables.contains(&"vaults".to_string()));
         assert!(tables.contains(&"plugin_kv".to_string()));
         assert!(tables.contains(&"agent_runs".to_string()));
+        assert!(tables.contains(&"staged_items".to_string()));
+        assert!(tables.contains(&"ai_agents".to_string()));
+        assert!(
+            conn.prepare("SELECT id, definition, created_at, updated_at FROM ai_tools LIMIT 0").is_ok(),
+            "ai_tools table should exist"
+        );
+        assert!(tables.contains(&"agent_permissions".to_string()));
+        assert!(!tables.contains(&"agent_grants".to_string()));
         assert!(tables.contains(&"attachment_text".to_string()));
 
         // v18 added notes.deleted_at
@@ -848,6 +951,26 @@ mod tests {
         // Running again should be safe (idempotent)
         let result2 = run_migrations(&mut conn);
         assert!(result2.is_ok());
+    }
+
+    /// V27: an old standing grant becomes the agent's "Run without asking" row.
+    #[test]
+    fn test_v27_grants_become_permission_rows() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate_to(&mut conn, 26).unwrap();
+        conn.execute("INSERT INTO agent_grants (agent_id, fingerprint, granted_at) VALUES ('a1','fp1',5)", []).unwrap();
+        run_migrations(&mut conn).unwrap();
+        let row: (String, String, String, String, String, String) = conn
+            .query_row(
+                "SELECT agent_id, permission_id, target, label, decision, fingerprint FROM agent_permissions",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            row,
+            ("a1".into(), "jnana.runWithoutAsking".into(), "*".into(), "".into(), "allow".into(), "fp1".into())
+        );
     }
 
     /// Simulate an old install stuck at v1, then upgrade the whole chain to

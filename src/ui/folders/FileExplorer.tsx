@@ -68,14 +68,15 @@ export function FileExplorer() {
   const activeVault = vaults.find((v) => v.id === activeVaultId)
 
   // "Reveal in file explorer" (e.g. the Desk tab menu): un-collapse (or, in
-  // auto-hide mode, pop it open for a moment), then hand the note to the tree — which
-  // may only mount after this render.
+  // auto-hide mode, pop it open for a moment), then hand the note or folder to the tree —
+  // which may only mount after this render. A `vaultId` switches to that vault first.
   const { peek } = reveal
   useEffect(() => {
-    const handler = ({ noteId }: { noteId: string }) => {
+    const handler = ({ noteId, folderId, vaultId }: { noteId?: string; folderId?: string; vaultId?: string }) => {
+      if (vaultId) setActiveVaultId(vaultId)
       setCollapsed(false)
       peek()
-      requestReveal(noteId)
+      requestReveal(noteId ?? folderId ?? null)
     }
     eventBus.on('explorer:reveal', handler)
     return () => eventBus.off('explorer:reveal', handler)

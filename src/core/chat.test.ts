@@ -1,24 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 
-const mockInvoke = vi.fn()
-vi.mock('./ipc', () => ({ invoke: (...a: unknown[]) => mockInvoke(...a) }))
+const m = vi.hoisted(() => ({ invoke: vi.fn(async () => undefined), cancel: vi.fn() }))
+vi.mock('./ipc', () => ({ invoke: m.invoke }))
+vi.mock('./ai/agent/runManager', () => ({ cancelRunsForConversation: m.cancel }))
 
-import { getConversation, saveConversation } from './chat'
-import type { StoredConversation } from '../types'
+import { deleteConversation, setConversationAgent } from './chat'
 
-beforeEach(() => mockInvoke.mockReset())
-
-describe('chat conversation systemPrompt', () => {
-  it('passes systemPrompt to save_conversation', async () => {
-    mockInvoke.mockResolvedValue(undefined)
-    await saveConversation({ id: 'c', systemPrompt: 'hi', ruleIds: [] } as unknown as StoredConversation)
-    expect(mockInvoke.mock.calls[0][1].conversation.systemPrompt).toBe('hi')
+describe('deleteConversation', () => {
+  it('cancels the chat’s agent runs, then deletes it', async () => {
+    await deleteConversation('c1')
+    expect(m.cancel).toHaveBeenCalledWith('c1')
+    expect(m.invoke).toHaveBeenCalledWith('delete_conversation', { id: 'c1' })
   })
-  it('reads it back from get_conversation', async () => {
-    mockInvoke.mockResolvedValue({ id: 'c', ruleIds: null, systemPrompt: 'hi' })
-    expect((await getConversation('c')).systemPrompt).toBe('hi')
+})
+
+describe('setConversationAgent', () => {
+  it('passes the agent and where the run started', async () => {
+    await setConversationAgent('c1', 'a1', 'note', 'n1')
+    expect(m.invoke).toHaveBeenCalledWith('set_conversation_agent', { id: 'c1', agentId: 'a1', source: 'note', sourceRef: 'n1' })
   })
 })

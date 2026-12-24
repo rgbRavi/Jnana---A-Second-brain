@@ -14,7 +14,7 @@ describe('useComposerToolbar', () => {
   it('moves, toggles and resets', () => {
     const { result } = renderHook(() => useComposerToolbar())
     act(() => result.current[1].move(0, 2))
-    expect(result.current[0].order).toEqual(['attach', 'capabilities', 'preset', 'more', 'focused'])
+    expect(result.current[0].order).toEqual(['attach', 'capabilities', 'preset', 'more', 'agents', 'focused'])
     act(() => result.current[1].toggle('more'))
     expect(result.current[0].hidden).toEqual(['preset', 'more'])
     act(() => result.current[1].toggle('more'))
@@ -33,7 +33,7 @@ describe('useComposerToolbar', () => {
     expect(sanitizeToolbar({ order: [], hidden: [] }).hidden).toEqual([])
     expect(sanitizeToolbar(null).order).toEqual(DEFAULT_TOOLBAR)
     expect(sanitizeToolbar({ order: ['more', 'bogus', 'more', 'attach'], hidden: ['x', 'attach', 'attach'] })).toEqual({
-      order: ['more', 'attach', 'preset', 'capabilities', 'focused'],
+      order: ['more', 'attach', 'preset', 'capabilities', 'agents', 'focused'],
       hidden: ['attach'],
     })
   })

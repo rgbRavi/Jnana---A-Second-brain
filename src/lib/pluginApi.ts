@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import type { MaybePromise, PreviewSpec, Validated } from '../core/ai/agent/outputRegistry'
 import type { ComponentType } from 'react'
 import type { Note } from '../types'
 import type { NoteMedia } from '../core/markdown/noteMedia'
@@ -233,6 +234,123 @@ export interface PluginLogApi {
   error(message: string, data?: unknown): void
 }
 
+/** What a plugin tool is handed for one call from an agent run. */
+export interface PluginAgentRun {
+  vaultId: string
+  /** Pages the agent read this run; one entry per known address of a page. Absent when the run has no web tools. */
+  pages?: { n: number; url: string }[]
+  /** Notes in the run's vault. Only with the `notes` permission. */
+  notes?: Pick<PluginNotesApi, 'getAll' | 'getById' | 'search'>
+  /** Aborted when the user stops the run, the call times out or the plugin is turned off. */
+  signal: AbortSignal
+  /** This plugin's section of the agent's settings, defaults filled in (a select without one: its first option). */
+  settings: Record<string, string | number | boolean>
+  /** Limits this tool lists, counted over the whole run. `take` counts one use; false once it is spent. */
+  budget: {
+    get(limitId: string): Promise<{ used: number; max: number }>
+    take(limitId: string): Promise<boolean>
+  }
+  /** Leave something in the review folder. */
+  emit(outputId: string, draft: PluginAgentDraft): Promise<{ title: string }>
+}
+
+/** Something an agent can read before it starts. */
+export interface PluginAgentContext {
+  id: string
+  label: string
+  summary: string
+  /** '' = nothing to add. Has 10 seconds; only the first 16,000 characters are used. Until its promise settles,
+   *  also after those 10 seconds, the plugin counts as in use by an agent: its direct writes and
+   *  `fireTrigger` are refused. */
+  collect(run: Pick<PluginAgentRun, 'vaultId' | 'notes' | 'signal' | 'settings'>): Promise<string> | string
+}
+
+export interface PluginAgentDraft {
+  title: string
+  content?: string
+  tags?: string[]
+  payload?: unknown
+}
+
+export interface PluginAgentTool {
+  id: string
+  label: string
+  summary: string
+  description: string
+  parameters: Record<string, unknown>
+  /** This plugin's own permissions. `targetArg`: the argument naming what the call acts on;
+   *  required for a permission with a `targetLabel`. */
+  permissions?: { id: string; targetArg?: string }[]
+  /** this plugin's local limit ids; the user sets them on agents that use the tool */
+  limits?: string[]
+  /** Built-in plugins only: the exact model-facing name. */
+  name?: string
+  run(args: Record<string, unknown>, run: PluginAgentRun): Promise<string> | string
+}
+
+export interface PluginAgentPermission {
+  id: string
+  label: string
+  /** Completes "wants to …". `{target}` is replaced by the target. */
+  action: string
+  /** What a target is, e.g. 'city'. Present = the user can allow single targets. */
+  targetLabel?: string
+}
+
+export interface PluginAgentOutput {
+  id: string
+  label: string
+  summary: string
+  /** lucide name from the agent icon set; unknown names fall back */
+  icon?: string
+  /** local id of this plugin's tool that makes it */
+  tool: string
+  /** a note of this kind (null = plain note), or an item only this plugin understands */
+  storage: { note: string | null } | 'item'
+  validate?(payload: unknown): MaybePromise<Validated>
+  preview?(value: unknown): MaybePromise<PreviewSpec>
+  /** items only, required: what approving does */
+  approve?(value: unknown): MaybePromise<void>
+}
+
+export interface PluginAgentDefinition {
+  id: string
+  name: string
+  icon?: string
+  description: string
+  instructions: string
+  /** this plugin's local tool ids, or Jnana tool names such as 'search_notes' */
+  tools: string[]
+  /** this plugin's local output ids, or 'jnana.note' etc. */
+  outputs?: string[]
+  /** also takes this plugin's local limit ids */
+  limits?: { maxSteps?: number; maxNotes?: number; maxSearches?: number; maxReads?: number; [limitId: string]: number | undefined }
+  /** this plugin's local context ids, or 'jnana.openNote' etc. */
+  context?: string[]
+  /** this plugin's local trigger ids, or 'jnana.quizFinished' etc. It still asks before it starts. */
+  triggers?: string[]
+}
+
+/** Add parts to Jnana's agents. A refused part is logged, never thrown. */
+export interface PluginAiApi {
+  registerTool(tool: PluginAgentTool): void
+  registerPermission(p: PluginAgentPermission): void
+  registerOutput(output: PluginAgentOutput): void
+  /** A number the user sets per agent. Register it before the tools that list it. */
+  registerLimit(l: { id: string; label: string; min: number; max: number; default: number; unit?: string }): void
+  registerContext(c: PluginAgentContext): void
+  /** Something that can start an agent. The label completes "Coach can start now: …". */
+  registerTrigger(t: { id: string; label: string; summary: string }): void
+  /** Say that one of this plugin's triggers happened. Ignored while an agent is using this plugin, also while a
+   *  `collect` or tool call that ran out of time hasn't settled. Fired from `init` it may be too early for the
+   *  user's agents to be loaded, and is then dropped. */
+  fireTrigger(id: string, payload?: { text?: string }): void
+  /** This plugin's settings on an agent, read back as `run.settings`. One section per plugin. */
+  registerEditorSection(s: { title: string; fields: PluginSettingField[] }): void
+  /** Register its other parts first. */
+  registerAgent(agent: PluginAgentDefinition): void
+}
+
 /**
  * The sandboxed context handed to an inline plugin's `init(ctx)`. Everything a
  * first-party plugin needs without reaching into `core/` directly: the event bus,
@@ -258,6 +376,9 @@ export interface PluginContext {
    *  first-party plugins); never in the worker runtime — it has no DOM. Everything
    *  made through it is torn down when the plugin unloads. */
   motion?: MotionApi
+  /** Agents, their tools and permissions. Present only with the `ai` permission (always
+   *  for trusted first-party plugins). */
+  ai?: PluginAiApi
   /** Write-only logging (always present; no permission needed). */
   log: PluginLogApi
   /** Register a custom note type (custom view + editor over a note). */

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-use crate::commands::agent_runs::AgentRunRow;
+use crate::commands::agent_runs::{AgentDefRow, AgentPermissionRow, AgentRunRow, PermissionEntry, StagedItem};
 use crate::commands::ai_rules::RuleRow;
 use crate::commands::ai_workspace::{KnowledgeRow, PresetRow, ProjectRow};
 use crate::commands::canvas::CanvasRow;
@@ -290,7 +290,7 @@ pub fn upsert_conversation(conn: &Connection, c: &ConversationRow) -> Result<()>
 
 pub fn fetch_conversation(conn: &Connection, id: &str) -> Result<ConversationRow> {
     conn.query_row(
-        "SELECT id, mode, title, messages, scope, project_id, vault_id, rule_ids, system_prompt, created_at, updated_at
+        "SELECT id, mode, title, messages, scope, project_id, vault_id, rule_ids, system_prompt, created_at, updated_at, agent_source, agent_source_ref
          FROM conversations WHERE id = ?1",
         params![id],
         |row| {
@@ -306,6 +306,8 @@ pub fn fetch_conversation(conn: &Connection, id: &str) -> Result<ConversationRow
                 system_prompt: row.get(8)?,
                 created_at: row.get(9)?,
                 updated_at: row.get(10)?,
+                agent_source: row.get(11)?,
+                agent_source_ref: row.get(12)?,
             })
         },
     )
@@ -323,13 +325,16 @@ pub fn list_conversations(
             title: row.get(2)?,
             project_id: row.get(3)?,
             updated_at: row.get(4)?,
+            agent_id: row.get(5)?,
+            agent_source: row.get(6)?,
+            agent_source_ref: row.get(7)?,
         })
     };
     // Chat history is per-vault (v16); a null vault_id lists across all vaults.
     match (mode, vault_id) {
         (Some(m), Some(v)) => {
             let mut stmt = conn.prepare(
-                "SELECT id, mode, title, project_id, updated_at FROM conversations
+                "SELECT id, mode, title, project_id, updated_at, agent_id, agent_source, agent_source_ref FROM conversations
                  WHERE mode = ?1 AND vault_id = ?2 ORDER BY updated_at DESC",
             )?;
             let rows = stmt.query_map(params![m, v], to_meta)?;
@@ -337,7 +342,7 @@ pub fn list_conversations(
         }
         (Some(m), None) => {
             let mut stmt = conn.prepare(
-                "SELECT id, mode, title, project_id, updated_at FROM conversations
+                "SELECT id, mode, title, project_id, updated_at, agent_id, agent_source, agent_source_ref FROM conversations
                  WHERE mode = ?1 ORDER BY updated_at DESC",
             )?;
             let rows = stmt.query_map(params![m], to_meta)?;
@@ -345,7 +350,7 @@ pub fn list_conversations(
         }
         (None, Some(v)) => {
             let mut stmt = conn.prepare(
-                "SELECT id, mode, title, project_id, updated_at FROM conversations
+                "SELECT id, mode, title, project_id, updated_at, agent_id, agent_source, agent_source_ref FROM conversations
                  WHERE vault_id = ?1 ORDER BY updated_at DESC",
             )?;
             let rows = stmt.query_map(params![v], to_meta)?;
@@ -353,12 +358,27 @@ pub fn list_conversations(
         }
         (None, None) => {
             let mut stmt = conn.prepare(
-                "SELECT id, mode, title, project_id, updated_at FROM conversations ORDER BY updated_at DESC",
+                "SELECT id, mode, title, project_id, updated_at, agent_id, agent_source, agent_source_ref FROM conversations ORDER BY updated_at DESC",
             )?;
             let rows = stmt.query_map([], to_meta)?;
             rows.collect()
         }
     }
+}
+
+/// Sets only the agent columns, so `upsert_conversation` can't clobber them.
+pub fn set_conversation_agent(
+    conn: &Connection,
+    id: &str,
+    agent_id: &str,
+    source: &str,
+    source_ref: Option<&str>,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE conversations SET agent_id = ?2, agent_source = ?3, agent_source_ref = ?4 WHERE id = ?1",
+        params![id, agent_id, source, source_ref],
+    )?;
+    Ok(())
 }
 
 pub fn delete_conversation(conn: &Connection, id: &str) -> Result<()> {
@@ -429,7 +449,7 @@ pub fn set_project_rules(conn: &Connection, project_id: &str, rule_ids: &[String
 
 pub fn list_presets(conn: &Connection, kind: &str) -> Result<Vec<PresetRow>> {
     let mut stmt = conn.prepare(
-        "SELECT id, kind, name, description, body, created_at, updated_at
+        "SELECT id, kind, name, description, body, created_at, updated_at, agents
          FROM ai_presets WHERE kind = ?1 ORDER BY name COLLATE NOCASE",
     )?;
     let rows = stmt.query_map(params![kind], |row| {
@@ -441,6 +461,7 @@ pub fn list_presets(conn: &Connection, kind: &str) -> Result<Vec<PresetRow>> {
             body: row.get(4)?,
             created_at: row.get(5)?,
             updated_at: row.get(6)?,
+            agents: row.get(7)?,
         })
     })?;
     rows.collect()
@@ -448,14 +469,15 @@ pub fn list_presets(conn: &Connection, kind: &str) -> Result<Vec<PresetRow>> {
 
 pub fn upsert_preset(conn: &Connection, p: &PresetRow) -> Result<()> {
     conn.execute(
-        "INSERT INTO ai_presets (id, kind, name, description, body, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        "INSERT INTO ai_presets (id, kind, name, description, body, created_at, updated_at, agents)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT(id) DO UPDATE SET
            name        = excluded.name,
            description = excluded.description,
            body        = excluded.body,
+           agents      = excluded.agents,
            updated_at  = excluded.updated_at",
-        params![p.id, p.kind, p.name, p.description, p.body, p.created_at, p.updated_at],
+        params![p.id, p.kind, p.name, p.description, p.body, p.created_at, p.updated_at, p.agents],
     )?;
     Ok(())
 }
@@ -713,6 +735,7 @@ pub fn create_staged_note(
     title: &str,
     content: &str,
     tags_json: &str,
+    kind: Option<&str>,
     now: i64,
 ) -> std::result::Result<NoteRow, String> {
     let gone = "The review folder no longer exists, so the note was not created.".to_string();
@@ -755,9 +778,9 @@ pub fn create_staged_note(
     }
 
     conn.execute(
-        "INSERT INTO notes (id, title, content, tags, created_at, updated_at, folder_id, vault_id, staged_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?5)",
-        params![id, title, content, tags_json, now, folder_id, vault_id],
+        "INSERT INTO notes (id, title, content, tags, created_at, updated_at, folder_id, vault_id, staged_at, kind)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?5, ?8)",
+        params![id, title, content, tags_json, now, folder_id, vault_id, kind],
     )
     .map_err(|e| format!("Failed to create note: {e}"))?;
     fetch_note(conn, id).map_err(|e| e.to_string())
@@ -794,10 +817,22 @@ pub fn approve_review_folder(conn: &mut Connection, folder_id: &str) -> Result<V
          WHERE folder_id = ?1 AND staged_at IS NOT NULL AND deleted_at IS NULL",
         params![folder_id],
     )?;
-    tx.execute(
-        "UPDATE folders SET review_expires_at = NULL WHERE id = ?1",
-        params![folder_id],
-    )?;
+    // Nothing approved into it: remove the folder rather than leave an empty one. Anything the
+    // user filed there themselves (notes, sub-folders) keeps it.
+    let removed = approved.is_empty()
+        && tx.execute(
+            "DELETE FROM folders WHERE id = ?1 AND review_expires_at IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM notes WHERE folder_id = ?1 AND deleted_at IS NULL)
+             AND NOT EXISTS (SELECT 1 FROM folders WHERE parent_id = ?1)
+             AND NOT EXISTS (SELECT 1 FROM staged_items WHERE folder_id = ?1)",
+            params![folder_id],
+        )? > 0;
+    if !removed {
+        tx.execute(
+            "UPDATE folders SET review_expires_at = NULL WHERE id = ?1",
+            params![folder_id],
+        )?;
+    }
     tx.commit()?;
     Ok(approved)
 }
@@ -819,9 +854,80 @@ pub fn discard_review_folder(conn: &mut Connection, folder_id: &str, now: i64) -
          WHERE folder_id = ?1 AND staged_at IS NOT NULL AND deleted_at IS NULL",
         params![folder_id, now],
     )?;
+    tx.execute("DELETE FROM staged_items WHERE folder_id = ?1", params![folder_id])?;
     tx.execute("DELETE FROM folders WHERE id = ?1", params![folder_id])?;
     tx.commit()?;
     Ok(n)
+}
+
+/// Insert a staged item (non-note agent output) into a review folder. No title-clash rule.
+pub fn create_staged_item(
+    conn: &Connection,
+    id: &str,
+    folder_id: &str,
+    kind: &str,
+    title: &str,
+    payload: &str,
+    now: i64,
+) -> std::result::Result<StagedItem, String> {
+    let live: bool = conn
+        .query_row(
+            "SELECT 1 FROM folders WHERE id = ?1 AND review_expires_at IS NOT NULL",
+            params![folder_id],
+            |_| Ok(true),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .unwrap_or(false);
+    if !live {
+        return Err("The review folder no longer exists, so the item was not created.".into());
+    }
+    conn.execute(
+        "INSERT INTO staged_items (id, folder_id, kind, title, payload, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![id, folder_id, kind, title, payload, now],
+    )
+    .map_err(|e| format!("Failed to create item: {e}"))?;
+    Ok(StagedItem {
+        id: id.into(),
+        folder_id: folder_id.into(),
+        kind: kind.into(),
+        title: title.into(),
+        payload: payload.into(),
+        created_at: now,
+    })
+}
+
+pub fn list_staged_items(conn: &Connection, folder_id: &str) -> Result<Vec<StagedItem>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, folder_id, kind, title, payload, created_at
+         FROM staged_items WHERE folder_id = ?1 ORDER BY created_at, rowid",
+    )?;
+    let rows = stmt.query_map(params![folder_id], |r| {
+        Ok(StagedItem {
+            id: r.get(0)?,
+            folder_id: r.get(1)?,
+            kind: r.get(2)?,
+            title: r.get(3)?,
+            payload: r.get(4)?,
+            created_at: r.get(5)?,
+        })
+    })?;
+    rows.collect()
+}
+
+pub fn delete_staged_item(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute("DELETE FROM staged_items WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+/// Trash staged notes whose review folder is gone: nothing lists them, so they'd stay hidden forever.
+pub fn trash_orphaned_staged_notes(conn: &Connection, now: i64) -> Result<usize> {
+    conn.execute(
+        "UPDATE notes SET deleted_at = ?1, staged_at = NULL
+         WHERE staged_at IS NOT NULL AND deleted_at IS NULL AND folder_id IS NULL",
+        params![now],
+    )
 }
 
 pub fn expired_review_folder_ids(conn: &Connection, now: i64) -> Result<Vec<String>> {
@@ -837,8 +943,9 @@ pub fn expired_review_folder_ids(conn: &Connection, now: i64) -> Result<Vec<Stri
 pub fn upsert_agent_run(conn: &Connection, r: &AgentRunRow) -> Result<()> {
     conn.execute(
         "INSERT INTO agent_runs (id, agent_id, vault_id, prompt, status, steps, transcript, answer,
-                                 error, review_folder_id, step_count, note_count, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                                 error, review_folder_id, step_count, note_count, created_at, updated_at,
+                                 conversation_id, skill_ids, parent_run_id, waited_on, depth)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
          ON CONFLICT(id) DO UPDATE SET
            prompt           = excluded.prompt,
            status           = excluded.status,
@@ -849,10 +956,16 @@ pub fn upsert_agent_run(conn: &Connection, r: &AgentRunRow) -> Result<()> {
            review_folder_id = excluded.review_folder_id,
            step_count       = excluded.step_count,
            note_count       = excluded.note_count,
+           conversation_id  = excluded.conversation_id,
+           skill_ids        = excluded.skill_ids,
+           parent_run_id    = excluded.parent_run_id,
+           waited_on        = excluded.waited_on,
+           depth            = excluded.depth,
            updated_at       = excluded.updated_at",
         params![
             r.id, r.agent_id, r.vault_id, r.prompt, r.status, r.steps, r.transcript, r.answer,
-            r.error, r.review_folder_id, r.step_count, r.note_count, r.created_at, r.updated_at
+            r.error, r.review_folder_id, r.step_count, r.note_count, r.created_at, r.updated_at,
+            r.conversation_id, r.skill_ids, r.parent_run_id, r.waited_on, r.depth
         ],
     )?;
     Ok(())
@@ -860,9 +973,11 @@ pub fn upsert_agent_run(conn: &Connection, r: &AgentRunRow) -> Result<()> {
 
 pub fn list_agent_runs(conn: &Connection) -> Result<Vec<AgentRunRow>> {
     let mut stmt = conn.prepare(
-        "SELECT id, agent_id, vault_id, prompt, status, steps, transcript, answer, error,
-                review_folder_id, step_count, note_count, created_at, updated_at
-         FROM agent_runs ORDER BY created_at DESC LIMIT 50",
+        "SELECT id, agent_id, vault_id, prompt, status, steps,
+                CASE WHEN status = 'interrupted' THEN transcript ELSE '[]' END,
+                answer, error, review_folder_id, step_count, note_count, created_at, updated_at,
+                conversation_id, skill_ids, parent_run_id, waited_on, depth
+         FROM agent_runs ORDER BY created_at DESC",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok(AgentRunRow {
@@ -880,6 +995,11 @@ pub fn list_agent_runs(conn: &Connection) -> Result<Vec<AgentRunRow>> {
             note_count: r.get(11)?,
             created_at: r.get(12)?,
             updated_at: r.get(13)?,
+            conversation_id: r.get(14)?,
+            skill_ids: r.get(15)?,
+            parent_run_id: r.get(16)?,
+            waited_on: r.get(17)?,
+            depth: r.get(18)?,
         })
     })?;
     rows.collect()
@@ -890,11 +1010,106 @@ pub fn delete_agent_run(conn: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
+// ── User agents + grants ────────────────────────────────────────────────────
+
+pub fn list_agents(conn: &Connection) -> Result<Vec<AgentDefRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, definition, created_at, updated_at FROM ai_agents ORDER BY created_at",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(AgentDefRow { id: r.get(0)?, definition: r.get(1)?, created_at: r.get(2)?, updated_at: r.get(3)? })
+    })?;
+    rows.collect()
+}
+
+pub fn upsert_agent(conn: &Connection, a: &AgentDefRow) -> Result<()> {
+    conn.execute(
+        "INSERT INTO ai_agents (id, definition, created_at, updated_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(id) DO UPDATE SET definition = excluded.definition, updated_at = excluded.updated_at",
+        params![a.id, a.definition, a.created_at, a.updated_at],
+    )?;
+    Ok(())
+}
+
+/// Deletes the agent and its permission rows.
+pub fn delete_agent(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute("DELETE FROM agent_permissions WHERE agent_id = ?1", params![id])?;
+    conn.execute("DELETE FROM ai_agents WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+pub fn list_agent_permissions(conn: &Connection) -> Result<Vec<AgentPermissionRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT agent_id, permission_id, target, label, decision, fingerprint FROM agent_permissions",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(AgentPermissionRow {
+            agent_id: r.get(0)?,
+            permission_id: r.get(1)?,
+            target: r.get(2)?,
+            label: r.get(3)?,
+            decision: r.get(4)?,
+            fingerprint: r.get(5)?,
+        })
+    })?;
+    rows.collect()
+}
+
+/// Replaces all of one permission's rows for one agent, atomically.
+pub fn set_agent_permissions(
+    conn: &mut Connection,
+    agent_id: &str,
+    permission_id: &str,
+    rows: &[PermissionEntry],
+) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute(
+        "DELETE FROM agent_permissions WHERE agent_id = ?1 AND permission_id = ?2",
+        params![agent_id, permission_id],
+    )?;
+    for r in rows {
+        tx.execute(
+            "INSERT OR REPLACE INTO agent_permissions (agent_id, permission_id, target, label, decision, fingerprint)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![agent_id, permission_id, r.target, r.label, r.decision, r.fingerprint],
+        )?;
+    }
+    tx.commit()
+}
+
+// ── Form-made agent tools (same row shape as agents) ─────────────────────────
+
+pub fn list_user_tools(conn: &Connection) -> Result<Vec<AgentDefRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, definition, created_at, updated_at FROM ai_tools ORDER BY created_at",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(AgentDefRow { id: r.get(0)?, definition: r.get(1)?, created_at: r.get(2)?, updated_at: r.get(3)? })
+    })?;
+    rows.collect()
+}
+
+pub fn upsert_user_tool(conn: &Connection, t: &AgentDefRow) -> Result<()> {
+    conn.execute(
+        "INSERT INTO ai_tools (id, definition, created_at, updated_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(id) DO UPDATE SET definition = excluded.definition, updated_at = excluded.updated_at",
+        params![t.id, t.definition, t.created_at, t.updated_at],
+    )?;
+    Ok(())
+}
+
+/// Deletes the tool and every agent's permission answers for it.
+pub fn delete_user_tool(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute("DELETE FROM agent_permissions WHERE permission_id = ?1", params![id])?;
+    conn.execute("DELETE FROM ai_tools WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
 /// Runs still queued/running at startup were cut off by the app closing.
 pub fn mark_interrupted_runs(conn: &Connection, now: i64) -> Result<usize> {
     conn.execute(
         "UPDATE agent_runs SET status = 'interrupted', updated_at = ?1
-         WHERE status IN ('queued', 'running')",
+         WHERE status IN ('queued', 'running', 'waiting')",
         params![now],
     )
 }
@@ -1010,15 +1225,25 @@ pub fn count_vaults(conn: &Connection) -> Result<i64> {
 /// Delete a vault, first reassigning every note it holds to `reassign_to` and
 /// unfiling them (their old folders live in the deleted vault and cascade away).
 /// Never destroys notes — Jnana's philosophy. The caller guarantees at least one
-/// other vault exists to receive them.
+/// other vault exists to receive them. Folders waiting for review move along with
+/// what's in them, so nothing unapproved goes live or gets lost.
 pub fn delete_vault(conn: &Connection, id: &str, reassign_to: &str) -> Result<()> {
-    conn.execute(
-        "UPDATE notes SET vault_id = ?2, folder_id = NULL WHERE vault_id = ?1",
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "UPDATE folders SET vault_id = ?2, parent_id = NULL
+         WHERE vault_id = ?1 AND review_expires_at IS NOT NULL",
+        params![id, reassign_to],
+    )?;
+    tx.execute(
+        "UPDATE notes SET vault_id = ?2,
+                folder_id = (SELECT f.id FROM folders f
+                             WHERE f.id = notes.folder_id AND f.review_expires_at IS NOT NULL)
+         WHERE vault_id = ?1",
         params![id, reassign_to],
     )?;
     // Folders in this vault cascade via the FK when the vault row goes.
-    conn.execute("DELETE FROM vaults WHERE id = ?1", params![id])?;
-    Ok(())
+    tx.execute("DELETE FROM vaults WHERE id = ?1", params![id])?;
+    tx.commit()
 }
 
 // ─── Plugin KV store ────────────────────────────────────
@@ -1772,7 +1997,7 @@ mod tests {
         let f = list_folders(&conn).unwrap().into_iter().find(|f| f.id == "f").unwrap();
         assert_eq!(f.review_expires_at, Some(1000 + REVIEW_TTL_MS));
         assert_eq!(f.agent_run_id.as_deref(), Some("run1"));
-        let n = create_staged_note(&conn, "n1", "f", "Attention", "body", "[]", 2000).unwrap();
+        let n = create_staged_note(&conn, "n1", "f", "Attention", "body", "[]", None, 2000).unwrap();
         assert_eq!(n.vault_id.as_deref(), Some("v2"));
         assert_eq!(n.folder_id.as_deref(), Some("f"));
         assert!(fetch_all_notes(&conn).unwrap().is_empty());
@@ -1788,30 +2013,30 @@ mod tests {
             [],
         )
         .unwrap();
-        create_staged_note(&conn, "e", "f", "Encoder", "", "[]", 1).unwrap();
-        let e = create_staged_note(&conn, "x", "f", "Attention", "", "[]", 1).unwrap_err();
+        create_staged_note(&conn, "e", "f", "Encoder", "", "[]", None, 1).unwrap();
+        let e = create_staged_note(&conn, "x", "f", "Attention", "", "[]", None, 1).unwrap_err();
         assert!(e.contains("already exists"));
-        assert!(create_staged_note(&conn, "y", "f", "encoder", "", "[]", 1).is_err());
+        assert!(create_staged_note(&conn, "y", "f", "encoder", "", "[]", None, 1).is_err());
         // a note with the same title in another vault is fine
         add_note(&conn, "other", "Only-in-default");
-        assert!(create_staged_note(&conn, "z", "f", "Only-in-default", "", "[]", 1).is_ok());
+        assert!(create_staged_note(&conn, "z", "f", "Only-in-default", "", "[]", None, 1).is_ok());
     }
 
     #[test]
     fn create_staged_note_requires_review_folder() {
         let conn = review_fixture();
-        assert!(create_staged_note(&conn, "a", "missing", "T", "", "[]", 1)
+        assert!(create_staged_note(&conn, "a", "missing", "T", "", "[]", None, 1)
             .unwrap_err()
             .contains("no longer exists"));
         conn.execute("UPDATE folders SET review_expires_at = NULL WHERE id = 'f'", []).unwrap();
-        assert!(create_staged_note(&conn, "a", "f", "T", "", "[]", 1).is_err());
+        assert!(create_staged_note(&conn, "a", "f", "T", "", "[]", None, 1).is_err());
     }
 
     #[test]
     fn approve_makes_notes_live_and_folder_normal() {
         let mut conn = review_fixture();
         for (id, t) in [("n1", "A"), ("n2", "B"), ("n3", "C")] {
-            create_staged_note(&conn, id, "f", t, "", "[]", 1).unwrap();
+            create_staged_note(&conn, id, "f", t, "", "[]", None, 1).unwrap();
         }
         discard_staged_note(&conn, "n3", 5).unwrap();
         let approved = approve_review_folder(&mut conn, "f").unwrap();
@@ -1822,10 +2047,25 @@ mod tests {
     }
 
     #[test]
+    fn approve_removes_a_folder_that_would_be_left_empty() {
+        let mut conn = review_fixture();
+        assert!(approve_review_folder(&mut conn, "f").unwrap().is_empty());
+        assert!(list_folders(&conn).unwrap().iter().all(|f| f.id != "f"));
+
+        // ...but not one the user has put something in.
+        create_review_folder(&conn, "g", "v2", "Review", "run2", 1000).unwrap();
+        add_note(&conn, "mine", "Mine");
+        conn.execute("UPDATE notes SET folder_id = 'g' WHERE id = 'mine'", []).unwrap();
+        approve_review_folder(&mut conn, "g").unwrap();
+        let g = list_folders(&conn).unwrap().into_iter().find(|f| f.id == "g").unwrap();
+        assert_eq!(g.review_expires_at, None);
+    }
+
+    #[test]
     fn discard_and_expire_send_notes_to_trash() {
         let mut conn = review_fixture();
-        create_staged_note(&conn, "n1", "f", "A", "", "[]", 1).unwrap();
-        create_staged_note(&conn, "n2", "f", "B", "", "[]", 1).unwrap();
+        create_staged_note(&conn, "n1", "f", "A", "", "[]", None, 1).unwrap();
+        create_staged_note(&conn, "n2", "f", "B", "", "[]", None, 1).unwrap();
         discard_staged_note(&conn, "n1", 5).unwrap();
         assert_eq!(fetch_trashed_notes(&conn, "v2").unwrap().len(), 1);
         assert_eq!(
@@ -1836,6 +2076,73 @@ mod tests {
         assert_eq!(discard_review_folder(&mut conn, "f", 9).unwrap(), 1);
         assert!(list_folders(&conn).unwrap().iter().all(|f| f.id != "f"));
         assert_eq!(fetch_trashed_notes(&conn, "v2").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn staged_note_keeps_kind() {
+        let conn = review_fixture();
+        let n = create_staged_note(&conn, "q", "f", "Quiz", "", "[]", Some("quiz"), 1).unwrap();
+        assert_eq!(n.kind.as_deref(), Some("quiz"));
+        let n = create_staged_note(&conn, "p", "f", "Plain", "", "[]", None, 1).unwrap();
+        assert_eq!(n.kind, None);
+    }
+
+    #[test]
+    fn deleting_a_vault_keeps_its_review_folders_waiting_in_the_other_vault() {
+        let mut conn = review_fixture();
+        create_staged_item(&conn, "i1", "f", "jnana.skill", "S", "{}", 2).unwrap();
+        create_staged_note(&conn, "n1", "f", "A", "", "[]", None, 1).unwrap();
+        conn.execute_batch(
+            "INSERT INTO folders (id, name, position, vault_id, created_at, updated_at) VALUES ('plain', 'P', 1, 'v2', 1, 1);
+             UPDATE folders SET parent_id = 'plain' WHERE id = 'f';
+             INSERT INTO notes (id, title, content, tags, created_at, updated_at, folder_id, vault_id)
+             VALUES ('live', 'L', '', '[]', 1, 1, 'plain', 'v2');",
+        )
+        .unwrap();
+        delete_vault(&conn, "v2", "vault-default").unwrap();
+
+        let folders = list_folders(&conn).unwrap();
+        assert!(folders.iter().all(|f| f.id != "plain"));
+        let f = folders.iter().find(|f| f.id == "f").unwrap();
+        assert_eq!((f.vault_id.as_str(), f.parent_id.as_deref()), ("vault-default", None));
+        assert!(f.review_expires_at.is_some());
+        assert_eq!(list_staged_items(&conn, "f").unwrap().len(), 1);
+        // The ordinary note is unfiled; the staged one still waits, hidden from the notes list.
+        let live = fetch_note(&conn, "live").unwrap();
+        assert_eq!((live.vault_id.as_deref(), live.folder_id), (Some("vault-default"), None));
+        assert!(fetch_all_notes(&conn).unwrap().iter().all(|n| n.id != "n1"));
+        let approved = approve_review_folder(&mut conn, "f").unwrap();
+        assert_eq!(approved[0].vault_id.as_deref(), Some("vault-default"));
+        assert!(fetch_all_notes(&conn).unwrap().iter().any(|n| n.id == "n1"));
+    }
+
+    #[test]
+    fn staged_notes_without_a_folder_go_to_trash() {
+        let conn = review_fixture();
+        create_staged_note(&conn, "lost", "f", "A", "", "[]", None, 1).unwrap();
+        create_staged_note(&conn, "waiting", "f", "B", "", "[]", None, 1).unwrap();
+        conn.execute("UPDATE notes SET folder_id = NULL WHERE id = 'lost'", []).unwrap();
+        assert_eq!(trash_orphaned_staged_notes(&conn, 9).unwrap(), 1);
+        let trashed = fetch_trashed_notes(&conn, "v2").unwrap();
+        assert_eq!(trashed.len(), 1);
+        assert_eq!(list_staged_notes(&conn, "f").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn staged_items_need_review_folder_and_go_with_it() {
+        let mut conn = review_fixture();
+        let a = create_staged_item(&conn, "i1", "f", "flashcards", "Deck", "{}", 2).unwrap();
+        assert_eq!(a.folder_id, "f");
+        create_staged_item(&conn, "i2", "f", "flashcards", "Deck", "{}", 3).unwrap(); // same title is fine
+        let ids: Vec<String> = list_staged_items(&conn, "f").unwrap().into_iter().map(|i| i.id).collect();
+        assert_eq!(ids, vec!["i1", "i2"]);
+        delete_staged_item(&conn, "i1").unwrap();
+        assert_eq!(list_staged_items(&conn, "f").unwrap().len(), 1);
+        assert!(create_staged_item(&conn, "x", "missing", "k", "T", "{}", 1)
+            .unwrap_err()
+            .contains("The review folder no longer exists, so the item was not created."));
+        discard_review_folder(&mut conn, "f", 9).unwrap();
+        assert!(list_staged_items(&conn, "f").unwrap().is_empty());
     }
 
     #[test]
@@ -1874,6 +2181,8 @@ mod tests {
             vault_id: "vault-default".into(),
             rule_ids: None,
             system_prompt: Some("Be brief".into()),
+            agent_source: None,
+            agent_source_ref: None,
             created_at: 1,
             updated_at: 1,
         };
@@ -2164,6 +2473,7 @@ mod tests {
             prompt: "p".into(), status: status.into(), steps: "[]".into(),
             transcript: "[]".into(), answer: String::new(), error: None,
             review_folder_id: None, step_count: 0, note_count: 0, created_at: 1, updated_at: 1,
+            conversation_id: None, skill_ids: "[]".into(), parent_run_id: None, waited_on: false, depth: 1,
         }
     }
 
@@ -2174,26 +2484,142 @@ mod tests {
         upsert_agent_run(&conn, &r).unwrap();
         r.status = "done".into();
         r.step_count = 3;
+        r.depth = 3;
         upsert_agent_run(&conn, &r).unwrap();
         let rows = list_agent_runs(&conn).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].status, "done");
         assert_eq!(rows[0].step_count, 3);
+        assert_eq!(rows[0].depth, 3);
         delete_agent_run(&conn, "r1").unwrap();
         assert!(list_agent_runs(&conn).unwrap().is_empty());
     }
 
     #[test]
+    fn list_agent_runs_is_unbounded_and_loads_transcripts_only_for_interrupted() {
+        let conn = setup_db();
+        for i in 0..60 {
+            let mut r = run_row(&format!("r{i}"), if i == 0 { "interrupted" } else { "done" });
+            r.transcript = "[{\"role\":\"user\"}]".into();
+            r.created_at = i;
+            upsert_agent_run(&conn, &r).unwrap();
+        }
+        let rows = list_agent_runs(&conn).unwrap();
+        assert_eq!(rows.len(), 60);
+        assert_eq!(rows.iter().find(|r| r.id == "r0").unwrap().transcript, "[{\"role\":\"user\"}]");
+        assert_eq!(rows.iter().find(|r| r.id == "r1").unwrap().transcript, "[]");
+    }
+
+    #[test]
+    fn set_conversation_agent_survives_upsert() {
+        let conn = setup_db();
+        let c = ConversationRow {
+            id: "c1".into(), mode: "chat".into(), title: "t".into(), messages: "[]".into(),
+            scope: None, project_id: None, vault_id: "vault-default".into(), rule_ids: None,
+            system_prompt: None, agent_source: None, agent_source_ref: None, created_at: 1, updated_at: 1,
+        };
+        upsert_conversation(&conn, &c).unwrap();
+        set_conversation_agent(&conn, "c1", "builtin:knowledge-base", "note", Some("n1")).unwrap();
+        upsert_conversation(&conn, &c).unwrap();
+        let m = list_conversations(&conn, Some("chat"), Some("vault-default")).unwrap();
+        assert_eq!(m[0].agent_id.as_deref(), Some("builtin:knowledge-base"));
+        assert_eq!(m[0].agent_source.as_deref(), Some("note"));
+        assert_eq!(m[0].agent_source_ref.as_deref(), Some("n1"));
+        let f = fetch_conversation(&conn, "c1").unwrap();
+        assert_eq!(f.agent_source.as_deref(), Some("note"));
+        assert_eq!(f.agent_source_ref.as_deref(), Some("n1"));
+    }
+
+    #[test]
+    fn agent_run_round_trips_conversation_and_skills() {
+        let conn = setup_db();
+        let mut r = run_row("r1", "running");
+        r.conversation_id = Some("c1".into());
+        r.skill_ids = "[\"s1\"]".into();
+        upsert_agent_run(&conn, &r).unwrap();
+        let rows = list_agent_runs(&conn).unwrap();
+        assert_eq!(rows[0].conversation_id.as_deref(), Some("c1"));
+        assert_eq!(rows[0].skill_ids, "[\"s1\"]");
+    }
+
+    #[test]
+    fn agents_crud_and_delete_clears_grant() {
+        let conn = setup_db();
+        let mut a = AgentDefRow { id: "a1".into(), definition: "{}".into(), created_at: 1, updated_at: 1 };
+        upsert_agent(&conn, &a).unwrap();
+        a.definition = "{\"x\":1}".into();
+        upsert_agent(&conn, &a).unwrap();
+        assert_eq!(list_agents(&conn).unwrap().len(), 1);
+        assert_eq!(list_agents(&conn).unwrap()[0].definition, "{\"x\":1}");
+        delete_agent(&conn, "a1").unwrap();
+        assert!(list_agents(&conn).unwrap().is_empty());
+    }
+
+    fn entry(target: &str, decision: &str) -> PermissionEntry {
+        PermissionEntry { target: target.into(), label: String::new(), decision: decision.into(), fingerprint: "fp".into() }
+    }
+
+    #[test]
+    fn set_agent_permissions_replaces_only_that_permission() {
+        let mut conn = setup_db();
+        set_agent_permissions(&mut conn, "a1", "jnana.openApp", &[entry("*", "refuse"), entry("x.exe", "allow")]).unwrap();
+        set_agent_permissions(&mut conn, "a1", "jnana.openPath", &[entry("*", "allow")]).unwrap();
+        set_agent_permissions(&mut conn, "a1", "jnana.openApp", &[entry("y.exe", "allow")]).unwrap();
+        let rows = list_agent_permissions(&conn).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().any(|r| r.permission_id == "jnana.openApp" && r.target == "y.exe"));
+        assert!(rows.iter().any(|r| r.permission_id == "jnana.openPath"));
+    }
+
+    #[test]
+    fn delete_agent_removes_its_permission_rows() {
+        let mut conn = setup_db();
+        set_agent_permissions(&mut conn, "a1", "jnana.openApp", &[entry("*", "allow")]).unwrap();
+        set_agent_permissions(&mut conn, "a2", "jnana.openApp", &[entry("*", "allow")]).unwrap();
+        delete_agent(&conn, "a1").unwrap();
+        let rows = list_agent_permissions(&conn).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].agent_id, "a2");
+    }
+
+    #[test]
+    fn delete_user_tool_removes_only_its_permission_rows() {
+        let mut conn = setup_db();
+        let tool = AgentDefRow { id: "mytool:a".into(), definition: "{}".into(), created_at: 1, updated_at: 1 };
+        upsert_user_tool(&conn, &tool).unwrap();
+        set_agent_permissions(&mut conn, "a1", "mytool:a", &[entry("*", "allow")]).unwrap();
+        set_agent_permissions(&mut conn, "a2", "mytool:a", &[entry("*", "refuse")]).unwrap();
+        set_agent_permissions(&mut conn, "a1", "mytool:b", &[entry("*", "allow")]).unwrap();
+        delete_user_tool(&conn, "mytool:a").unwrap();
+        assert!(list_user_tools(&conn).unwrap().is_empty());
+        let rows = list_agent_permissions(&conn).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].permission_id, "mytool:b");
+    }
+
+    #[test]
+    fn preset_agents_round_trip() {
+        let conn = setup_db();
+        let p = PresetRow {
+            id: "p1".into(), kind: "skill".into(), name: "n".into(), description: "".into(),
+            body: "b".into(), created_at: 1, updated_at: 1, agents: "[\"a1\"]".into(),
+        };
+        upsert_preset(&conn, &p).unwrap();
+        assert_eq!(list_presets(&conn, "skill").unwrap()[0].agents, "[\"a1\"]");
+    }
+
+    #[test]
     fn mark_interrupted_only_touches_active_runs() {
         let conn = setup_db();
-        for (id, s) in [("r1", "running"), ("r2", "queued"), ("r3", "done")] {
+        for (id, s) in [("r1", "running"), ("r2", "queued"), ("r3", "done"), ("r4", "waiting")] {
             upsert_agent_run(&conn, &run_row(id, s)).unwrap();
         }
-        assert_eq!(mark_interrupted_runs(&conn, 5).unwrap(), 2);
+        assert_eq!(mark_interrupted_runs(&conn, 5).unwrap(), 3);
         let rows = list_agent_runs(&conn).unwrap();
         let st = |id: &str| rows.iter().find(|r| r.id == id).unwrap().status.clone();
         assert_eq!(st("r1"), "interrupted");
         assert_eq!(st("r2"), "interrupted");
         assert_eq!(st("r3"), "done");
+        assert_eq!(st("r4"), "interrupted");
     }
 }

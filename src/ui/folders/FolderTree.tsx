@@ -29,6 +29,7 @@ import { toast } from '../../lib/toast'
 import { showChoiceDialog } from '../../lib/dialog'
 import { log } from '../../lib/logger'
 import { ContextMenu, type MenuItem } from '../ContextMenu'
+import { startAgentFrom } from '../agents/startAgentFrom'
 import { noteMenuItems } from '../noteMenuItems'
 import { DEFAULT_VAULT_ID, type Folder, type Note } from '../../types'
 import { CANVAS_NOTE_KIND } from '../../plugins/canvas'
@@ -116,8 +117,9 @@ interface EditState {
 let pendingReveal: string | null = null
 const revealListeners = new Set<() => void>()
 
-export function requestReveal(noteId: string | null): void {
-  pendingReveal = noteId
+/** `id` is a note's or a folder's. */
+export function requestReveal(id: string | null): void {
+  pendingReveal = id
   revealListeners.forEach((l) => l())
 }
 
@@ -145,25 +147,26 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
   useEffect(() => {
     if (!revealId) return
     const note = notes.find((n) => n.id === revealId)
-    if (!note) return // notes still loading — keep it pending
+    const target = note ? undefined : allFolders.find((f) => f.id === revealId)
+    if (!note && !target) return // still loading — keep it pending
     requestReveal(null)
-    if ((note.vaultId ?? DEFAULT_VAULT_ID) !== vaultId) {
-      toast.info('That note is in another vault.')
+    if ((note?.vaultId ?? target?.vaultId ?? DEFAULT_VAULT_ID) !== vaultId) {
+      toast.info(`That ${note ? 'note' : 'folder'} is in another vault.`)
       return
     }
-    let folder = note.folderId ? allFolders.find((f) => f.id === note.folderId) : undefined
+    let folder = target ?? (note?.folderId ? allFolders.find((f) => f.id === note.folderId) : undefined)
     while (folder) {
       setFolderExpanded(folder.id, true)
       const parentId: string | null = folder.parentId
       folder = parentId ? allFolders.find((f) => f.id === parentId) : undefined
     }
-    setFlashId(note.id)
+    setFlashId(revealId)
   }, [revealId, notes, allFolders, vaultId])
 
   useEffect(() => {
     if (!flashId) return
     document
-      .querySelector(`[data-note-row="${CSS.escape(flashId)}"]`)
+      .querySelector(`:is([data-note-row], [data-anchor="folder"])[data-anchor-key="${CSS.escape(flashId)}"]`)
       ?.scrollIntoView({ block: 'nearest' })
     const t = window.setTimeout(() => setFlashId(null), 1600)
     return () => window.clearTimeout(t)
@@ -323,9 +326,19 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
       { label: 'New canvas here', onClick: () => void handleNewNote(folder.id, CANVAS_NOTE_KIND) },
       { label: 'New sub-folder', onClick: () => void handleNewFolder(folder.id) },
       { label: 'Rename', onClick: () => beginEdit('folder', folder.id, folder.name) },
+      {
+        label: 'Run an agent on this folder…',
+        onClick: () =>
+          void startAgentFrom({
+            kind: 'folder',
+            folderId: folder.id,
+            folderName: folder.name,
+            notes: notes.filter((n) => n.folderId === folder.id),
+          }),
+      },
       { label: 'Delete', danger: true, separator: true, onClick: () => void handleDelete(folder) },
     ],
-    [handleNewNote, handleNewFolder, handleDelete, beginEdit],
+    [handleNewNote, handleNewFolder, handleDelete, beginEdit, notes],
   )
 
   // Right-click on the empty/root area (not on a row) → root-level create menu.
@@ -511,7 +524,7 @@ export function FolderTree({ vaultId }: { vaultId: string }) {
         <div
           data-anchor="folder"
           data-anchor-key={node.id}
-          className={`${styles.row} ${styles.folderRow}`}
+          className={`${styles.row} ${styles.folderRow} ${flashId === node.id ? styles.revealFlash : ''}`}
           style={{ paddingLeft: 8 + depth * INDENT }}
           onPointerDown={(e) => startDrag('folder', node.id, node.name, e)}
           onClick={() => toggleFolderExpanded(node.id)}

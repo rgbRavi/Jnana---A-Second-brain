@@ -86,6 +86,8 @@ pub fn save_temp_file(request: Request<'_>) -> Result<String, String> {
 #[tauri::command]
 pub fn import_file(path: String) -> Result<String, String> {
     let src = PathBuf::from(&path);
+    // Nothing in Jnana's data folder (database, keys) may be copied out as an attachment.
+    crate::db::check_outside(&crate::db::data_dir(), &src)?;
     let bytes = fs::read(&src).map_err(|e| format!("Failed to read file: {}", e))?;
 
     let dir = assets_dir();

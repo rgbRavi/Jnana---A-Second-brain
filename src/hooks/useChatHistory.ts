@@ -10,10 +10,19 @@ import { toast } from '../lib/toast'
 import { log } from '../lib/logger'
 import { useViewState, getViewState } from './useViewState'
 import { useActiveVaultId, getActiveVaultId } from './useVaults'
-import type { StoredConversation } from '../types'
+import type { AgentSource, StoredConversation } from '../types'
+import type { ChatAttachment } from '../core/ai/attachments'
 
 /** Start a fresh chat (optionally inside a project) or open a saved one. */
-export type ChatAction = { type: 'new'; projectId?: string } | { type: 'load'; id: string }
+export interface NewChatOpts {
+  projectId?: string
+  /** Text drafted in the composer (e.g. `@Agent `). */
+  draft?: string
+  attachments?: ChatAttachment[]
+  /** Where an agent started from; the next named-agent send records it. */
+  source?: { kind: AgentSource; ref: string | null }
+}
+export type ChatAction = ({ type: 'new' } & NewChatOpts) | { type: 'load'; id: string }
 
 const mountedModes = new Map<string, number>()
 const pendingActions = new Map<string, ChatAction>()
@@ -27,7 +36,7 @@ const pendingActions = new Map<string, ChatAction>()
  */
 export function requestChatAction(mode: string, action: ChatAction): void {
   if ((mountedModes.get(mode) ?? 0) > 0) {
-    if (action.type === 'new') eventBus.emit('ai:newChat', { mode, projectId: action.projectId })
+    if (action.type === 'new') eventBus.emit('ai:newChat', { mode, ...action })
     else eventBus.emit('ai:loadConversation', { mode, id: action.id })
   } else {
     pendingActions.set(mode, action)
@@ -97,7 +106,7 @@ export function useChatHistory(
   mode: string,
   onLoad: (conv: StoredConversation) => void,
   /** `projectId`: start the fresh chat inside this project (else project-less). */
-  onNew: (opts?: { projectId?: string }) => void,
+  onNew: (opts?: NewChatOpts) => void,
   /**
    * Called synchronously right before the active id (and thread) switches to
    * the incoming conversation — the caller's chance to flush any debounced
@@ -123,11 +132,11 @@ export function useChatHistory(
   flushRef.current = flushPending
 
   useEffect(() => {
-    const handleNew = (p: { mode: string; projectId?: string }) => {
+    const handleNew = (p: { mode: string } & NewChatOpts) => {
       if (p.mode !== mode) return
       flushRef.current?.()
       setActiveId(newId())
-      onNewRef.current({ projectId: p.projectId })
+      onNewRef.current({ projectId: p.projectId, draft: p.draft, attachments: p.attachments, source: p.source })
     }
     const handleLoad = (p: { mode: string; id: string }) => {
       if (p.mode !== mode) return
@@ -146,7 +155,7 @@ export function useChatHistory(
     const pending = pendingActions.get(mode)
     if (pending) {
       pendingActions.delete(mode)
-      if (pending.type === 'new') handleNew({ mode, projectId: pending.projectId })
+      if (pending.type === 'new') handleNew({ ...pending, mode })
       else handleLoad({ mode, id: pending.id })
     }
     return () => {

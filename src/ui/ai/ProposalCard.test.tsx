@@ -16,4 +16,14 @@ describe('ProposalCard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open note' }))
     expect(onOpen).toHaveBeenCalledOnce()
   })
+
+  it('renders an agent proposal with a Start button', () => {
+    const onApply = vi.fn()
+    const a = { id: 'p2', kind: 'agent' as const, agentId: 'a1', prompt: 'dig in', summary: 'Start Scout: dig in' }
+    render(<ProposalCard action={a} applied={false} skipped={false} onApply={onApply} onSkip={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+    expect(onApply).toHaveBeenCalledOnce()
+    expect(screen.getByRole('button', { name: 'Skip' })).toBeTruthy()
+  })
 })

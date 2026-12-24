@@ -27,6 +27,14 @@ const setup = (prior = [] as ReturnType<typeof createWebToolState>['prior'], fir
 }
 
 describe('web tools', () => {
+  it('honours per-agent limits', async () => {
+    const [search] = makeWebTools(createWebToolState([], 1), 4000, { maxSearches: 2 })
+    const out: string[] = []
+    for (let i = 0; i < 3; i++) out.push(await search.run({ query: 'x' }, ctx))
+    expect(out[2]).toMatch(/Search budget reached/)
+    expect(webSearch).toHaveBeenCalledTimes(2)
+  })
+
   it('web_search enforces the 5-search budget', async () => {
     const { search } = setup()
     const out: string[] = []

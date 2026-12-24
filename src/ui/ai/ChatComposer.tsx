@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { readText } from '@tauri-apps/plugin-clipboard-manager'
 import {
-  Bot, Brain, ChevronRight, FileText, Globe, Image as ImageIcon, Lightbulb, MessageSquare, Microscope, MoreHorizontal, Music,
+  Bot, Brain, ChevronRight, PanelRight, PenLine, Plus, FileText, Globe, Image as ImageIcon, Lightbulb, MessageSquare, Microscope, MoreHorizontal, Music,
   NotebookPen, Paperclip, Puzzle, Palette, SlidersHorizontal, Layers,
   Sparkles, Square, Wrench, X,
 } from 'lucide-react'
@@ -27,7 +27,15 @@ import { GroundingScope } from './GroundingScope'
 import type { AiLayer } from '../../core/ai/aiLayers'
 import { FocusedContent } from './FocusedMenu'
 import { StylesBody, SkillsBody } from './PresetPicker'
+import type { AgentDefinition } from '../../core/ai/agent/agents'
+import { mentionQuery, matchAgents, leadingAgentMention } from '../../core/ai/agent/mention'
+import { AgentMentionMenu, MENTION_LISTBOX_ID, mentionOptionId } from './AgentMentionMenu'
+import { AgentChip } from './AgentChip'
+import { agentIcon } from '../agents/agentIcon'
+import { openAgentEditor } from '../agents/agentEditorStore'
+import { DEFAULT_WEB_LIMITS } from '../../core/ai/agent/webTools'
 import styles from './Ai.module.css'
+import { eventBus } from '../../lib/eventBus'
 
 interface Props {
   value: string
@@ -96,6 +104,8 @@ interface Props {
   /** Instruction layers behind the next send, for the "What the AI sees" panel. */
   aiLayers: AiLayer[]
   onAiLayersOpen?: () => void
+  /** Agents offered by `@` at the start of the message. Omit for no menu. */
+  agents?: AgentDefinition[]
 }
 
 const kindIcon: Record<ChatAttachment['kind'], React.ReactNode> = {
@@ -316,15 +326,17 @@ function MoreContent(props: {
   thinkingDetected: boolean; onReasoningChange: (on: boolean) => void; model: string
   deepResearch: boolean; onDeepResearchChange: (v: boolean) => void
   agent: boolean; onAgentChange: (v: boolean) => void
+  /** Agent at the start of the message; Edit notes doesn't affect it. */
+  mentionedName?: string
   webMode: WebMode; onWebModeChange: (m: WebMode) => void; canWebSearch: boolean
   /** The armed Focused action, if any — it takes over Send. */
   focusAction: FocusState['action']
 }) {
   // Deep research shapes a plain chat reply; Agent and Focused runs don't use it.
-  const drBlockedBy = props.focusAction ? ACTION_VERB[props.focusAction] : props.agent ? 'Agent' : null
+  const drBlockedBy = props.focusAction ? ACTION_VERB[props.focusAction] : props.agent ? 'Edit notes' : null
   const onOff = (v: boolean) => <span style={{ color: v ? 'var(--accent)' : 'var(--text-3)' }}>{v ? 'On' : 'Off'}</span>
   const webHint =
-    props.webMode === 'hybrid' && props.canWebSearch ? 'Agent with web tools — the model decides'
+    props.webMode === 'hybrid' && props.canWebSearch ? 'Edit notes with web tools — the model decides'
       : props.webMode === 'always'
         ? props.canWebSearch ? 'Searches the web before every reply' : 'Reads pasted links only — set up web search in Settings → AI setup'
         : props.canWebSearch ? 'Search the web for answers' : 'Pasted links are read; set up web search in Settings → AI setup to search'
@@ -358,8 +370,8 @@ function MoreContent(props: {
         onClick={() => props.onDeepResearchChange(!props.deepResearch)}
       />
       <MenuRow
-        icon={<Bot size={15} />} label="Agent"
-        hint={props.focusAction ? `Turns off ${ACTION_VERB[props.focusAction]}` : 'Search, read & propose note edits'}
+        icon={<PenLine size={15} />} label="Edit notes"
+        hint={props.mentionedName ? `Not needed — ${props.mentionedName} runs on its own` : props.focusAction ? `Turns off ${ACTION_VERB[props.focusAction]}` : 'Search your notes and propose changes to approve'}
         active={props.agent}
         trailing={onOff(props.agent)}
         onClick={() => props.onAgentChange(!props.agent)}
@@ -413,6 +425,7 @@ export function ChatComposer({
   onFocus,
   projectName,
   inputRef,
+  agents,
   disabled,
   visionDetected,
   onVisionChange,
@@ -470,6 +483,61 @@ export function ChatComposer({
 
   // Analyze/Quiz run on the scope alone (no text needed); Ask + normal chat need input.
   const runsWithoutText = focus.action === 'analyze' || focus.action === 'quiz'
+  const [caret, setCaret] = useState(0)
+  const [mentionActive, setMentionActive] = useState(0)
+  const [mentionDismissed, setMentionDismissed] = useState(false)
+  // A leading `@Agent ` renders as a chip over the textarea, which then holds only the text after it.
+  const [dismissedChip, setDismissedChip] = useState<string | null>(null)
+  const lead = agents ? leadingAgentMention(value, agents) : null
+  const chip = lead && lead.agent.name !== dismissedChip ? lead : null
+  const prefixLen = chip ? value.length - chip.rest.length : 0
+  const chipRef = useRef<HTMLSpanElement>(null)
+  const [chipIndent, setChipIndent] = useState(0)
+  const pendingCaret = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (chipRef.current) setChipIndent(chipRef.current.offsetWidth + 6)
+  }, [chip?.agent.name])
+  useLayoutEffect(() => {
+    const ta = boxRef.current?.querySelector('textarea')
+    if (pendingCaret.current !== null && ta) { ta.setSelectionRange(pendingCaret.current, pendingCaret.current); pendingCaret.current = null }
+  }, [dismissedChip])
+  useEffect(() => {
+    if (dismissedChip && !value.toLowerCase().startsWith(`@${dismissedChip.toLowerCase()}`)) setDismissedChip(null)
+  }, [value, dismissedChip])
+  // An agent dragged from the Agents rail lands as the leading mention, replacing any there.
+  const latest = useRef({ value, lead, onChange, caret })
+  latest.current = { value, lead, onChange, caret }
+  useEffect(() => {
+    const insert = ({ name }: { name: string }) => {
+      const { value: v, lead: l, onChange: change, caret: at } = latest.current
+      const rest = l ? l.rest : v
+      const next = `@${name} ${rest}`
+      // Where the caret last was in the text after the mention; the chip then holds the mention.
+      const restCaret = Math.min(Math.max(at - (l ? v.length - l.rest.length : 0), 0), rest.length)
+      setDismissedChip(null)
+      change(next)
+      // After React renders the chip (the textarea then holds only the rest), put the caret back.
+      requestAnimationFrame(() => {
+        const ta = boxRef.current?.querySelector('textarea')
+        ta?.focus()
+        ta?.setSelectionRange(restCaret, restCaret)
+      })
+    }
+    eventBus.on('agent:insertMention', insert)
+    return () => eventBus.off('agent:insertMention', insert)
+  }, [])
+  const mq = agents && !chip ? mentionQuery(value, caret) : null
+  const mentionMatches = mq !== null && !mentionDismissed ? matchAgents(mq, agents!) : []
+  const menuOpen = mentionMatches.length > 0
+  const mentionIdx = Math.min(mentionActive, Math.max(mentionMatches.length - 1, 0))
+  const pickAgent = (a: AgentDefinition, el: HTMLTextAreaElement) => {
+    const text = `@${a.name} `
+    setDismissedChip(null)
+    el.focus()
+    el.setSelectionRange(0, caret)
+    // execCommand keeps native undo; jsdom has none, so fall back to the controlled path.
+    if (!(document.execCommand?.('insertText', false, text))) { setCaret(text.length); onChange(text + value.slice(caret)) }
+  }
   const canSend = !busy && (runsWithoutText || value.trim() !== '' || attachments.length > 0)
   const sendLabel = focus.action === 'analyze' ? 'Analyze' : focus.action === 'quiz' ? 'Quiz me' : 'Send'
 
@@ -519,7 +587,7 @@ export function ChatComposer({
       </ComposerMenu>
     ),
     capabilities: (
-      <ComposerMenu icon={<SlidersHorizontal size={14} />} label="Capabilities" iconOnly badge={capBadge || undefined} active={capBadge > 0}>
+      <ComposerMenu icon={<SlidersHorizontal size={14} />} label="Capabilities" iconOnly active={capBadge > 0}>
         {() => (
           <CapabilitiesContent
             stylePresets={stylePresets}
@@ -538,16 +606,39 @@ export function ChatComposer({
       </ComposerMenu>
     ),
     more: (
-      <ComposerMenu icon={<MoreHorizontal size={14} />} label="More" iconOnly badge={moreCount || undefined} active={moreCount > 0}>
+      <ComposerMenu icon={<MoreHorizontal size={14} />} label="More" iconOnly active={moreCount > 0}>
         {() => (
           <MoreContent
             think={think} onThinkChange={onThinkChange} canThink={canThink}
             thinkingDetected={thinkingDetected} onReasoningChange={onReasoningChange} model={model}
             deepResearch={deepResearch} onDeepResearchChange={onDeepResearchChange}
-            agent={agent} onAgentChange={onAgentChange}
+            agent={agent} onAgentChange={onAgentChange} mentionedName={lead?.agent.name}
             webMode={webMode} onWebModeChange={onWebModeChange} canWebSearch={canWebSearch}
             focusAction={focus.action}
           />
+        )}
+      </ComposerMenu>
+    ),
+    agents: !agents ? null : (
+      <ComposerMenu icon={<Bot size={14} />} label="Agents" iconOnly active={!!lead}>
+        {(close) => (
+          <>
+            {agents.map((a) => {
+              const Icon = agentIcon(a.icon)
+              return (
+                <MenuRow
+                  key={a.id}
+                  icon={<Icon size={15} />}
+                  label={a.name}
+                  hint={a.description || undefined}
+                  active={lead?.agent.id === a.id}
+                  onClick={() => { eventBus.emit('agent:insertMention', { name: a.name }); close() }}
+                />
+              )
+            })}
+            <MenuRow icon={<Plus size={15} />} label="New agent…" onClick={() => { openAgentEditor(); close() }} />
+            <MenuRow icon={<PanelRight size={15} />} label="Manage agents" hint="Opens the Agents panel" onClick={() => { eventBus.emit('rail:open', { id: 'agent-runs' }); close() }} />
+          </>
         )}
       </ComposerMenu>
     ),
@@ -617,6 +708,7 @@ export function ChatComposer({
         aiLayers={aiLayers}
         onAiLayersOpen={onAiLayersOpen}
         agent={agent}
+        mentioned={lead?.agent}
         webMode={webMode}
         canWebSearch={canWebSearch}
         deepResearch={deepResearch}
@@ -629,7 +721,12 @@ export function ChatComposer({
         onDeepResearchOff={() => onDeepResearchChange(false)}
       />
 
-      <div ref={boxRef} className={`${styles.composerBox} ${dropActive ? styles.composerBoxDrop : ''}`}>
+      {menuOpen && (
+        <AgentMentionMenu agents={mentionMatches} active={mentionIdx} onPick={(a) => pickAgent(a, boxRef.current!.querySelector('textarea')!)} onClose={() => setMentionDismissed(true)} />
+      )}
+      <div ref={boxRef} data-agent-drop className={`${styles.composerBox} ${dropActive ? styles.composerBoxDrop : ''}`}>
+        <div style={{ position: 'relative' }}>
+        {chip && <span style={{ position: 'absolute', top: 0, left: 0, display: 'flex', height: '1.38rem', alignItems: 'center' }}><AgentChip ref={chipRef} agent={chip.agent} /></span>}
         <textarea
           ref={inputRef}
           aria-label="Message"
@@ -645,9 +742,34 @@ export function ChatComposer({
           }}
           rows={2}
           placeholder="Message the assistant…  (Enter to send, Shift+Enter for newline)"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
+          value={chip ? chip.rest : value}
+          onChange={(e) => { setCaret(e.target.selectionStart + prefixLen); setMentionDismissed(false); onChange(value.slice(0, prefixLen) + e.target.value) }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart + prefixLen)}
+          role={menuOpen ? 'combobox' : undefined}
+          aria-expanded={menuOpen || undefined}
+          aria-controls={menuOpen ? MENTION_LISTBOX_ID : undefined}
+          aria-activedescendant={menuOpen ? mentionOptionId(mentionIdx) : undefined}
           onKeyDown={(e) => {
+            if (chip && e.key === 'Backspace' && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) {
+              e.preventDefault()
+              pendingCaret.current = chip.agent.name.length + 1
+              setMentionDismissed(true)
+              setDismissedChip(chip.agent.name)
+              return
+            }
+            if (menuOpen) {
+              const n = mentionMatches.length
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault()
+                setMentionActive((mentionIdx + (e.key === 'ArrowDown' ? 1 : n - 1)) % n)
+                return
+              }
+              if (e.key === 'Enter' || e.key === 'Tab') {
+                e.preventDefault()
+                pickAgent(mentionMatches[mentionIdx], e.currentTarget)
+                return
+              }
+            }
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault()
               if (canSend) onSend()
@@ -667,8 +789,12 @@ export function ChatComposer({
             minHeight: '44px',
             maxHeight: '200px',
             overflowY: 'auto',
+            padding: 0,
+            display: 'block',
+            textIndent: chip ? chipIndent : 0,
           }}
         />
+        </div>
         {textMenu && (
           <ContextMenu x={textMenu.x} y={textMenu.y} items={textMenuItems(textMenu.el, onAttach, onPasteFiles)} onClose={() => setTextMenu(null)} />
         )}
@@ -727,6 +853,8 @@ const joinList = (items: string[]) =>
 function ModeLine(props: {
   focus: FocusState
   agent: boolean
+  /** The agent the message starts with: it runs on its own, whatever the mode. */
+  mentioned?: AgentDefinition
   webMode: WebMode
   canWebSearch: boolean
   deepResearch: boolean
@@ -752,7 +880,16 @@ function ModeLine(props: {
   let off: { label: string; run: () => void } | null = null
   const ignored: string[] = []
 
-  if (focus.action) {
+  if (props.mentioned) {
+    const a = props.mentioned
+    const Icon = agentIcon(a.icon)
+    icon = <Icon size={14} />
+    label = a.name
+    grounded = true
+    const web = a.tools?.includes('web_search') ? `up to ${a.limits?.maxSearches ?? DEFAULT_WEB_LIMITS.maxSearches} web searches` : null
+    detail = ['Runs on its own', a.outputs.includes('jnana.note') ? 'writes notes for review' : 'answers here', web].filter(Boolean).join(' · ')
+    detailTitle = `${a.name} runs the same whatever mode this chat is in — Edit notes isn't needed.`
+  } else if (focus.action) {
     icon = <Sparkles size={14} />
     label = `${ACTION_VERB[focus.action]} · ${scopeLabel(focus)}`
     grounded = true
@@ -765,18 +902,18 @@ function ModeLine(props: {
       : ignored.length ? `Uses only your notes — ${joinList(ignored)} don't apply` : 'Uses only the notes in scope'
     off = { label: `Turn off ${ACTION_VERB[focus.action]}`, run: props.onFocusOff }
   } else if (props.agent) {
-    icon = <Bot size={14} />
-    label = 'Agent'
+    icon = <PenLine size={14} />
+    label = 'Edit notes'
     grounded = true
     searchesNotes = true
     if (projectName) ignored.push('project instructions')
     if (presetsOn) ignored.push('styles & skills')
-    detail = props.webMode === 'hybrid' ? 'Agent with web tools'
-      : props.webMode === 'always' ? 'Agent · searches the web first'
+    detail = props.webMode === 'hybrid' ? 'Searches your notes and the web, proposes changes'
+      : props.webMode === 'always' ? 'Searches the web first, then proposes changes'
       : ignored.length
       ? `Proposes note edits for you to approve — ${joinList(ignored)} don't apply`
       : 'Searches your notes and proposes edits for you to approve'
-    off = { label: 'Turn off Agent', run: props.onAgentOff }
+    off = { label: 'Turn off Edit notes', run: props.onAgentOff }
   } else if (props.webMode === 'always') {
     icon = <Globe size={14} />
     label = 'Web'

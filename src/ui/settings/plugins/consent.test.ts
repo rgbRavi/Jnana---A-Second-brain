@@ -74,3 +74,20 @@ describe('logging note', () => {
     expect(message()).not.toContain("write to Jnana's log")
   })
 })
+
+describe('ai permission', () => {
+  const message = () => (dialog.showConfirmDialog.mock.calls[0][0] as { message: string }).message
+  const extra = "Jnana can't hold them to your review step."
+
+  it('says what it adds, and warns that a main-thread plugin is not held to review', async () => {
+    await confirmPluginInstall(manifest(['ai']))
+    expect(message()).toContain("Add tools and agents to Jnana's AI — its tools see what your agents send them")
+    expect(message()).toContain(extra)
+  })
+
+  it('leaves the warning out for a sandboxed plugin', async () => {
+    await confirmPluginInstall({ ...manifest(['ai']), runtime: 'worker' })
+    expect(message()).toContain("Add tools and agents to Jnana's AI")
+    expect(message()).not.toContain(extra)
+  })
+})

@@ -28,6 +28,8 @@ export interface AdvancedAiSettings {
   pdfPageImages: number
   /** Web answers: verify citations against fetched pages, or show sources only. */
   webCitations: 'checked' | 'sources'
+  /** Background agent runs executing at once (0 = automatic: 1 on Ollama, 3 on API). */
+  agentRunsAtOnce: number
 }
 
 export const DEFAULT_ADVANCED_AI: AdvancedAiSettings = {
@@ -44,6 +46,7 @@ export const DEFAULT_ADVANCED_AI: AdvancedAiSettings = {
   noteContextTokens: 32_000,
   pdfPageImages: 10,
   webCitations: 'checked',
+  agentRunsAtOnce: 0,
 }
 
 export interface RefreshState {

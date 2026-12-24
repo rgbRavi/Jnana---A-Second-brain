@@ -7,13 +7,14 @@ import type { ToolContext } from './tools'
 import { FatalToolError } from './tools'
 import { makeStagedNoteTool, backgroundTools } from './backgroundTools'
 import { KNOWLEDGE_BASE_CREATOR, agentById, estimateRunTokens } from './agents'
+import { registerTool, type ToolEnv } from './toolRegistry'
 import { createStagedNote } from '../../agentRuns'
 
 vi.mock('../../agentRuns', () => ({ createStagedNote: vi.fn() }))
 
 const ctx = {} as ToolContext
 const onCreated = vi.fn()
-const target = (written = 0, maxNotes = 5) => ({ folderId: 'f', maxNotes, written: () => written, onCreated })
+const target = (written = 0, maxNotes = 5) => ({ folder: async () => 'f', maxNotes, written: () => written, onCreated })
 
 beforeEach(() => vi.clearAllMocks())
 
@@ -28,7 +29,7 @@ describe('makeStagedNoteTool', () => {
     const note = { id: 'n' } as Note
     vi.mocked(createStagedNote).mockResolvedValue(note)
     let n = 0
-    const tool = makeStagedNoteTool({ folderId: 'f', maxNotes: 3, written: () => n, onCreated: () => void n++ })
+    const tool = makeStagedNoteTool({ folder: async () => 'f', maxNotes: 3, written: () => n, onCreated: () => void n++ })
     expect(await tool.run({ title: ' A ', content: 'c', tags: 'x, y' }, ctx)).toBe('Created "A" for review (1 of 3).')
     expect(createStagedNote).toHaveBeenCalledWith('f', 'A', 'c', ['x', 'y'])
   })
@@ -46,6 +47,15 @@ describe('makeStagedNoteTool', () => {
   })
 })
 
+describe('makeStagedNoteTool folder', () => {
+  it('reports a folder that could not be created; a vanished one is fatal', async () => {
+    const run = (why: string) => makeStagedNoteTool({ ...target(), folder: () => Promise.reject(why) }).run({ title: 'X' }, ctx)
+    expect(await run('disk full')).toBe('Not created: disk full')
+    await expect(run('The review folder no longer exists')).rejects.toBeInstanceOf(FatalToolError)
+    expect(createStagedNote).not.toHaveBeenCalled()
+  })
+})
+
 describe('backgroundTools', () => {
   it('never includes chat write tools; web tools only with a provider', () => {
     const r = backgroundTools(KNOWLEDGE_BASE_CREATOR, { enabled: true } as AiConfig, target(), 1000)
@@ -54,6 +64,56 @@ describe('backgroundTools', () => {
     expect(names).not.toContain('append_to_note')
     expect(r.systemExtra).toBe("Web search isn't set up, so work from the user's notes only and say so in your final answer.")
   })
+
+  it('says nothing about web search to an agent that was not given it', () => {
+    const def = { ...KNOWLEDGE_BASE_CREATOR, tools: ['search_notes'] }
+    expect(backgroundTools(def, { enabled: true } as AiConfig, target(), 1000).systemExtra).toBe('')
+  })
+})
+
+describe('backgroundTools web budget', () => {
+  it('gives the KB agent 15 searches', async () => {
+    const r = backgroundTools(KNOWLEDGE_BASE_CREATOR, { enabled: true, webSearchProvider: 'searxng', webSearchBaseUrl: 'http://x' } as AiConfig, target(), 1000)
+    const search = r.tools.find((t) => t.def.name === 'web_search')!
+    const out: string[] = []
+    for (let i = 0; i < 16; i++) out.push(await search.run({ query: '' }, ctx))
+    expect(out[14]).toBe('Give a search query.')
+    expect(out[15]).toMatch(/Search budget reached/)
+  })
+
+  it('tells the model its web budget so it can plan', () => {
+    const r = backgroundTools(KNOWLEDGE_BASE_CREATOR, { enabled: true, webSearchProvider: 'searxng', webSearchBaseUrl: 'http://x' } as AiConfig, target(), 1000)
+    expect(r.systemExtra).toContain('15 web searches and 25 page reads')
+  })
+})
+
+describe('backgroundTools web pairing', () => {
+  it('keeps read_page for agents that only list web_search', () => {
+    const def = { ...KNOWLEDGE_BASE_CREATOR, tools: ['web_search'] }
+    const cfg = { enabled: true, webSearchProvider: 'searxng', webSearchBaseUrl: 'http://x' } as AiConfig
+    expect(backgroundTools(def, cfg, target(), 1000).tools.map((t) => t.def.name)).toEqual(['web_search', 'read_page'])
+  })
+})
+
+describe('backgroundTools extras', () => {
+  it("hands the agent's plugin settings to its tools", () => {
+    let seen: ToolEnv | undefined
+    const off = registerTool({ id: 'com.acme.t', label: 'T', summary: 's', source: 'Acme', make: (env) => ((seen = env), null) })
+    const extras = { 'com.acme': { city: 'Goa' } }
+    backgroundTools({ ...KNOWLEDGE_BASE_CREATOR, tools: ['com.acme.t'], extras }, { enabled: true } as AiConfig, target(), 1000)
+    off()
+    expect(seen?.extras).toEqual(extras)
+  })
+})
+
+describe('backgroundTools for the Knowledge rectifier', () => {
+  const rectifier = () => agentById('builtin:knowledge-rectifier')!
+  const names = (cfg: object) => backgroundTools(rectifier(), cfg as AiConfig, target(), 1000).tools.map((t) => t.def.name)
+
+  it('gets every tool it lists, and still starts without web search', () => {
+    expect(names({ enabled: true, webSearchProvider: 'searxng', webSearchBaseUrl: 'http://x' })).toEqual(rectifier().tools)
+    expect(names({ enabled: true })).toEqual(['search_notes', 'read_note', 'recent_notes', 'graph_neighbors', 'propose_edit'])
+  })
 })
 
 describe('agents helpers', () => {
@@ -61,5 +121,6 @@ describe('agents helpers', () => {
     expect(agentById('builtin:knowledge-base')).toBe(KNOWLEDGE_BASE_CREATOR)
     expect(agentById('nope')).toBeUndefined()
     expect(estimateRunTokens(KNOWLEDGE_BASE_CREATOR)).toBe(40 * 6000)
+    expect(estimateRunTokens({ ...KNOWLEDGE_BASE_CREATOR, context: ['a', 'b'] })).toBe(40 * (6000 + 2 * 4000))
   })
 })

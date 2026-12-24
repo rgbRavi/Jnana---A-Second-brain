@@ -11,8 +11,7 @@ import { normUrl as norm, sourceOf, type NumberedPage, type WebSourceRef } from 
 import { webSearch, type SearchHit } from '../web'
 import { pageSlices, readPage, wrapPage } from '../quizOpen'
 
-const MAX_SEARCHES = 5
-const MAX_READS = 10
+export const DEFAULT_WEB_LIMITS = { maxSearches: 5, maxReads: 10 }
 const FAIL = "Couldn't read that page."
 
 export interface WebToolState {
@@ -57,7 +56,13 @@ const hostOf = (url: string) => {
 
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required })
 
-export function makeWebTools(state: WebToolState, budgetTokens: number): AgentTool[] {
+export function makeWebTools(
+  state: WebToolState,
+  budgetTokens: number,
+  limits?: Record<string, number | undefined>,
+): AgentTool[] {
+  const maxSearches = limits?.maxSearches ?? DEFAULT_WEB_LIMITS.maxSearches
+  const maxReads = limits?.maxReads ?? DEFAULT_WEB_LIMITS.maxReads
   const search: AgentTool = {
     def: {
       name: 'web_search',
@@ -65,7 +70,7 @@ export function makeWebTools(state: WebToolState, budgetTokens: number): AgentTo
       parameters: obj({ query: { type: 'string' } }, ['query']),
     },
     run: async (args) => {
-      if (++state.searches > MAX_SEARCHES) return 'Search budget reached — answer with what you have.'
+      if (++state.searches > maxSearches) return 'Search budget reached — answer with what you have.'
       const query = String(args.query ?? '').trim()
       if (!query) return 'Give a search query.'
       const hits = await webSearch(query, 5)
@@ -91,7 +96,7 @@ export function makeWebTools(state: WebToolState, budgetTokens: number): AgentTo
       }),
     },
     run: async (args) => {
-      if (++state.reads > MAX_READS) return 'Read budget reached — answer with what you have.'
+      if (++state.reads > maxReads) return 'Read budget reached — answer with what you have.'
       let url: string | undefined
       if (args.result != null) url = state.lastResults[Number(args.result) - 1]?.url
       else if (args.page != null) url = state.prior.find((p) => p.n === Number(args.page))?.url

@@ -19,6 +19,7 @@ import {
   scoreObjective,
   type DescriptiveItem,
 } from '../../core/ai/quizGrade'
+import { notifyQuizFinished } from '../../core/ai/quizFinished'
 import { recheckQuestion } from '../../core/ai/quizRecheck'
 import { openBucket, addNeverAsk, removeNeverAsk } from '../../core/ai/quizMemory'
 import { openWebPage } from '../../core/ai/web'
@@ -98,6 +99,7 @@ export function QuizRunner({ attempt, settings: current, config, reason, onChang
     // (a finished quiz reopened later doesn't re-announce).
     if (!wasComplete && isComplete(next)) {
       eventBus.emit('quiz:completed', { total: next.total, max: next.max })
+      notifyQuizFinished(next)
       log.info('Quiz completed', { total: next.total, max: next.max, questions: next.questions.length })
     }
   }
