@@ -22,6 +22,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { noteWorkspaceNames } from './workspaces'
 import { toast } from '../lib/toast'
 import { exportNoteContent, exportNotes, safeName, toExportMarkdown } from './export'
+import { exportFields } from './templates/noteFields'
 
 function note(overrides: Partial<Note> = {}): Note {
   return {
@@ -66,6 +67,25 @@ describe('toExportMarkdown', () => {
   it('escapes pipes in exported table cells', () => {
     const { markdown } = toExportMarkdown('```table\na\nx|y\n```')
     expect(markdown).toContain('| x\\|y |')
+  })
+})
+
+describe('template answers', () => {
+  const row = {
+    noteId: 'n1',
+    templateId: 'builtin:lecture',
+    answers: { course: 'ML', number: 7, see: { noteId: 'n2', title: 'Old title' }, pdf: { file: 'u.pdf', name: 'A.pdf' }, id: 'x', 'a: b': 'y' },
+  }
+  const titleOf = (id: string) => (id === 'n2' ? 'New title' : undefined)
+
+  it('go into the frontmatter between workspaces and id', () => {
+    const { content } = exportNoteContent(note(), 'assets', undefined, () => ['W'], () => exportFields(row, titleOf))
+    expect(content).toContain('workspaces: ["W"]\ntemplate: "Lecture"\ncourse: "ML"\nnumber: 7\nsee: "[[New title]]"\npdf: "A.pdf"\nid: "n1"')
+  })
+
+  it('leave a note without them byte for byte as before, and drop a deleted template name', () => {
+    expect(exportNoteContent(note(), 'assets', undefined, undefined, () => undefined).content).toBe(exportNoteContent(note()).content)
+    expect(exportFields({ ...row, templateId: 'user:gone' }, titleOf).template).toBeUndefined()
   })
 })
 

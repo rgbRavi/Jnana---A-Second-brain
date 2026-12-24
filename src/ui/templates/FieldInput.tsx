@@ -80,6 +80,7 @@ export function FieldInput({ field, value, onChange, notes, autoFocus }: Props) 
         className={styles.input}
         type={type}
         value={scalar}
+        placeholder="—"
         maxLength={type === 'text' ? LIMITS.answer : undefined}
         aria-required={field.required}
         autoFocus={autoFocus}

@@ -6,7 +6,8 @@
 import { invoke } from '../ipc'
 import { eventBus } from '../../lib/eventBus'
 import { log } from '../../lib/logger'
-import type { Answers } from './template'
+import { getTemplates } from './templateStore'
+import { RESERVED_KEYS, type Answers } from './template'
 
 export interface NoteFields { noteId: string; templateId: string; answers: Answers }
 
@@ -29,6 +30,23 @@ export async function listNoteFields(): Promise<NoteFields[]> {
 export async function setNoteFields(f: NoteFields): Promise<void> {
   await invoke('set_note_fields', { noteId: f.noteId, templateId: f.templateId, answers: f.answers })
   eventBus.emit('note:fields-changed', { noteId: f.noteId })
+}
+
+export type ExportFields = { template?: string; values: [string, string | number][] }
+
+export const referencesNotes = (rows: NoteFields[]): boolean =>
+  rows.some((r) => Object.values(r.answers).some((v) => typeof v === 'object' && !!v && 'noteId' in v))
+
+/** For frontmatter. A note answer is `[[current title]]`, a file its name; the template name is left out once deleted. */
+export function exportFields(f: NoteFields, titleOf: (id: string) => string | undefined): ExportFields {
+  const values = Object.entries(f.answers).flatMap(([key, v]): [string, string | number][] => {
+    // Keys come from the database: only plain ones may become YAML keys.
+    if (!/^\w+$/.test(key) || RESERVED_KEYS.includes(key)) return []
+    if (typeof v === 'string' || typeof v === 'number') return [[key, v]]
+    if (v && 'noteId' in v) return [[key, `[[${titleOf(v.noteId) ?? v.title}]]`]]
+    return v && 'name' in v ? [[key, v.name]] : []
+  })
+  return { template: getTemplates().find((t) => t.id === f.templateId)?.name, values }
 }
 
 export const countFieldAnswers = (templateId: string, keys: string[]): Promise<number> =>
