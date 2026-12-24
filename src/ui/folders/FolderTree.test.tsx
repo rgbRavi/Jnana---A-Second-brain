@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render } from '@testing-library/react'
 import type { Folder, Note } from '../../types'
 import { setNoteFolder } from '../../core/folders'
-import { FolderTree } from './FolderTree'
+import { FolderTree, requestReveal } from './FolderTree'
 
 const note = (id: string, title: string, folderId: string | null): Note =>
   ({ id, title, content: '', tags: [], createdAt: 0, updatedAt: 0, vaultId: 'v', folderId }) as unknown as Note
@@ -29,6 +29,18 @@ vi.mock('../../core/folders', async (orig) => ({
   ...(await orig<typeof import('../../core/folders')>()),
   setNoteFolder: vi.fn().mockResolvedValue(undefined),
 }))
+
+describe('FolderTree reveal', () => {
+  it('finds a folder as well as a note', () => {
+    Element.prototype.scrollIntoView = vi.fn()
+    const { container } = render(<FolderTree vaultId="v" />)
+    act(() => requestReveal('f1'))
+    expect(container.querySelector('[data-anchor="folder"][data-anchor-key="f1"]')?.className).toMatch(/revealFlash/)
+    act(() => requestReveal('out'))
+    expect(container.querySelector('[data-note-row="out"]')?.className).toMatch(/revealFlash/)
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(2)
+  })
+})
 
 describe('FolderTree drag into a folder', () => {
   it('files a note dropped onto a note listed inside a folder into that folder', async () => {

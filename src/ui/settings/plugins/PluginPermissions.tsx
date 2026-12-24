@@ -12,6 +12,7 @@ import { SettingToggle } from '../SettingControls'
 import { showConfirmDialog } from '../../../lib/dialog'
 import { toast } from '../../../lib/toast'
 import { log } from '../../../lib/logger'
+import { MAIN_THREAD_AI_NOTE } from './consent'
 import Styles from './PluginsPanel.module.css'
 
 const LABELS: Record<string, string> = {
@@ -19,6 +20,13 @@ const LABELS: Record<string, string> = {
   media: 'Read and add attachments',
   network: 'Contact the internet',
   motion: 'Animate the app',
+  ai: 'Add tools and agents to the AI',
+}
+
+/** A label mid-sentence: only the first letter drops, so "AI" stays. */
+const phrase = (permission: string) => {
+  const label = LABELS[permission]
+  return label ? label[0].toLowerCase() + label.slice(1) : permission
 }
 
 /**
@@ -48,19 +56,20 @@ export function PluginPermissions({
       if (!next) {
         const keep = plugin.granted.filter((p) => p !== permission)
         await revokePluginPermissions(plugin, keep)
-        toast.success(`${plugin.name} can no longer ${LABELS[permission]?.toLowerCase() ?? permission}.`)
+        toast.success(`${plugin.name} can no longer ${phrase(permission)}.`)
       } else {
         const preview = await previewPluginGrant(plugin.id, [permission])
         const hosts = permission === 'network' && preview.hosts?.length ? `\n\nIt would reach: ${preview.hosts.join(', ')}` : ''
+        const review = permission === 'ai' && plugin.runtime !== 'worker' ? `\n\n${MAIN_THREAD_AI_NOTE}` : ''
         const ok = await showConfirmDialog({
-          title: `Let ${plugin.name} ${LABELS[permission]?.toLowerCase() ?? permission}?`,
-          message: `You took this permission away earlier. Giving it back applies immediately.${hosts}`,
+          title: `Let ${plugin.name} ${phrase(permission)}?`,
+          message: `This plugin doesn't have this permission now. Allowing it applies immediately.${hosts}${review}`,
           confirmLabel: 'Allow',
           danger: true,
         })
         if (!ok) return
         await applyPluginGrant(preview.consentToken)
-        toast.success(`${plugin.name} can ${LABELS[permission]?.toLowerCase() ?? permission} again.`)
+        toast.success(`${plugin.name} can ${phrase(permission)} again.`)
       }
       onChanged()
     } catch (err) {

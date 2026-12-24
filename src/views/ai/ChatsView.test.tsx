@@ -6,11 +6,13 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { ChatsView } from './ChatsView'
 import { getViewState, setViewState } from '../../hooks/useViewState'
 import { requestChatAction, deleteChats } from '../../hooks/useChatHistory'
+import { listConversations } from '../../core/chat'
 
 const now = Date.now()
 const A = { id: 'a', mode: 'chat', title: 'Bat and ball puzzle', projectId: null, updatedAt: now - 60_000 }
 const B = { id: 'b', mode: 'chat', title: 'Guess which app', projectId: 'p1', updatedAt: now }
 vi.mock('../../core/chat', () => ({ listConversations: vi.fn(() => Promise.resolve([A, B])) }))
+vi.mock('../../hooks/useAgents', () => ({ useAgents: () => [{ id: 'ag1', name: 'Researcher' }] }))
 vi.mock('../../hooks/useVaults', () => ({ useActiveVaultId: () => 'v' }))
 vi.mock('../../hooks/useProjects', () => ({ useProjects: () => ({ projects: [{ id: 'p1', name: 'ENI' }] }) }))
 vi.mock('../../hooks/useChatHistory', () => ({ requestChatAction: vi.fn(), deleteChats: vi.fn(), renameChat: vi.fn() }))
@@ -18,7 +20,7 @@ vi.mock('../../hooks/useChatHistory', () => ({ requestChatAction: vi.fn(), delet
 const rowTitles = () => screen.getAllByRole('button').map((b) => b.title).filter((t) => t && !t.startsWith('Back'))
 
 describe('ChatsView', () => {
-  beforeEach(() => { vi.clearAllMocks(); setViewState('ai.mode', 'chats') })
+  beforeEach(() => { vi.clearAllMocks(); setViewState('ai.mode', 'chats'); setViewState('ai.chats.filter', 'all') })
 
   it('lists newest first with project, filters by title, and opens a chat', async () => {
     render(<ChatsView />)
@@ -58,5 +60,37 @@ describe('ChatsView', () => {
     fireEvent.contextMenu(screen.getByText('Bat and ball puzzle'))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
     expect(deleteChats).toHaveBeenLastCalledWith('chat', [A])
+  })
+
+  describe('agent chats', () => {
+    const plain = { ...A, id: 'p', title: 'Plain chat' }
+    const fromChat = { ...A, id: 'c', title: 'Chat run', agentId: 'ag1', agentSource: 'chat' as const }
+    const fromNote = { ...A, id: 'n', title: 'Note run', agentId: 'ag1', agentSource: 'note' as const }
+    const gone = { ...A, id: 'g', title: 'Orphan run', agentId: 'missing', agentSource: 'chat' as const }
+    const load = (...list: object[]) => vi.mocked(listConversations).mockResolvedValueOnce(list as never)
+
+    it('filters by agent runs and started elsewhere, combined with search', async () => {
+      load(plain, fromChat, fromNote)
+      render(<ChatsView />)
+      await screen.findByText('Plain chat')
+      fireEvent.click(screen.getByRole('radio', { name: 'Agent runs' }))
+      expect(rowTitles().sort()).toEqual(['Chat run', 'Note run'])
+      fireEvent.click(screen.getByRole('radio', { name: 'Started elsewhere' }))
+      expect(rowTitles()).toEqual(['Note run'])
+      fireEvent.click(screen.getByRole('radio', { name: 'Agent runs' }))
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search chats' }), { target: { value: 'note' } })
+      expect(rowTitles()).toEqual(['Note run'])
+      expect(getViewState('ai.chats.filter')).toBe('agent')
+    })
+
+    it('tags agent chats; LogIn only when started elsewhere; unknown agent is "Deleted agent"', async () => {
+      load(fromChat, fromNote, gone)
+      render(<ChatsView />)
+      await screen.findByText('Chat run')
+      expect(screen.getAllByTitle('Researcher')).toHaveLength(2)
+      expect(screen.getAllByTitle('Deleted agent')).toHaveLength(1)
+      expect(screen.getAllByLabelText('Started from a note')).toHaveLength(1)
+      expect(screen.queryByLabelText(/Started from a (folder|the dashboard)/)).toBeNull()
+    })
   })
 })

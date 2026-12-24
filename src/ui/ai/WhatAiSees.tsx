@@ -80,6 +80,12 @@ export function WhatAiSees({ layers, onOpen }: { layers: AiLayer[]; /** Refresh 
                   <span className={s.state}>{l.active ? 'On' : 'Off'}</span>
                   <p className={s.desc}>{l.description}</p>
                   {l.detail && <p className={s.detail}>{l.detail}</p>}
+                  {l.text && (
+                    <details className={s.text}>
+                      <summary>Show the text</summary>
+                      <pre>{l.text}</pre>
+                    </details>
+                  )}
                 </li>
               ))}
             </ol>

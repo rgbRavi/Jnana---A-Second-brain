@@ -6,12 +6,17 @@
 // The free-chat thread's message shape, plus the pure logic for keeping every
 // answer a Retry produced (the ‹ n / N › switcher on a reply).
 
+import type { AgentDefinition } from '../../core/ai/agent/agents'
 import type { AnalysisResult, Note, QuizAttempt, QuizEmptyReason, SourceNote } from '../../types'
 import type { AgentStep, ChatAttachment, ChatTurn, ProposedAction } from '../../core/ai'
 import type { FocusState } from '../../core/ai/focusedScope'
 import { cleanTitle, type WebSourceRef, type Citation, type WebNotice, type WebMode, type NumberedPage } from '../../core/ai/webContext'
 import { checkCitations, parseCitations, stripCitationBlock } from '../../core/ai/citations'
+import type { AgentRun } from '../../core/ai/agent/agents'
+import { buildPresetSystem } from '../../core/aiWorkspace'
+import type { AiPreset } from '../../types'
 import { neutralizeEmbeds } from '../../core/markdown/neutralizeEmbeds'
+import { withoutContext } from '../../core/ai/agent/contextRegistry'
 
 /** A grounded ("Focused") result rendered as an assistant card. Serializable
  *  data only (no React nodes) so it round-trips through the conversation JSON. */
@@ -54,6 +59,31 @@ export interface FreeMessage {
   thoughtMs?: number
   /** Plain chat was asked to create or change notes: the reply offers to turn on Agent. */
   agentOffer?: boolean
+  /** A named-agent run: the run store is the source of truth for this reply (steps, answer, status). */
+  agentRunId?: string
+}
+
+/** For chat history: a run message's content is its run's answer (the run row is its only record). */
+export function withRunAnswers(msgs: FreeMessage[], runs: AgentRun[]): FreeMessage[] {
+  return msgs.map((m) =>
+    m.agentRunId ? { ...m, content: runs.find((r) => r.id === m.agentRunId)?.answer || '(The agent run produced no answer.)' } : m,
+  )
+}
+
+/** The agent a plain message would answer: the thread ends with its finished run. */
+export function replyTarget(msgs: FreeMessage[], runs: AgentRun[], agents: AgentDefinition[]): { runId: string; agent: AgentDefinition } | null {
+  const runId = msgs[msgs.length - 1]?.agentRunId
+  const run = runId ? runs.find((r) => r.id === runId) : undefined
+  const agent = run?.status === 'done' ? agents.find((a) => a.id === run.agentId) : undefined
+  return run && agent ? { runId: run.id, agent } : null
+}
+
+/** This chat's earlier prompt → answer pairs with one agent, oldest first, last 6. */
+export function agentReplyHistory(msgs: FreeMessage[], runs: AgentRun[], agentId: string): { role: 'user' | 'assistant'; content: string }[] {
+  return msgs
+    .flatMap((m) => runs.filter((r) => r.id === m.agentRunId && r.agentId === agentId && r.answer))
+    .slice(-6)
+    .flatMap((r) => [{ role: 'user' as const, content: withoutContext(r.prompt) || '(started without a message)' }, { role: 'assistant' as const, content: r.answer }])
 }
 
 /** Every web source in the thread, deduped by URL keeping the first `n`. */
@@ -108,19 +138,28 @@ export function attachedNotesBlock(attachments: ChatAttachment[], notes: Note[])
     if (n) lines.push(`- "${n.title?.trim() || 'Untitled'}" (id: ${n.id})`)
   }
   if (lines.length === 0) return ''
-  return `Notes the user attached in this chat. Use these ids with read_note, append_to_note, set_note_tags or link_notes; there is no need to search for them:\n${lines.join('\n')}`
+  return `Notes the user attached in this chat. Use these ids with your note tools; there is no need to search for them:\n${lines.join('\n')}`
 }
 
-/** The marker plain chat ends a reply with when Agent mode is what the user needs. */
+/** The marker plain chat ends a reply with when Edit notes is what the user needs. */
 const AGENT_OFFER = /\{\{\s*offer_agent_mode\s*\}\}/gi
 
-/** Plain chat's system note: what Jnana is, that notes are changed only in Agent mode,
- *  how to turn it on, and the marker that puts a "Turn on Agent" button under the reply. */
-export const APP_AWARENESS_SYSTEM = `You are the AI assistant inside Jnana, a note-taking app (a "second brain") where the user keeps their notes.
+/** Plain chat's system note: what Jnana is, that notes are changed only in Edit notes,
+ *  how to turn it on, the marker that puts a "Turn on Edit notes" button under the reply,
+ *  and which agents exist and how to run them. */
+export function appAwarenessSystem(agents: Pick<AgentDefinition, 'name' | 'description' | 'outputs'>[]): string {
+  const list = agents.length
+    ? `Agents available now:\n${agents.map((a) => `- ${a.name}${a.description ? `: ${a.description.slice(0, 160)}` : ''}${a.outputs.includes('jnana.note') ? ' (writes notes for review)' : ''}`).join('\n')}`
+    : 'The user has no agents set up yet; they can make one from the Agents button in the message box.'
+  return `You are the AI assistant inside Jnana, a note-taking app (a "second brain") where the user keeps their notes.
 In this chat mode you cannot create, edit, save, tag or link notes, and you only see notes the user attaches.
-Jnana's Agent mode can: it searches the user's notes and proposes new notes, additions, tags and links, which the user approves with one click.
-If the user asks you to save something as a note, create or edit a note, or otherwise change their notes, do not suggest other apps or copy-pasting elsewhere. Tell them briefly that Jnana can do it in Agent mode: turn it on with the button under this reply, or the More (⋯) button in the message box, then Agent, and ask again. Then end your reply with {{offer_agent_mode}} on its own line.
-Never write {{offer_agent_mode}} otherwise.`
+Jnana's Edit notes mode can: it searches the user's notes and proposes new notes, additions, tags and links, which the user approves with one click.
+If the user asks you to save something as a note, create or edit a note, or otherwise change their notes, do not suggest other apps or copy-pasting elsewhere. Tell them briefly that Jnana can do it with Edit notes: turn it on with the button under this reply, or the More (⋯) button in the message box, then Edit notes, and ask again. Then end your reply with {{offer_agent_mode}} on its own line.
+Never write {{offer_agent_mode}} otherwise.
+Jnana also has agents: named helpers with their own instructions that run on their own in any mode; Edit notes is not needed for them. The user runs one by starting a message with @ and its name, or by picking it from the Agents button in the message box. An agent that writes notes puts them in a review folder for the user to approve.
+${list}
+When a request fits an agent better than Edit notes (for example researching a topic into a set of notes), you may suggest it by name.`
+}
 
 /** A request to create or change notes, for a model that ignores the marker. */
 const NOTE_REQUEST = /\b(save|create|make|add|write|put|turn|store|append|tag|link)\b[^.?!\n]{0,60}\bnotes?\b/i
@@ -365,4 +404,10 @@ export function commitConvPromptEdit(
 export function setInflightPrompt(map: Map<string, { systemPrompt: string | null }>, id: string, value: string): void {
   const e = map.get(id)
   if (e) e.systemPrompt = value || null
+}
+
+/** Edit notes' leading system text: the selected skills first, then the user's own prompt. */
+export function agentLeadingSystem(userSystem: string | undefined, skills: AiPreset[]): string | undefined {
+  const joined = [buildPresetSystem(undefined, skills), userSystem].filter(Boolean).join('\n\n')
+  return joined || undefined
 }

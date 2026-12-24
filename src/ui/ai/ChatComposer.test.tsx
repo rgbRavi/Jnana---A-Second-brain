@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { eventBus } from '../../lib/eventBus'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useState } from 'react'
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import { pillStyle } from './ComposerMenu'
 import { ChatComposer } from './ChatComposer'
 import { useComposerToolbar } from '../../hooks/useComposerToolbar'
+import { KNOWLEDGE_BASE_CREATOR } from '../../core/ai/agent/agents'
 
 vi.mock('@tauri-apps/api/webview', () => ({
   getCurrentWebview: () => ({ onDragDropEvent: () => Promise.resolve(() => {}) }),
@@ -102,12 +105,12 @@ describe('composer toolbar customisation', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Turn off/ }))
     expect(f.onFocus).toHaveBeenCalled()
   })
-  it('hidden More keeps the Agent mode line and its off button', () => {
+  it('hidden More keeps the Edit notes mode line and its off button', () => {
     const { result } = renderHook(() => useComposerToolbar())
     act(() => result.current[1].toggle('more'))
     const p = setup({ agent: true })
-    expect(screen.getByText('Agent')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Turn off Agent' }))
+    expect(screen.getByText('Edit notes')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off Edit notes' }))
     expect(p.onAgentChange).toHaveBeenCalledWith(false)
   })
   it('renders controls in stored order', () => {
@@ -163,9 +166,15 @@ describe('Conversation instructions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     expect(commit).toHaveBeenCalledTimes(1) // already clean
   })
-  it('counts a set conversation prompt in the Capabilities badge', () => {
+  it('a set conversation prompt lights Capabilities up, with no count', () => {
     setup({ convPrompt: 'Be brief' })
-    expect(screen.getByRole('button', { name: /Capabilities/ }).textContent).toContain('1')
+    const btn = screen.getByRole('button', { name: /Capabilities/ })
+    expect(btn.textContent).not.toMatch(/\d/)
+    expect(btn.style.background).toBe(pillStyle(true).background)
+  })
+  it('More shows no count when modes are on', () => {
+    setup({ agent: true })
+    expect(screen.getByRole('button', { name: /^More/ }).textContent).not.toMatch(/\d/)
   })
 })
 
@@ -224,3 +233,89 @@ describe('status line: what the AI sees + notes source', () => {
     expect(screen.getByRole('button', { name: /Notes source/ })).toBeTruthy()
   })
 })
+
+describe('@agent suggestions', () => {
+  const kb = { id: 'kb', name: 'Knowledge base creator', icon: 'Library', description: 'Builds notes', outputs: ['jnana.note'] }
+  function Stateful({ onSend }: { onSend: () => void }) {
+    const [v, setV] = useState('')
+    return (
+      <ChatComposer
+        {...(baseProps({ onSend, agents: [kb] }) as unknown as Parameters<typeof ChatComposer>[0])}
+        value={v} onChange={setV}
+      />
+    )
+  }
+  it('suggests on @kn; Enter inserts the name and does not send', () => {
+    const onSend = vi.fn()
+    render(<Stateful onSend={onSend} />)
+    const box = screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
+    fireEvent.change(box, { target: { value: '@kn' } })
+    expect(screen.getByRole('option', { name: /Knowledge base creator/ })).toBeTruthy()
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(screen.getByLabelText('Agent: Knowledge base creator')).toBeTruthy()
+    expect(box.value).toBe('')
+    expect(onSend).not.toHaveBeenCalled()
+    expect(screen.queryByRole('option')).toBeNull()
+  })
+})
+
+describe('ChatComposer agent chip', () => {
+  const agents = [KNOWLEDGE_BASE_CREATOR]
+  const full = '@Knowledge base creator make notes'
+  it('shows a chip and only the rest in the textarea', () => {
+    setup({ value: full, agents })
+    expect(screen.getByLabelText('Agent: Knowledge base creator')).toBeTruthy()
+    expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('make notes')
+  })
+  it('maps edits back to the full value', () => {
+    const p = setup({ value: full, agents })
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'make notesX' } })
+    expect(p.onChange).toHaveBeenCalledWith('@Knowledge base creator make notesX')
+  })
+  it('backspace at the start turns the chip into text', () => {
+    setup({ value: full, agents })
+    const ta = screen.getByLabelText('Message') as HTMLTextAreaElement
+    ta.setSelectionRange(0, 0)
+    fireEvent.keyDown(ta, { key: 'Backspace' })
+    expect(screen.queryByLabelText('Agent: Knowledge base creator')).toBeNull()
+    expect(ta.value).toBe(full)
+  })
+  it('no chip without the trailing space', () => {
+    setup({ value: '@Knowledge base creator', agents })
+    expect(screen.queryByLabelText('Agent: Knowledge base creator')).toBeNull()
+  })
+  it('an agent dropped from the rail replaces any leading mention', () => {
+    const p = setup({ value: '@Other thing do it', agents })
+    act(() => eventBus.emit('agent:insertMention', { name: 'Knowledge base creator' }))
+    expect(p.onChange).toHaveBeenCalledWith('@Knowledge base creator @Other thing do it')
+    const q = setup({ value: full, agents })
+    act(() => eventBus.emit('agent:insertMention', { name: 'Knowledge base creator' }))
+    expect(q.onChange).toHaveBeenCalledWith(full)
+  })
+})
+
+describe('Agents toolbar button', () => {
+  const agents = [KNOWLEDGE_BASE_CREATOR]
+  it('lists agents; picking one mentions it, Manage agents opens the rail panel', () => {
+    const h = vi.fn()
+    eventBus.on('agent:insertMention', h)
+    const open = vi.fn()
+    eventBus.on('rail:open', open)
+    setup({ agents })
+    fireEvent.click(screen.getByRole('button', { name: /^Agents/ }))
+    fireEvent.click(screen.getByText('Knowledge base creator'))
+    expect(h).toHaveBeenCalledWith({ name: 'Knowledge base creator' })
+    fireEvent.click(screen.getByRole('button', { name: /^Agents/ }))
+    fireEvent.click(screen.getByText('Manage agents'))
+    expect(open).toHaveBeenCalledWith({ id: 'agent-runs' })
+    eventBus.off('agent:insertMention', h)
+    eventBus.off('rail:open', open)
+  })
+
+  it('a mentioned agent takes over the mode line', () => {
+    setup({ agents, value: '@Knowledge base creator make notes', agent: true })
+    expect(screen.getByText(/runs on its own/i)).toBeTruthy()
+    expect(screen.queryByText('Edit notes')).toBeNull()
+  })
+})
+

@@ -65,13 +65,14 @@ pub async fn fetch_link_preview(state: State<'_, DbState>, url: String) -> Resul
 
 /// SSRF guard: is this address one we must never fetch (loopback / private /
 /// link-local / unique-local / CGNAT / metadata / unspecified)?
-fn ip_is_blocked(ip: &IpAddr) -> bool {
+pub(crate) fn ip_is_blocked(ip: &IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
             v4.is_loopback()
                 || v4.is_private()
                 || v4.is_link_local() // 169.254/16, incl. cloud metadata 169.254.169.254
                 || v4.is_broadcast()
+                || v4.is_multicast()
                 || v4.is_documentation()
                 || v4.is_unspecified()
                 || v4.octets()[0] == 0
@@ -83,7 +84,7 @@ fn ip_is_blocked(ip: &IpAddr) -> bool {
 }
 
 fn ipv6_is_blocked(v6: &Ipv6Addr) -> bool {
-    if v6.is_loopback() || v6.is_unspecified() {
+    if v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() {
         return true;
     }
     // IPv4-mapped (::ffff:a.b.c.d) — apply the IPv4 rules to the embedded address.
@@ -91,6 +92,16 @@ fn ipv6_is_blocked(v6: &Ipv6Addr) -> bool {
         return ip_is_blocked(&IpAddr::V4(v4));
     }
     let seg = v6.segments();
+    // Other forms that carry an IPv4 address: IPv4-compatible (::a.b.c.d) and NAT64
+    // (64:ff9b::/96) in the last 32 bits, 6to4 (2002::/16) right after the prefix.
+    let embedded = match seg {
+        [0, 0, 0, 0, 0, 0, hi, lo] | [0x64, 0xff9b, 0, 0, 0, 0, hi, lo] => Some((hi, lo)),
+        [0x2002, hi, lo, ..] => Some((hi, lo)),
+        _ => None,
+    };
+    if let Some((hi, lo)) = embedded {
+        return ip_is_blocked(&IpAddr::V4(((u32::from(hi) << 16) | u32::from(lo)).into()));
+    }
     // fc00::/7 unique-local, fe80::/10 link-local (both accessors are unstable).
     (seg[0] & 0xfe00) == 0xfc00 || (seg[0] & 0xffc0) == 0xfe80
 }
@@ -354,6 +365,26 @@ fn decode_entities(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn private_and_multicast_addresses_are_blocked_in_any_form() {
+        let blocked = [
+            "224.0.0.1", "239.255.255.250", "ff02::1", "ff0e::1",
+            "::127.0.0.1", "::10.0.0.1", "::169.254.169.254", "::ffff:192.168.0.1",
+            "64:ff9b::7f00:1", "64:ff9b::a00:1", "64:ff9b::a9fe:a9fe", "64:ff9b::e000:1",
+            "2002:7f00:1::", "2002:c0a8:1::1", "2002:a9fe:a9fe::", "2002:6440:1::",
+        ];
+        for ip in blocked {
+            assert!(ip_is_blocked(&ip.parse().unwrap()), "should block {ip}");
+        }
+        // IPv6-only networks reach IPv4 sites through NAT64, so public ones stay open.
+        let public = [
+            "8.8.8.8", "2606:4700:4700::1111", "::8.8.8.8", "64:ff9b::808:808", "2002:808:808::1",
+        ];
+        for ip in public {
+            assert!(!ip_is_blocked(&ip.parse().unwrap()), "should allow {ip}");
+        }
+    }
+
     use super::*;
 
     #[test]

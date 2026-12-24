@@ -40,6 +40,13 @@ export type WorkerToHost =
   /** Answer to a `render` request: the blocks for one fence. */
   | { k: 'renderResult'; id: number; ok: true; blocks: unknown }
   | { k: 'renderResult'; id: number; ok: false; error: string }
+  /** Register an agent part. Functions are stripped; `has` lists which optional ones exist. */
+  | { k: 'aiPart'; part: 'tool' | 'output' | 'permission' | 'agent' | 'limit' | 'context' | 'trigger' | 'section'; def: unknown; has: string[] }
+  /** One of this plugin's triggers happened. */
+  | { k: 'aiFire'; id: string; text?: string }
+  /** Answer to an `aiCall`. */
+  | { k: 'aiResult'; id: number; ok: true; value: unknown }
+  | { k: 'aiResult'; id: number; ok: false; error: string }
   /** Declare a settings pane (rendered by the host, since a worker has no UI). */
   | { k: 'settings'; fields: PluginSettingField[] }
   /** Write a line to the Plugin Console. */
@@ -72,6 +79,16 @@ export type HostToWorker =
   | { k: 'cardAction'; cardId: string; actionId: string }
   /** Render one fenced block: the host is showing a note that contains it. */
   | { k: 'render'; id: number; lang: string; source: string }
+  /** Run a function of an agent part. `run` comes with `fn: 'run'` and `'collect'` only;
+   *  during it the worker may use `rpc` with `ns: 'aiRun'` and this id as the first argument
+   *  (`collect` for the notes only). No `settings`: the plugin has no editor section. */
+  | { k: 'aiCall'; id: number; fn: 'run' | 'collect' | 'validate' | 'preview' | 'approve'; partId: string; arg: unknown
+      run?: {
+        vaultId: string; pages?: { n: number; url: string }[]
+        settings?: Record<string, string | number | boolean>; notes: boolean
+      } }
+  /** The host gave up on an `aiCall` (stopped, timed out, plugin off). */
+  | { k: 'aiAbort'; id: number }
   /** Shut down: run `destroy()`, then reply `bye`. */
   | { k: 'destroy' }
   /** Heartbeat — a worker stuck in a loop never answers. */

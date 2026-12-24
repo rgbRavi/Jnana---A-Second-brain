@@ -102,7 +102,8 @@ let vaultScope: Set<string> | null = null
 
 /** Restrict (or, with null, unrestrict) all retrievals to the active vault's notes. */
 export function setVaultScope(ids: Set<string> | null): void {
-  vaultScope = ids && ids.size > 0 ? ids : null
+  // An empty vault is still a vault: an empty set matches nothing (null would search every vault).
+  vaultScope = ids
 }
 
 /**
@@ -115,6 +116,8 @@ export async function retrieve(
   query: string,
   config: AiConfig,
   topK = 8,
+  /** Search only these notes instead of the active vault (a background run's own vault). */
+  within?: Set<string>,
 ): Promise<RetrievalHit[]> {
   if (!query.trim()) return []
   const [queryVector] = await getEmbeddingProvider(config).embed([query])
@@ -124,7 +127,7 @@ export async function retrieve(
   // A hit must satisfy both. Over-fetch when either is set, since Rust search is
   // global, then filter + trim to topK.
   const scope = retrievalScope
-  const vault = vaultScope
+  const vault = within ?? vaultScope
   const constrained = scope || vault
   const hits = await invoke<RetrievalHit[]>('search_embeddings', {
     queryVector,

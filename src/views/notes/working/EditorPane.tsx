@@ -23,7 +23,7 @@ import { ContextMenu, type MenuItem } from '../../../ui/ContextMenu'
 import { log } from '../../../lib/logger'
 import { eventBus } from '../../../lib/eventBus'
 import { openRailPanel, isRailHidden, getOpenRailPanel, useOpenRailPanel, useRailVisible } from '../../../ui/rail/RightRail'
-import { setActiveNote, clearActiveNote, mayPublishActiveNote, useOwnsActiveNote } from '../../../lib/activeNote'
+import { setActiveNote, clearActiveNote, noteOpened, mayPublishActiveNote, useOwnsActiveNote } from '../../../lib/activeNote'
 import { setDraftTitle, clearDraftTitle } from '../../../lib/draftTitles'
 import { useLinkRename } from '../../../hooks/useLinkRename'
 import { usePluginActions } from '../../../hooks/usePluginActions'
@@ -57,8 +57,10 @@ function sameUserTags(a: string[], b: string[]): boolean {
  * click-Save modal behind). Autosave is scoped to the Desk; NoteModal /
  * NoteItem keep their explicit-save behaviour. Only the *active* tab of a group
  * mounts an EditorPane, so N open tabs never means N live CM6 editors.
+ *
+ * `active`: this is the pane last worked in (the layout's `activeGroup`).
  */
-export function EditorPane({ noteId }: { noteId: string }) {
+export function EditorPane({ noteId, active = true }: { noteId: string; active?: boolean }) {
   const { notes, update, remove } = useNotesContext()
   // Set once "Delete note" is confirmed — stops any later autosave/unmount flush.
   const deletedRef = useRef(false)
@@ -267,7 +269,9 @@ export function EditorPane({ noteId }: { noteId: string }) {
     // Passive: LiveEditor creates its view in a passive effect, which runs before this one.
     const saved = viewStateByNote.get(noteId)
     if (saved) editorRef.current?.setViewState(saved)
-    editorRef.current?.focus()
+    // With several panes restored at once, only the one last worked in takes the focus.
+    if (active) editorRef.current?.focus()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noteId])
   // A part link (`[[Note#Heading]]`) opened this note: scroll to that part.
   // Runs on mount (note just opened) and on notification (note already open).
@@ -331,10 +335,15 @@ export function EditorPane({ noteId }: { noteId: string }) {
   // owns the rail (see the pane's capture handlers); otherwise re-publish every
   // render so the rail tracks live draft state.
   const toolToken = useRef({}).current
-  const publishRef = useRef<() => void>(() => {})
+  const publishRef = useRef<(opened?: boolean) => void>(() => {})
   useEffect(() => {
-    if (mayPublishActiveNote(toolToken)) publishRef.current()
+    if (mayPublishActiveNote(toolToken)) publishRef.current(false)
   })
+  // The active pane shows another note, or this pane becomes the active one.
+  useEffect(() => {
+    if (active && note) noteOpened(note)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noteId, !!note, active])
   useEffect(() => () => clearActiveNote(toolToken), [toolToken])
 
   // Tab labels read the live draft title (see lib/draftTitles.ts).
@@ -393,7 +402,7 @@ export function EditorPane({ noteId }: { noteId: string }) {
   const preview: Note = { ...note, title, content, tags }
   const noteType = getNoteType(note)
 
-  publishRef.current = () =>
+  publishRef.current = (opened) =>
     setActiveNote(
       {
         note: preview,
@@ -411,6 +420,7 @@ export function EditorPane({ noteId }: { noteId: string }) {
         uploading,
       },
       toolToken,
+      opened,
     )
 
   // A plugin acts on what's on screen: save pending edits first, or it reads

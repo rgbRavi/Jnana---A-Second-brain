@@ -97,15 +97,24 @@ export interface StoredConversation {
   ruleIds?: string[]
   /** Per-conversation system prompt (appended to the global/chat one). */
   systemPrompt?: string | null
+  /** Where a named-agent chat was started (read from the DB; never written by saves). */
+  agentSource?: AgentSource | null
+  agentSourceRef?: string | null
 }
 
 /** Lightweight conversation summary for the history list. */
+/** Where a chat's named-agent run was started from. */
+export type AgentSource = 'chat' | 'note' | 'folder' | 'dashboard' | 'trigger'
+
 export interface ConversationMeta {
   id: string
   mode: string
   title: string
   projectId: string | null
   updatedAt: number
+  agentId?: string | null
+  agentSource?: AgentSource | null
+  agentSourceRef?: string | null
 }
 
 /** An AI Project: custom instructions + a knowledge base that grounds its chats. */
@@ -144,6 +153,8 @@ export interface AiPreset {
   description: string
   /** The instruction text prepended to the system prompt when selected. */
   body: string
+  /** Skills only: ids of the agents this skill may start. */
+  agents?: string[]
   createdAt: number
   updatedAt: number
 }

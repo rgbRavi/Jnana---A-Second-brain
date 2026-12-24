@@ -17,7 +17,7 @@ const newId = () =>
 /** A vault-changing action the agent proposed; applied only on user confirm. */
 export interface ProposedAction {
   id: string
-  kind: 'create' | 'append' | 'link' | 'tags'
+  kind: 'create' | 'append' | 'link' | 'tags' | 'agent'
   summary: string
   // create
   title?: string
@@ -31,6 +31,9 @@ export interface ProposedAction {
   // link (by title, so it can reference a not-yet-created note)
   sourceTitle?: string
   targetTitle?: string
+  // agent
+  agentId?: string
+  prompt?: string
 }
 
 export interface ToolContext {
@@ -123,7 +126,8 @@ const searchNotesTool: AgentTool = {
     const text = textMatches(ctx.notes, query, k)
     let semantic: SearchHit[] = []
     try {
-      const hits = await retrieve(query, ctx.config, k)
+      // ctx.notes is the run's vault, which may not be the vault open in the UI.
+      const hits = await retrieve(query, ctx.config, k, new Set(ctx.notes.map((n) => n.id)))
       semantic = hits.map((h) => ({ noteId: h.noteId, title: titleOf(ctx.notes, h.noteId), snippet: h.chunkText.slice(0, 200) }))
     } catch {
       /* embeddings unavailable — text matches only */

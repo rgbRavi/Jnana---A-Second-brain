@@ -19,11 +19,12 @@ export async function saveVault(vault: Vault): Promise<void> {
   eventBus.emit('vault:changed', { id: vault.id })
 }
 
-/** Delete a vault, moving its notes into `reassignTo` (unfiled). Rust refuses to
- *  delete the last remaining vault. */
+/** Delete a vault, moving its notes into `reassignTo` (unfiled), and its folders
+ *  waiting for review as they are. Rust refuses to delete the last remaining vault. */
 export async function deleteVault(id: string, reassignTo: string): Promise<void> {
   await invoke<void>('delete_vault', { id, reassignTo })
   eventBus.emit('vault:deleted', { id })
+  eventBus.emit('folder:changed', { vaultId: reassignTo })
 }
 
 /** Move a note into a vault directly (unfiling it from any folder). */

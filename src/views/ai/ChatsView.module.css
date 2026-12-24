@@ -16,3 +16,37 @@
 .row.selected {
   background: var(--surface-selected);
 }
+
+.seg {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  background: var(--surface-2);
+  border-radius: var(--radius-md);
+  flex-shrink: 0;
+}
+.segBtn {
+  padding: 0.35rem 0.6rem;
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: 0.78rem;
+  font-family: var(--font-body);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.segBtn:hover { color: var(--text-1); }
+.segBtn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.segBtnActive,
+.segBtnActive:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
+.tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  color: var(--text-3);
+}

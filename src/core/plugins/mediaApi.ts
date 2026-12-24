@@ -9,6 +9,7 @@ import { getActiveVaultId, noteInVault } from '../../lib/activeVault'
 import { pluginLog } from '../../lib/pluginLog'
 import { getNote, uploadAsset } from '../notes'
 import { guard } from './guard'
+import { refuseWriteInAgentCall } from './agentCalls'
 
 /**
  * The `media` permission, implemented: a plugin's read/write access to the
@@ -67,6 +68,7 @@ export function makePluginMediaApi(pluginId: string): PluginMediaApi {
 
     write(bytes: Uint8Array, extension: string): Promise<string> {
       return guard(pluginId, 'writes', async () => {
+        refuseWriteInAgentCall(pluginId)
         if (bytes.byteLength > MAX_ASSET_BYTES) {
           throw new Error(`Attachments a plugin writes are capped at ${MAX_ASSET_BYTES / (1024 * 1024)} MB.`)
         }

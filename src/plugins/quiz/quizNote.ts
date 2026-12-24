@@ -158,6 +158,10 @@ export function quizToExportMarkdown(content: string): string {
       const correct = new Set(q.correct ?? [])
       lines.push(...q.options.map((opt, oi) => `- [${correct.has(oi) ? 'x' : ' '}] ${opt}`), '')
     }
+    // The ticks above mark the right options, so what the user chose needs its own line.
+    const r = attempt.responses[i]
+    const given = typeof r === 'string' ? r.trim() : r.map((oi) => q.options?.[oi]).filter(Boolean).join('; ')
+    if (given || attempt.marks[i] !== null) lines.push(`**Your answer:** ${given || 'none'}`)
     lines.push(`**Answer:** ${q.answer}`)
     if (q.explanation) lines.push(`**Why:** ${q.explanation}`)
     const mark = attempt.marks[i]

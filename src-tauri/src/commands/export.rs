@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-use crate::db::assets_dir;
+use crate::db::{assets_dir, check_outside, data_dir};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
@@ -160,7 +160,13 @@ pub async fn remove_export_files(dir: String, names: Vec<String>) -> Result<Vec<
 /// we only forward the bytes.
 #[command]
 pub fn write_text_file(path: String, content: String) -> Result<(), String> {
-    fs::write(&path, content).map_err(|e| format!("Failed to write {}: {}", path, e))
+    write_to(&data_dir(), &path, content.as_bytes())
+}
+
+/// The one write behind the three commands: anywhere but Jnana's data folder.
+fn write_to(data: &Path, path: &str, bytes: &[u8]) -> Result<(), String> {
+    check_outside(data, Path::new(path))?;
+    fs::write(path, bytes).map_err(|e| format!("Failed to write {}: {}", path, e))
 }
 
 /// Write raw bytes to a user-chosen absolute path (from the native save dialog).
@@ -168,7 +174,7 @@ pub fn write_text_file(path: String, content: String) -> Result<(), String> {
 /// `write_text_file` — the OS dialog already picked the path.
 #[command]
 pub fn write_binary_file(path: String, bytes: Vec<u8>) -> Result<(), String> {
-    fs::write(&path, bytes).map_err(|e| format!("Failed to write {}: {}", path, e))
+    write_to(&data_dir(), &path, &bytes)
 }
 
 /// Percent-decode a header value (the TS side sends `encodeURIComponent(path)` so
@@ -205,7 +211,7 @@ pub fn write_binary_file_raw(request: Request<'_>) -> Result<(), String> {
     if path.is_empty() {
         return Err("Missing destination path".to_string());
     }
-    fs::write(&path, bytes).map_err(|e| format!("Failed to write {}: {}", path, e))
+    write_to(&data_dir(), &path, bytes)
 }
 
 #[cfg(test)]
@@ -364,5 +370,19 @@ mod tests {
         assert!(!target.join("Note.md").exists());
         assert!(target.join("photo.png").exists());
         assert!(s.join("escape.md").exists());
+    }
+
+    #[test]
+    fn the_write_commands_refuse_the_data_folder() {
+        let f = crate::db::DataDirFixture::new();
+        for path in f.inside() {
+            let err = write_to(&f.1, &path, b"forged").unwrap_err();
+            assert_eq!(err, crate::db::DATA_FOLDER, "{path}");
+        }
+        assert_eq!(fs::read_to_string(f.1.join("agent_tools.json")).unwrap(), "{}");
+        assert!(!f.1.join("new-file.txt").exists());
+        let ok = f.2.join("a.txt");
+        write_to(&f.1, &ok.to_string_lossy(), b"fine").unwrap();
+        assert_eq!(fs::read(ok).unwrap(), b"fine");
     }
 }

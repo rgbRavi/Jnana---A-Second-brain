@@ -13,6 +13,7 @@
  *
  * Which members of `ctx` exist depends on the manifest: `notes` needs the `notes`
  * permission, `media` needs `media`, `net` needs `network` plus declared `hosts`,
+ * `ai` needs `ai`,
  * and the rendering hooks (`registerNoteType`, `ui.registerWidget`,
  * `ui.registerRailPanel`) exist only on the main-thread runtime — calling them in a
  * `"runtime": "worker"` plugin throws. Everything declarative (`registerSettings`,
@@ -403,6 +404,185 @@ declare namespace Jnana {
     error(message: string, data?: unknown): void
   }
 
+  // ----- ctx.ai: parts for Jnana's agents -----
+  //
+  // Ids are local ones matching ^[a-z0-9_-]{1,40}$; Jnana stores them as
+  // `<your plugin id>.<id>`. A refused part is logged as a warning, never thrown.
+  // Per plugin: 20 tools, 10 outputs, 10 permissions, 10 agents, 10 limits,
+  // 10 contexts, 10 triggers and 1 editor section. Text over its limit is
+  // refused, not cut. Each part may only name what is already registered, so
+  // register permissions and limits, then tools, then outputs, then contexts,
+  // triggers and the editor section, then agents.
+  //
+  // Older versions of Jnana don't have `registerLimit`, `registerContext`,
+  // `registerTrigger`, `fireTrigger` or `registerEditorSection`: call them as
+  // `ctx.ai?.registerLimit?.(…)`, don't list a part you couldn't register (a tool
+  // naming an unknown limit is refused), and read `run.settings?.` and
+  // `run.budget?.`.
+
+  type MaybePromise<T> = T | Promise<T>
+  /** How an item is shown on the review card: at most 50 rows, 20,000 characters each. */
+  type PluginAgentPreview =
+    | { type: 'markdown'; text: string }
+    | { type: 'fields'; rows: { label: string; value: string }[] }
+  type PluginAgentValidated = { ok: true; value: unknown } | { ok: false; error: string }
+
+  /** What a tool is handed for one call from an agent run. */
+  interface PluginAgentRun {
+    vaultId: string
+    /** Pages the agent read this run; one entry per known address of a page. Absent when the run has no web tools. */
+    pages?: { n: number; url: string }[]
+    /** Notes in the run's vault, not necessarily the one on screen. Only with the `notes` permission. */
+    notes?: Pick<PluginNotesApi, 'getAll' | 'getById' | 'search'>
+    /** Aborted when the user stops the run, the call times out or your plugin is turned off.
+     *  Honour it: in the sandbox, a stopped tool that never answers keeps your direct
+     *  writes refused until the plugin is turned off and on. */
+    signal: AbortSignal
+    /** Your editor section's values on this agent, defaults filled in (a select without one:
+     *  its first option); `{}` without a section. */
+    settings: Record<string, string | number | boolean>
+    /** The limits this tool lists, counted over the whole run. */
+    budget: {
+      get(limitId: string): Promise<{ used: number; max: number }>
+      /** Counts one use; false once the limit is spent. Throws for a limit the tool doesn't list. */
+      take(limitId: string): Promise<boolean>
+    }
+    /** Leave a draft in the review folder. Only for an output this tool makes, at most
+     *  1,000,000 characters as JSON. `title` is the one used (a number is added if taken).
+     *  While an agent is using your tool, `ctx.notes` and `ctx.media` writes are refused:
+     *  nothing is live until the user approves it. */
+    emit(outputId: string, draft: PluginAgentDraft): Promise<{ title: string }>
+  }
+
+  interface PluginAgentDraft {
+    title: string
+    /** Note outputs. */
+    content?: string
+    tags?: string[]
+    /** Item outputs: whatever your `validate` and `approve` understand. */
+    payload?: unknown
+  }
+
+  interface PluginAgentTool {
+    id: string
+    /** Up to 40 characters. */
+    label: string
+    /** Up to 120 characters. */
+    summary: string
+    /** What the model reads. Up to 1,000 characters. */
+    description: string
+    /** A `type: 'object'` JSON schema, up to 8,000 characters as JSON. */
+    parameters: Record<string, unknown>
+    /** Your own registered permissions. `targetArg`: the argument naming what the call
+     *  acts on, required for a permission with a `targetLabel`. A call without it, over 200
+     *  characters, holding control characters, or equal to `*` is refused. */
+    permissions?: { id: string; targetArg?: string }[]
+    /** Your own local limit ids. The user sets them on agents that use this tool. */
+    limits?: string[]
+    /** One call may take 5 minutes. A result over 16,000 characters is cut. */
+    run(args: Record<string, unknown>, run: PluginAgentRun): MaybePromise<string>
+  }
+
+  interface PluginAgentPermission {
+    id: string
+    /** Up to 40 characters. */
+    label: string
+    /** Completes "wants to …", up to 120 characters. `{target}` is replaced by the target. */
+    action: string
+    /** What a target is, e.g. 'city' (up to 40 characters). Present = the user can allow
+     *  single targets, and `action` must contain `{target}`. */
+    targetLabel?: string
+  }
+
+  /** `validate`, `preview` and `approve` are used by item outputs only, and each may take 10 seconds.
+   *  A slower `approve` is reported as "took too long" but may still finish afterwards, so a retry
+   *  can apply it twice: make it safe to repeat. A markdown preview shows images and embeds as
+   *  text. Draft titles are at most 200 characters. */
+  interface PluginAgentOutput {
+    id: string
+    /** Up to 40 characters. */
+    label: string
+    /** Up to 120 characters. */
+    summary: string
+    /** A lucide name from the agent icon set; unknown names fall back. */
+    icon?: string
+    /** Local id of your tool that makes it; one output per tool. */
+    tool: string
+    /** A plain note (`{ note: null }`), a note of a kind you registered (main runtime only),
+     *  or an item only your plugin understands. */
+    storage: { note: string | null } | 'item'
+    validate?(payload: unknown): MaybePromise<PluginAgentValidated>
+    preview?(value: unknown): MaybePromise<PluginAgentPreview>
+    /** Required for items: what approving does. */
+    approve?(value: unknown): MaybePromise<void>
+  }
+
+  interface PluginAgentDefinition {
+    id: string
+    /** Up to 60 characters, and not a built-in agent's name. */
+    name: string
+    icon?: string
+    description: string
+    instructions: string
+    /** Your local tool ids, or Jnana tool names such as 'search_notes'. If one of them
+     *  isn't available, the agent refuses to run and names it. */
+    tools: string[]
+    /** Your local output ids, or 'jnana.note' etc. */
+    outputs?: string[]
+    /** Also takes your own local limit ids. */
+    limits?: { maxSteps?: number; maxNotes?: number; maxSearches?: number; maxReads?: number; [limitId: string]: number | undefined }
+    /** What it reads before it starts: your local context ids, or `jnana.openNote`,
+     *  `jnana.openFolder`, `jnana.today`. At most 5. */
+    context?: string[]
+    /** What can start it: your local trigger ids, or `jnana.quizFinished`. At most 5. The user
+     *  is still asked before it starts, unless they allowed it to run without asking. */
+    triggers?: string[]
+  }
+
+  /** Something an agent can read before it starts. What it returns is sent to the user's AI
+   *  provider as reference data. */
+  interface PluginAgentContext {
+    id: string
+    /** Up to 40 characters. */
+    label: string
+    /** Up to 120 characters. */
+    summary: string
+    /** '' = nothing to add. Has 10 seconds; text past 16,000 characters is cut. Always settle, and
+     *  stop on `signal`: until your promise settles, also after the 10 seconds, your plugin counts
+     *  as in use by an agent, so its direct writes and `fireTrigger` are refused. */
+    collect(run: Pick<PluginAgentRun, 'vaultId' | 'notes' | 'signal' | 'settings'>): MaybePromise<string>
+  }
+
+  /** Requires the `ai` permission. Plugin ids starting `jnana.` are refused it.
+   *  A refused registration is logged. In the sandbox its id can't be reused until the plugin
+   *  reloads: a corrected part registered under it would still run the first functions.
+   *  Text the user reads may not hold control characters or line breaks. A plugin name over 40
+   *  characters, or "Jnana", is shown as the plugin id. */
+  interface PluginAiApi {
+    registerTool(tool: PluginAgentTool): void
+    registerPermission(p: PluginAgentPermission): void
+    registerOutput(output: PluginAgentOutput): void
+    /** A number the user sets per agent: whole numbers, 0 to 10,000, `min <= default <= max`.
+     *  `label` up to 40 characters, `unit` up to 20. Register it before the tools that list it. */
+    registerLimit(l: { id: string; label: string; min: number; max: number; default: number; unit?: string }): void
+    registerContext(c: PluginAgentContext): void
+    /** Something that can start an agent. `label` (up to 40 characters) completes
+     *  "Coach can start now: …"; `summary` is up to 120. Users turn it on for their own agents;
+     *  an agent of yours may list it too. */
+    registerTrigger(t: { id: string; label: string; summary: string }): void
+    /** Say that one of your triggers happened. `text` is sent to the user's AI provider as
+     *  reference data, cut at 16,000 characters. Ignored while an agent is using your plugin, also
+     *  while a `collect` or tool call that ran out of time hasn't settled. Fired from `init` it may
+     *  be too early for the user's agents to be loaded, and is then dropped. */
+    fireTrigger(id: string, payload?: { text?: string }): void
+    /** Your own settings on an agent, read back as `run.settings`. One section per plugin, 1 to 12
+     *  fields; `title` up to 40 characters. The values are saved with the agent and **exported
+     *  with it, so never ask for a key or password here**. */
+    registerEditorSection(s: { title: string; fields: PluginSettingField[] }): void
+    /** Register its other parts first. */
+    registerAgent(agent: PluginAgentDefinition): void
+  }
+
   /** What your `init(ctx)` receives. */
   interface PluginContext {
     /** Your own id — the scope of your storage. */
@@ -417,6 +597,9 @@ declare namespace Jnana {
     net?: PluginNetApi
     /** Present only with the `motion` permission, main-thread runtime only. */
     motion?: PluginMotionApi
+    /** Agents, their tools and permissions. Present only with the "ai" permission.
+     *  Call it as `ctx.ai?.`: older versions of Jnana don't have it. */
+    ai?: PluginAiApi
     /** Write-only logging (debug/info/warn/error), both runtimes. */
     log: PluginLogApi
     /** Main-thread runtime only — throws in a worker plugin. */

@@ -3,8 +3,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { NavLink } from 'react-router-dom'
-import { ArrowDown, Bot, ChevronLeft, Settings, ChevronRight, ChevronDown, FileSearch, GraduationCap, MoreHorizontal, RotateCcw } from 'lucide-react'
-import type { AiConfig, AiRule, Note, ProjectKnowledge, StoredConversation } from '../../types'
+import { ArrowDown, Bot, ChevronLeft, Settings, ChevronRight, ChevronDown, FileSearch, GraduationCap, MoreHorizontal, RotateCcw, X } from 'lucide-react'
+import type { AgentSource, AiConfig, AiRule, Note, ProjectKnowledge, StoredConversation } from '../../types'
 import { DEFAULT_VAULT_ID } from '../../types'
 import {
   streamChat,
@@ -41,15 +41,19 @@ import {
   priorWebSources,
   settleReasoning,
   settleVersions,
+  agentLeadingSystem,
   showVersion,
   splitThinkTags,
   threadScrollKey,
   isNearBottom,
-  APP_AWARENESS_SYSTEM,
+  appAwarenessSystem,
   attachedNotesBlock,
   settleAgentOffer,
   stripAgentOffer,
   toChatHistory,
+  withRunAnswers,
+  replyTarget,
+  agentReplyHistory,
   TOOLS_UNSUPPORTED_NOTICE,
   versionsToKeep,
   webModeAfterAgent,
@@ -80,7 +84,13 @@ import {
   type FocusAction,
   type FocusState,
 } from '../../core/ai/focusedScope'
-import { getConversation, renameConversation, deleteConversation, saveConversation } from '../../core/chat'
+import { getConversation, renameConversation, deleteConversation, saveConversation, setConversationAgent } from '../../core/chat'
+import { cancelRunsForConversation, getRuns, isRunActive, launchRun } from '../../core/ai/agent/runManager'
+import { parseAgentMention, leadingAgentMention } from '../../core/ai/agent/mention'
+import { AgentChip } from './AgentChip'
+import { getAgents, isGranted } from '../../core/ai/agent/agentStore'
+import { makeStartAgentTool } from '../../core/ai/agent/startAgentTool'
+import type { AgentDefinition } from '../../core/ai/agent/agents'
 import { buildPresetSystem, buildProjectGrounding, listProjectKnowledge } from '../../core/aiWorkspace'
 import { buildStandingBlock } from '../../core/aiRules'
 import { describeAiLayers } from '../../core/ai/aiLayers'
@@ -90,9 +100,12 @@ import { decideRefresh } from '../../core/ai/ruleDecide'
 import { recordRuleEvent, type RefreshTrigger } from '../../core/ai/ruleMetrics'
 import { getAdvancedAiSettings } from '../../hooks/useAdvancedAiSettings'
 import { useQuizSettings } from '../../hooks/useQuizSettings'
-import { useViewState, getViewState, setViewState } from '../../hooks/useViewState'
-import { useChatHistory } from '../../hooks/useChatHistory'
+import { useViewState, usePersistentViewState, getViewState, setViewState } from '../../hooks/useViewState'
+import { StartedFromLine, type StartedFrom } from './StartedFromLine'
+import { useChatHistory, type NewChatOpts } from '../../hooks/useChatHistory'
 import { usePresets } from '../../hooks/usePresets'
+import { useAgents } from '../../hooks/useAgents'
+import { useAgentRuns } from '../../hooks/useAgentRuns'
 import { useProjects } from '../../hooks/useProjects'
 import { getActiveVaultId, useActiveVaultId } from '../../hooks/useVaults'
 import { useNotesContext } from '../../context/NotesContext'
@@ -121,6 +134,8 @@ import { ChatComposer, ImageThumb } from './ChatComposer'
 import { switchPreset } from './switchPreset'
 import { activePreset } from '../../core/ai/presets'
 import { AgentSteps } from './AgentSteps'
+import { AgentRunMessage } from './AgentRunMessage'
+import { confirmAgentLaunch } from '../agents/confirmLaunch'
 import { AnalysisCard } from './AnalysisCard'
 import { QuizRunner } from './QuizRunner'
 import { ProposalCard } from './ProposalCard'
@@ -216,12 +231,18 @@ export function FreeChat({
   const [messages, setMessages] = useViewState<FreeMessage[]>('ai.free.messages', [])
   const [input, setInput] = useViewState('ai.free.input', '')
   const [attachments, setAttachments] = useViewState<ChatAttachment[]>('ai.free.attachments', [])
-  const [think, setThink] = useViewState('ai.free.think', true)
+  // Mode toggles are preferences: they survive a restart (deep research stays per-session — it's slow and costly).
+  const [think, setThink] = usePersistentViewState('ai.free.think', true)
   const [deepResearch, setDeepResearch] = useViewState('ai.free.deepResearch', false)
-  const [agent, setAgent] = useViewState('ai.free.agent', false)
-  const [webMode, setWebMode] = useViewState<WebMode>('ai.free.web', 'off')
-  const [busy, setBusy] = useViewState('ai.free.busy', false)
+  const [agent, setAgent] = usePersistentViewState('ai.free.agent', false)
+  const [webMode, setWebMode] = usePersistentViewState<WebMode>('ai.free.web', 'off')
+  const [requestBusy, setBusy] = useViewState('ai.free.busy', false)
+  const agents = useAgents()
+  const runs = useAgentRuns()
   const [error, setError] = useViewState<string | null>('ai.free.error', null)
+  const [pendingSource] = useViewState<StartedFrom | null>('ai.free.pendingSource', null)
+  const [loadedSource] = useViewState<StartedFrom | null>('ai.free.loadedSource', null)
+  const startedFrom = pendingSource ?? loadedSource
 
   // Note mutations for applying agent proposals.
   const { create, update } = useNotesContext()
@@ -296,12 +317,17 @@ export function FreeChat({
     projectHasInstructions: !!layerProject?.instructions?.trim(),
     skillNames: skillPresets.filter((s) => skillIds.includes(s.id)).map((s) => s.name),
     styleName: stylePresets.find((s) => s.id === styleId)?.name,
+    appText: appAwarenessSystem(agents),
   })
   const [chatTitle, setChatTitle] = useState('New chat')
   const [isRenamingChat, setIsRenamingChat] = useState(false)
   const [chatTitleInput, setChatTitleInput] = useState('')
   const [chatMenu, setChatMenu] = useState<{ x: number; y: number } | null>(null)
   const composerInputRef = useRef<HTMLTextAreaElement>(null)
+  // Replying to an agent: derived from the thread; × hides it until the next agent message.
+  const [dismissedReply, setDismissedReply] = useState<string | null>(null)
+  const target = replyTarget(messages, runs, agents)
+  const replyTo = !focus.action && target && target.runId !== dismissedReply ? target : null
 
   const scrollRef = useRef<HTMLDivElement>(null)
   // Follow the reply only while the user is at the bottom: scrolling up to read
@@ -335,12 +361,14 @@ export function FreeChat({
 
   // History wiring: load/new come from the drawer via the eventBus.
   // Switching chats never aborts a request — it carries on in `inflight`.
-  const resetChat = useCallback((opts?: { projectId?: string }) => {
+  const resetChat = useCallback((opts?: NewChatOpts) => {
     setBusy(false)
     setMessages([])
     setError(null)
-    setInput('')
-    setAttachments([])
+    setInput(opts?.draft ?? '')
+    setAttachments(opts?.attachments ?? [])
+    setViewState('ai.free.pendingSource', opts?.source ?? null) // a plain new chat clears a stale one
+    setViewState('ai.free.loadedSource', null)
     setRuleIds([])
     setConvPrompt('')
     setProjectId(opts?.projectId ?? '') // project-less unless started from a project
@@ -364,6 +392,8 @@ export function FreeChat({
       setError(null)
       setInput('')
       setAttachments([])
+      setViewState('ai.free.pendingSource', null)
+      setViewState('ai.free.loadedSource', c.agentSource ? { kind: c.agentSource, ref: c.agentSourceRef ?? null } : null)
       setRuleIds(c.ruleIds ?? [])
       setConvPrompt(c.systemPrompt ?? '')
       setProjectId(c.projectId || '') // projectId always mirrors the active conversation
@@ -383,6 +413,8 @@ export function FreeChat({
   }, [])
 
   const { persist, setActiveId, activeId, getActiveId } = useChatHistory('chat', loadConv, resetChat, flushPersist)
+  // Busy while a request streams OR while one of this chat's agent runs is going.
+  const busy = requestBusy || runs.some((r) => r.conversationId === activeId && isRunActive(r.id))
 
   useEffect(() => {
     chatMounted++
@@ -648,6 +680,38 @@ export function FreeChat({
     }
   }
 
+  /** Start a named-agent run that belongs to this chat: the assistant message only carries the
+   *  run's id; the run store holds the rest. Returns false (after a toast) if it didn't start. */
+  const launchAgentInChat = async (def: AgentDefinition, prompt: string, convId: string, userMsg?: FreeMessage, history?: { role: 'user' | 'assistant'; content: string }[]): Promise<boolean> => {
+    let runId: string
+    try {
+      const run = await launchRun(def.id, prompt, getActiveVaultId(), {
+        conversationId: convId,
+        skillIds: getViewState<string[]>('ai.free.skillIds') ?? [],
+        ...(history && { history }),
+      })
+      runId = run.id
+    } catch (e) {
+      log.error('Starting the agent run failed', e)
+      toast.error("Couldn't start the run. Please try again.")
+      return false
+    }
+    const base = getViewState<FreeMessage[]>('ai.free.messages') ?? []
+    beginThread(convId, [...base, ...(userMsg ? [userMsg] : []), { role: 'assistant', content: '', agentRunId: runId }])
+    const source = getViewState<{ kind: AgentSource; ref: string | null } | null>('ai.free.pendingSource')
+    setViewState('ai.free.pendingSource', null)
+    try {
+      await inflight.get(convId)?.saved // the chat row must exist before it can carry the agent
+      await setConversationAgent(convId, def.id, source?.kind ?? 'chat', source?.ref ?? null)
+      if (convId === getActiveId()) setViewState('ai.free.loadedSource', source)
+    } catch (e) {
+      log.error('Tagging the chat with its agent failed', e)
+      toast.error("Couldn't tag the chat with its agent.")
+    }
+    await finishThread(convId)
+    return true
+  }
+
   const send = async (opts?: { text?: string; atts?: ChatAttachment[]; versions?: ReplyVersion[] }) => {
     if (busy) return
     // `opts.text` is set by edit-&-retry; otherwise use the composer.
@@ -667,6 +731,42 @@ export function FreeChat({
     }
     if (!text && atts.length === 0) return
 
+    // `@Agent prompt`: a background run owned by this chat — works with the Agent toggle on or off.
+    let mention = parseAgentMention(text, agents)
+    // No mention, but the thread ends with an agent's finished run: this answers that agent.
+    let history: ReturnType<typeof agentReplyHistory> | undefined
+    if (!mention && !explicit) {
+      const thread = getViewState<FreeMessage[]>('ai.free.messages') ?? []
+      const to = replyTarget(thread, getRuns(), agents)
+      if (to && to.runId !== dismissedReply) {
+        mention = { agent: to.agent, prompt: text }
+        history = agentReplyHistory(thread, getRuns(), to.agent.id)
+      }
+    }
+    if (mention) {
+      const block = attachedNotesBlock(atts, notes)
+      if (!mention.prompt && !block) {
+        toast.info(`Tell ${mention.agent.name} what to do after its name.`)
+        return // text stays in the box
+      }
+      if (!history && !(await confirmAgentLaunch(mention.agent))) return // text stays in the box
+      const convId = getActiveId()
+      const ok = await launchAgentInChat(
+        mention.agent,
+        mention.prompt && block ? `${mention.prompt}\n\n${block}` : mention.prompt || block,
+        convId,
+        { role: 'user', content: text, displayText: text, attachments: atts },
+        history,
+      )
+      if (ok && !explicit) {
+        setInput('')
+        setAttachments([])
+        setError(null)
+      }
+      return
+    }
+
+    setViewState('ai.free.pendingSource', null) // a plain send drops a stale "started from" source
     setError(null)
     setBusy(true)
     if (!explicit) {
@@ -679,7 +779,7 @@ export function FreeChat({
     // chats while attachments/rules below are still resolving.
     const convId = getActiveId()
     const baseMsgs = getViewState<FreeMessage[]>('ai.free.messages') ?? []
-    const prior: ChatTurn[] = toChatHistory(baseMsgs)
+    const prior: ChatTurn[] = toChatHistory(withRunAnswers(baseMsgs, getRuns()))
 
     let userTurn: ChatTurn
     let warnings: string[] = []
@@ -761,6 +861,28 @@ export function FreeChat({
 
     // ── Agent mode: tool-loop over the vault (writes staged as proposals) ──
     if (agent) {
+      // Skills can name agents they may start. A granted start happens mid-turn, so it must not
+      // touch the thread (launchAgentInChat would clobber it): collect the run ids and append
+      // their messages after the reply instead.
+      const startedRuns: string[] = []
+      const activeSkillIds = getViewState<string[]>('ai.free.skillIds') ?? []
+      const allowedIds = new Set(skillPresets.filter((s) => activeSkillIds.includes(s.id)).flatMap((s) => s.agents ?? []))
+      const agentLead = agentLeadingSystem(userSystem, skillPresets.filter((s) => activeSkillIds.includes(s.id)))
+      const allowedAgents = getAgents().filter((a) => allowedIds.has(a.id))
+      const startTools = allowedAgents.length
+        ? [
+            makeStartAgentTool({
+              agents: allowedAgents,
+              isGranted,
+              launch: async (agentId, prompt) => {
+                const run = await launchRun(agentId, prompt, getActiveVaultId(), { conversationId: convId, skillIds: activeSkillIds })
+                startedRuns.push(run.id)
+                await inflight.get(convId)?.saved // the chat row must exist before it can carry the agent
+                await setConversationAgent(convId, agentId, 'chat', null)
+              },
+            }),
+          ]
+        : []
       const hybrid = effectiveWeb === 'hybrid'
       const history: AgentMessage[] = prior.map((m) => ({ role: m.role, content: m.content }))
       // Notes attached earlier in the chat, by id: "the note I sent you" shouldn't need a search.
@@ -793,8 +915,8 @@ export function FreeChat({
             onReasoning,
             signal: controller.signal,
             rulesSystem: refreshFired ? rulesBlock : undefined,
-            leadingSystem: userSystem,
-            extraTools: makeWebTools(state, budget),
+            leadingSystem: agentLead,
+            extraTools: [...makeWebTools(state, budget), ...startTools],
             maxSteps: 20,
             systemExtra,
           })
@@ -817,7 +939,8 @@ export function FreeChat({
             onReasoning,
             signal: controller.signal,
             rulesSystem: refreshFired ? rulesBlock : undefined,
-            leadingSystem: userSystem,
+            leadingSystem: agentLead,
+            extraTools: startTools,
             systemExtra: systemExtra || undefined,
           })
           finishWeb({ pages, sources: ctx.sources, notice: ctx.notice }, cited, {
@@ -832,7 +955,8 @@ export function FreeChat({
             onReasoning,
             signal: controller.signal,
             rulesSystem: refreshFired ? rulesBlock : undefined,
-            leadingSystem: userSystem,
+            leadingSystem: agentLead,
+            extraTools: startTools,
             systemExtra: attached || undefined,
           })
           patchLastReply(convId, { content: result.answer, steps: result.steps, proposals: result.proposals, pending: false })
@@ -860,6 +984,7 @@ export function FreeChat({
             trigger,
           })
         }
+        if (startedRuns.length) patchThread(convId, (p) => [...p.slice(0, -1), ...(p.length ? [settleVersions(p[p.length - 1])] : []), ...startedRuns.map((id): FreeMessage => ({ role: 'assistant', content: '', agentRunId: id }))])
         await finishThread(convId)
       }
       return
@@ -895,7 +1020,7 @@ export function FreeChat({
     }
     // Plain chat can't touch notes: say so, so a "save this as a note" gets pointed at Agent mode.
     const system: ChatTurn[] = [
-      { role: 'system', content: APP_AWARENESS_SYSTEM },
+      { role: 'system', content: appAwarenessSystem(agents) },
       ...(userSystem ? [{ role: 'system' as const, content: userSystem }] : []),
       ...(systemParts.length ? [{ role: 'system' as const, content: systemParts.join('\n\n') }] : []),
     ]
@@ -969,7 +1094,15 @@ export function FreeChat({
 
   const applyProposal = async (msgIndex: number, p: ProposedAction) => {
     try {
-      if (p.kind === 'create') {
+      if (p.kind === 'agent') {
+        // The card is the confirmation; no turn is in flight, so a whole new run message is safe.
+        const def = getAgents().find((a) => a.id === p.agentId)
+        if (!def) {
+          toast.error('That agent no longer exists.')
+          return
+        }
+        if (!(await launchAgentInChat(def, p.prompt ?? '', getActiveId()))) return
+      } else if (p.kind === 'create') {
         await create(p.title || 'Untitled', p.content || '', undefined, p.tags ?? [])
       } else if (p.kind === 'append') {
         const note = notes.find((n) => n.id === p.noteId)
@@ -1001,7 +1134,8 @@ export function FreeChat({
   const applyAllProposals = async (msgIndex: number) => {
     const msg = (getViewState<FreeMessage[]>('ai.free.messages') ?? [])[msgIndex]
     if (!msg?.proposals) return
-    const pending = msg.proposals.filter((p) => !msg.appliedIds?.includes(p.id) && !msg.skippedIds?.includes(p.id))
+    // Agent starts cost money: each needs its own Start click, never a batch.
+    const pending = msg.proposals.filter((p) => p.kind !== 'agent' && !msg.appliedIds?.includes(p.id) && !msg.skippedIds?.includes(p.id))
     if (pending.length === 0) return
 
     type Edit = { id?: string; title: string; content: string; tags?: string[]; isNew: boolean }
@@ -1183,7 +1317,7 @@ export function FreeChat({
     if (next.action && getViewState<boolean>('ai.free.agent')) {
       setAgent(false)
       setWebMode(webModeAfterAgent(getViewState<WebMode>('ai.free.web') ?? 'off', false))
-      toast.info(`Agent turned off — ${ACTION_VERB[next.action]} works from your notes directly.`)
+      toast.info(`Edit notes turned off — ${ACTION_VERB[next.action]} works from your notes directly.`)
     }
   }
   const changeAgent = (on: boolean) => {
@@ -1191,7 +1325,7 @@ export function FreeChat({
     if (on && f.action) {
       setFocus({ ...f, action: null })
       closeFocusPanel()
-      toast.info(`${ACTION_VERB[f.action]} turned off — Agent can't run alongside a note action.`)
+      toast.info(`${ACTION_VERB[f.action]} turned off — Edit notes can't run alongside a note action.`)
     }
     setAgent(on)
     setWebMode(webModeAfterAgent(getViewState<WebMode>('ai.free.web') ?? webMode, on))
@@ -1311,6 +1445,7 @@ export function FreeChat({
         style={{ height: '100%', overflowY: 'auto' }}
       >
         <div style={{ maxWidth: collapsed ? '920px' : '760px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '0.85rem', paddingBottom: '0.5rem', transition: 'max-width var(--dur-base) var(--motion-ease)' }}>
+          <StartedFromLine from={startedFrom} />
           {messages.length === 0 ? (
             <div className={styles.starters}>
               <p className={styles.startersLead}>Start from your notes, or just talk.</p>
@@ -1377,7 +1512,7 @@ export function FreeChat({
                     </div>
                   ) : (
                     <>
-                      <p className={styles.chatQ}>{m.displayText ?? m.content}</p>
+                      <p className={styles.chatQ}>{(() => { const t = m.displayText ?? m.content; const l = leadingAgentMention(t, agents); return l ? <><AgentChip agent={l.agent} /> {l.rest}</> : t })()}</p>
                       {m.attachments && m.attachments.length > 0 && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', justifyContent: 'flex-end' }}>
                           {m.attachments.map((a) => a.kind === 'image' && a.filename ? (
@@ -1414,8 +1549,9 @@ export function FreeChat({
                   onContextMenu={(e) => openMenu(e, i)}
                   style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.4rem', width: '100%' }}
                 >
+                  {m.agentRunId && <AgentRunMessage runId={m.agentRunId} />}
                   {m.steps && m.steps.length > 0 && <AgentSteps steps={m.steps} live={!!m.pending} />}
-                  {m.card?.type === 'analysis' ? (
+                  {m.agentRunId ? null : m.card?.type === 'analysis' ? (
                     <AnalysisCard result={m.card.result} onOpenNote={onOpenNote} />
                   ) : m.card?.type === 'quiz' ? (
                     <QuizRunner
@@ -1472,15 +1608,15 @@ export function FreeChat({
                       style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-xs)' }}
                       onClick={() => {
                         changeAgent(true)
-                        toast.info('Agent mode is on. Ask again and it can make the note for you.')
+                        toast.info('Edit notes is on. Ask again and it can make the note for you.')
                       }}
                       title="Agent can search your notes and propose new notes and edits for you to approve. Also in More (⋯) → Agent."
                     >
                       <Bot size={15} aria-hidden />
-                      Turn on Agent mode
+                      Turn on Edit notes
                     </button>
                   )}
-                  {!m.pending && (
+                  {!m.pending && !m.agentRunId && (
                   <div className={`${styles.msgActions} ${styles.msgActionsEnd}`}>
                   <button
                     type="button"
@@ -1537,7 +1673,7 @@ export function FreeChat({
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%' }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                         <span className={styles.scopeLabel}>Proposed changes</span>
-                        {m.proposals.some((p) => !m.appliedIds?.includes(p.id) && !m.skippedIds?.includes(p.id)) && (
+                        {m.proposals.some((p) => p.kind !== 'agent' && !m.appliedIds?.includes(p.id) && !m.skippedIds?.includes(p.id)) && (
                           <button
                             className={styles.btn}
                             style={{ padding: '0.2rem 0.6rem', fontSize: '0.74rem' }}
@@ -1582,11 +1718,30 @@ export function FreeChat({
       {/* Composer pinned to the bottom */}
       <div style={{ paddingTop: '0.75rem', marginTop: '0.5rem' }}>
         <div style={{ maxWidth: collapsed ? '920px' : '760px', margin: '0 auto', transition: 'max-width var(--dur-base) var(--motion-ease)' }}>
+          {replyTo && (
+            <div className={styles.replyingTo}>
+              <Bot size={13} aria-hidden />
+              <span>Replying to {replyTo.agent.name}</span>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setDismissedReply(replyTo.runId)}
+                title="Talk to Jnana instead"
+                aria-label="Talk to Jnana instead"
+              >
+                <X size={13} aria-hidden />
+              </button>
+            </div>
+          )}
           <ChatComposer
             value={input}
             onChange={setInput}
             onSend={() => void send()}
-            onStop={() => inflight.get(getActiveId())?.controller?.abort()}
+            onStop={() => {
+              const id = getActiveId()
+              if (getRuns().some((r) => r.conversationId === id && isRunActive(r.id))) cancelRunsForConversation(id)
+              else inflight.get(id)?.controller?.abort()
+            }}
             busy={busy}
             attachments={attachments}
             onAttach={handleAttach}
@@ -1617,6 +1772,7 @@ export function FreeChat({
             styleId={styleId}
             onStyleId={setStyleId}
             skillIds={skillIds}
+            agents={agents}
             onSkillIds={setSkillIds}
             onPresetsChanged={refreshPresets}
             focus={focus}

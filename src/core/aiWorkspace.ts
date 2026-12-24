@@ -12,11 +12,22 @@ const newId = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`
 
 export async function listPresets(kind: PresetKind): Promise<AiPreset[]> {
-  return invoke<AiPreset[]>('list_presets', { kind })
+  const rows = await invoke<(Omit<AiPreset, 'agents'> & { agents?: string })[]>('list_presets', { kind })
+  return rows.map((r) => ({ ...r, agents: parseAgents(r.agents) }))
+}
+
+// The column is a JSON string on the wire; bad JSON must not break the list.
+function parseAgents(raw: string | undefined): string[] {
+  try {
+    const v = JSON.parse(raw || '[]')
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
 }
 
 export async function savePreset(preset: AiPreset): Promise<void> {
-  await invoke('save_preset', { preset })
+  await invoke('save_preset', { preset: { ...preset, agents: JSON.stringify(preset.agents ?? []) } })
 }
 
 export async function deletePreset(id: string): Promise<void> {

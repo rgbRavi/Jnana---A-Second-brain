@@ -10,11 +10,12 @@ vi.mock('./tags', async (orig) => ({ ...(await orig<typeof import('./tags')>()),
 import { invoke } from '@tauri-apps/api/core'
 import { eventBus } from '../lib/eventBus'
 import {
-  approveReviewFolder, createReviewFolder, createStagedNote, discardStagedNote, discardReviewFolder,
-  listAgentRuns, saveAgentRun, isReviewFolder, reviewDaysLeft, titleClashes, runReviewSweep,
+  approveReviewFolder, createReviewFolder, createStagedNote, createStagedItem, deleteStagedItem, discardStagedNote, discardReviewFolder,
+  listAgentRuns, saveAgentRun, approveReviewItems, reviewSummary, isReviewFolder, reviewDaysLeft, titleClashes, runReviewSweep,
 } from './agentRuns'
 import { toast } from '../lib/toast'
 import type { AgentRun } from './ai/agent/agents'
+import { registerOutput } from './ai/agent/outputRegistry'
 
 const mock = vi.mocked(invoke)
 const note = (id: string, title: string, vaultId = 'v1') => ({ id, title, vaultId, tags: [] }) as unknown as Note
@@ -27,6 +28,22 @@ const wireRun = {
 beforeEach(() => mock.mockReset())
 
 describe('review folders', () => {
+  it('an approve that throws names the item, keeps it and skips then', async () => {
+    const off = registerOutput({
+      id: 'test.throws', label: 'T', summary: '', icon: 'Bot', tool: 't', storage: 'item',
+      validate: async (value) => ({ ok: true, value }),
+      preview: async () => ({ type: 'markdown', text: '' }),
+      approve: async () => { throw new Error('it took too long.') },
+    })
+    mock.mockImplementation(async (cmd: string) =>
+      cmd === 'list_staged_items' ? [{ id: 'i1', folderId: 'f', kind: 'test.throws', title: 'Digest', payload: '{}' }] : undefined)
+    const then = vi.fn()
+    await expect(approveReviewItems('f', then)).rejects.toThrow(`"Digest" can't be approved: it took too long.`)
+    off()
+    expect(then).not.toHaveBeenCalled()
+    expect(mock).not.toHaveBeenCalledWith('delete_staged_item', expect.anything())
+  })
+
   it('approveReviewFolder emits note:saved for every approved note, then folder/review changed', async () => {
     mock.mockResolvedValueOnce([note('a', 'A'), note('b', 'B')])
     mock.mockImplementation(async (cmd: string, args?: unknown) =>
@@ -44,6 +61,16 @@ describe('review folders', () => {
     expect(events).toEqual(['saved:a', 'saved:b', 'folder', 'review'])
     const saved = mock.mock.calls.filter(([c]) => c === 'save_note').map(([, a]) => (a as { note: Note }).note)
     expect(saved.map((n) => n.tags)).toEqual([['has:link'], ['has:link']])
+  })
+
+  it('approving with no notes emits folder:deleted, so the tree drops the removed folder', async () => {
+    mock.mockResolvedValueOnce([])
+    const seen: string[] = []
+    const hs = ['folder:changed', 'folder:deleted'].map((e) => [e, () => seen.push(e)] as const)
+    hs.forEach(([e, h]) => eventBus.on(e, h))
+    await approveReviewFolder('f')
+    hs.forEach(([e, h]) => eventBus.off(e, h))
+    expect(seen).toEqual(['folder:deleted'])
   })
 
   it('a failing save still emits note:saved with the original note', async () => {
@@ -77,6 +104,25 @@ describe('review folders', () => {
     expect(await discardReviewFolder('f')).toBe(2)
     hs.forEach(([e, h]) => eventBus.off(e, h))
     expect(seen).toEqual(['folder:changed', 'review:changed', 'review:changed', 'folder:deleted', 'review:changed'])
+  })
+})
+
+describe('staged items', () => {
+  it('passes kind on staged notes; stringifies item payloads; emits review:changed', async () => {
+    const seen: string[] = []
+    const h = () => seen.push('review')
+    eventBus.on('review:changed', h)
+    mock.mockResolvedValueOnce(note('a', 'A'))
+    await createStagedNote('f', 't', 'c', [], 'quiz')
+    expect(mock).toHaveBeenLastCalledWith('create_staged_note', { folderId: 'f', title: 't', content: 'c', tags: [], kind: 'quiz' })
+    mock.mockResolvedValueOnce({ id: 'i' })
+    await createStagedItem('f', 'flashcards', 'Deck', { cards: [1] })
+    expect(mock).toHaveBeenLastCalledWith('create_staged_item', { folderId: 'f', kind: 'flashcards', title: 'Deck', payload: '{"cards":[1]}' })
+    mock.mockResolvedValueOnce(undefined)
+    await deleteStagedItem('i', 'f')
+    expect(mock).toHaveBeenLastCalledWith('delete_staged_item', { id: 'i' })
+    eventBus.off('review:changed', h)
+    expect(seen).toHaveLength(3)
   })
 })
 
@@ -125,7 +171,7 @@ describe('runReviewSweep', () => {
     mock.mockResolvedValueOnce([folder('a', DAY * 2), folder('b', DAY * 3), folder('c', DAY * 9), folder('d', null)])
     await runReviewSweep(0)
     expect(info.mock.calls.map((c) => c[0])).toEqual([
-      '2 unapproved review folders expired \u2014 their notes are in Trash.',
+      '2 unapproved review folders expired \u2014 their new notes are in Trash.',
       '2 review folders expire within 3 days.',
     ])
     info.mockRestore()
@@ -136,7 +182,7 @@ describe('runReviewSweep', () => {
     mock.mockResolvedValueOnce([folder('a', DAY)])
     await runReviewSweep(0)
     expect(info.mock.calls.map((c) => c[0])).toEqual([
-      '1 unapproved review folder expired \u2014 its notes are in Trash.',
+      '1 unapproved review folder expired \u2014 its new notes are in Trash.',
       '1 review folder expires within 3 days.',
     ])
     info.mockRestore()
@@ -144,5 +190,85 @@ describe('runReviewSweep', () => {
   it('never throws when the sweep rejects', async () => {
     mock.mockRejectedValueOnce(new Error('boom'))
     await expect(runReviewSweep(0)).resolves.toBeUndefined()
+  })
+})
+
+describe('approveReviewItems', () => {
+  const approve = vi.fn(async () => undefined)
+  const item = (id: string, kind: string, title: string, payload: unknown) => ({ id, folderId: 'f', kind, title, payload: JSON.stringify(payload), createdAt: 1 })
+  registerOutput({
+    id: 'test.thing', label: 'Things', summary: '', icon: 'Bot', tool: 'create_thing', storage: 'item',
+    validate: (p) => ((p as { ok?: boolean }).ok ? { ok: true, value: p } : { ok: false, error: 'nope' }),
+    approve,
+  })
+
+  it('approves then deletes each item in order', async () => {
+    approve.mockClear()
+    mock.mockImplementation(async (cmd: string) => (cmd === 'list_staged_items' ? [item('1', 'test.thing', 'A', { ok: true })] : undefined))
+    await approveReviewItems('f')
+    expect(approve).toHaveBeenCalledWith({ ok: true })
+    expect(mock).toHaveBeenCalledWith('delete_staged_item', { id: '1' })
+  })
+
+  it('a second call while one runs for the folder does nothing', async () => {
+    approve.mockClear()
+    mock.mockImplementation(async (cmd: string) => (cmd === 'list_staged_items' ? [item('1', 'test.thing', 'A', { ok: true })] : undefined))
+    const then = vi.fn(async () => undefined)
+    expect(await Promise.all([approveReviewItems('f', then), approveReviewItems('f', then)])).toEqual([true, false])
+    expect(approve).toHaveBeenCalledTimes(1)
+    expect(then).toHaveBeenCalledTimes(1)
+    expect(await approveReviewItems('f')).toBe(true) // released afterwards
+  })
+
+  it('stops with a titled error on an invalid item', async () => {
+    approve.mockClear()
+    mock.mockImplementation(async (cmd: string) => (cmd === 'list_staged_items' ? [item('1', 'test.thing', 'Bad', {})] : undefined))
+    await expect(approveReviewItems('f')).rejects.toThrow('"Bad" can\'t be approved: nope')
+    expect(approve).not.toHaveBeenCalled()
+  })
+})
+
+describe('approveReviewItems: plugin outputs', () => {
+  const item = (kind: string) => ({ id: '1', folderId: 'f', kind, title: 'Deck', payload: '{}', createdAt: 1 })
+  const listing = (kind: string) =>
+    mock.mockImplementation(async (cmd: string) => (cmd === 'list_staged_items' ? [item(kind)] : undefined))
+
+  it('awaits an async validate and approve', async () => {
+    const order: string[] = []
+    const later = () => new Promise((r) => setTimeout(r))
+    const off = registerOutput({
+      id: 'test.async', label: 'Async', summary: '', icon: 'Bot', tool: 'make_async', storage: 'item',
+      validate: async () => { await later(); order.push('validate'); return { ok: true, value: 2 } },
+      approve: async (v) => { await later(); order.push(`approve ${v}`) },
+    })
+    listing('test.async')
+    await approveReviewItems('f', async () => order.push('then'))
+    off()
+    expect(order).toEqual(['validate', 'approve 2', 'then'])
+  })
+
+  it('refuses an item whose plugin is not running, and keeps it', async () => {
+    listing('com.gone.deck')
+    const then = vi.fn(async () => undefined)
+    await expect(approveReviewItems('f', then)).rejects.toThrow(
+      `"Deck" can't be approved: the plugin that made it isn't running. Turn it on, or discard the item.`,
+    )
+    expect(then).not.toHaveBeenCalled()
+    expect(mock).not.toHaveBeenCalledWith('delete_staged_item', expect.anything())
+  })
+})
+
+describe('reviewSummary', () => {
+  it('lists kinds in order, quiz notes as quizzes', () => {
+    const n = (kind?: string) => ({ kind }) as Note
+    const i = (kind: string) => ({ kind }) as never
+    expect(reviewSummary([n(), n(), n('quiz')], [i('jnana.agent')])).toBe('2 notes, 1 quiz, 1 agent')
+    expect(reviewSummary([n()], [])).toBe('1 note')
+  })
+
+  it('counts unknown kinds last as other items', () => {
+    const i = (kind: string) => ({ kind }) as never
+    expect(reviewSummary([], [i('gone.kind')])).toBe('1 other item')
+    expect(reviewSummary([{ kind: undefined }], [i('a'), i('b')])).toBe('1 note, 2 other items')
   })
 })

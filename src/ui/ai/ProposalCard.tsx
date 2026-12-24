@@ -8,6 +8,7 @@ const KIND_ICON: Record<ProposedAction['kind'], string> = {
   append: '✎',
   tags: '🏷',
   link: '🔗',
+  agent: '🤖',
 }
 
 /** A proposed vault change with Apply / Skip — the propose-then-confirm gate. */
@@ -63,7 +64,7 @@ export function ProposalCard({
             onClick={onApply}
             style={{ background: 'var(--accent)', color: 'var(--on-accent)', border: 'none', borderRadius: 'var(--radius-sm)', padding: '0.25rem 0.7rem', fontSize: '0.76rem', cursor: 'pointer' }}
           >
-            Apply
+            {action.kind === 'agent' ? 'Start' : 'Apply'}
           </button>
           <button
             onClick={onSkip}

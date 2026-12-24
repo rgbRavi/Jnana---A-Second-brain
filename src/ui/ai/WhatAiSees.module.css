@@ -60,3 +60,20 @@
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
+
+.text { grid-column: 2 / 4; font-size: 0.75rem; color: var(--text-2); }
+.text summary { cursor: pointer; color: var(--accent); width: fit-content; }
+.text pre {
+  margin: var(--space-2xs) 0 0;
+  padding: var(--space-xs);
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-family: var(--font-body);
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--text-1);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}

@@ -6,8 +6,8 @@
 
 import { useSyncExternalStore } from 'react'
 
-export type ToolbarItem = 'preset' | 'attach' | 'capabilities' | 'more' | 'focused'
-export const DEFAULT_TOOLBAR: ToolbarItem[] = ['preset', 'attach', 'capabilities', 'more', 'focused']
+export type ToolbarItem = 'preset' | 'attach' | 'capabilities' | 'more' | 'agents' | 'focused'
+export const DEFAULT_TOOLBAR: ToolbarItem[] = ['preset', 'attach', 'capabilities', 'more', 'agents', 'focused']
 export const DEFAULT_HIDDEN: ToolbarItem[] = ['preset']
 
 export interface ToolbarState {

@@ -38,4 +38,10 @@ describe('search_notes', () => {
     const out = JSON.parse(await search.run({ query: 'deepfake' }, ctx)) as { noteId: string }[]
     expect(out.map((r) => r.noteId)).toEqual(['a', 'b'])
   })
+
+  it("searches only the run's own notes, not whatever vault is open", async () => {
+    retrieve.mockResolvedValue([])
+    await search.run({ query: 'pasta' }, ctx)
+    expect(retrieve).toHaveBeenLastCalledWith('pasta', ctx.config, 6, new Set(['a', 'b', 'c']))
+  })
 })

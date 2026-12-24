@@ -4,6 +4,7 @@
 import { useCallback, useMemo } from 'react'
 import { makePdfAnnotation, makePdfInkAnnotation, makePdfRefAnnotation, makePdfTextAnnotation } from '../core/annotations'
 import type { useAnnotations } from './useAnnotations'
+import type { Annotation } from '../types'
 
 // Parsed, page-scoped views of the three PDF annotation kinds. All coordinates
 // are in PDF point space (bottom-left origin) — the caller converts to/from
@@ -32,6 +33,8 @@ export interface PdfRef {
   id: string
   x: number
   y: number
+  /** User-given name (the annotation's `content`); '' when unnamed. */
+  name: string
 }
 
 interface PdfPosition {
@@ -43,6 +46,20 @@ interface PdfPosition {
   x?: number
   y?: number
   fontSize?: number
+}
+
+/** Every reference pin on one PDF (`mediaId` = its filename), in reading
+ *  order: by page, then top to bottom (PDF y grows upward). */
+export function listPdfRefs(annotations: Annotation[], mediaId: string): (PdfRef & { page: number })[] {
+  const out: (PdfRef & { page: number })[] = []
+  for (const a of annotations) {
+    if (a.mediaId !== mediaId || a.kind !== 'pdf_ref') continue
+    try {
+      const pos = JSON.parse(a.position) as PdfPosition
+      if (pos.page != null && pos.x != null && pos.y != null) out.push({ id: a.id, page: pos.page, x: pos.x, y: pos.y, name: a.content })
+    } catch { /* malformed row — skip */ }
+  }
+  return out.sort((a, b) => a.page - b.page || b.y - a.y)
 }
 
 /** `base` is one `useAnnotations(noteId)` shared by every page of a viewer, so a
@@ -71,7 +88,7 @@ export function usePdfAnnotations(base: ReturnType<typeof useAnnotations>, noteI
       } else if (a.kind === 'pdf_text' && pos.x != null && pos.y != null) {
         texts.push({ id: a.id, x: pos.x, y: pos.y, fontSize: pos.fontSize ?? 14, text: a.content, color: pos.color })
       } else if (a.kind === 'pdf_ref' && pos.x != null && pos.y != null) {
-        refs.push({ id: a.id, x: pos.x, y: pos.y })
+        refs.push({ id: a.id, x: pos.x, y: pos.y, name: a.content })
       }
     }
     return { highlights, inks, texts, refs }

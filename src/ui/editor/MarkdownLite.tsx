@@ -44,6 +44,8 @@ interface Props {
   embeds?: 'box' | 'chip'
   /** When set, task-list checkboxes are enabled and call this with their 0-based document-order index. */
   onToggleTask?: (index: number) => void
+  /** For text nobody has approved: embeds and images show as their source, so rendering loads nothing. */
+  inert?: boolean
 }
 
 const NO_CHAIN: string[] = []
@@ -90,7 +92,7 @@ function renderColorTokens(text: string): ReactNode {
 
 const EMPTY_NOTES: Note[] = []
 
-export function MarkdownLite({ content, noteId = '', lazy = true, fullscreen = false, embedChain = NO_CHAIN, embeds = 'chip', onToggleTask }: Props) {
+export function MarkdownLite({ content, noteId = '', lazy = true, fullscreen = false, embedChain = NO_CHAIN, embeds = 'chip', onToggleTask, inert = false }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const toggleRef = useRef(onToggleTask)
   toggleRef.current = onToggleTask
@@ -332,7 +334,7 @@ export function MarkdownLite({ content, noteId = '', lazy = true, fullscreen = f
       )
     }
 
-    return {
+    const map = {
       img, a, p, span, pre, code, input,
       'jnana-note-embed': noteEmbed,
       'jnana-wikilink': wikilink,
@@ -341,9 +343,20 @@ export function MarkdownLite({ content, noteId = '', lazy = true, fullscreen = f
       'jnana-color': color,
       'jnana-highlight': highlight,
       'jnana-table': table,
-    } as Components
+    }
+    if (inert) {
+      // Everything that would load something becomes its own source, as text.
+      Object.assign(map, {
+        img: ({ alt, src }: { alt?: string; src?: string }) => <span>[{alt || 'image'}] {src}</span>,
+        pre: (props: { children?: ReactNode }) => <pre className={MdStyles.pre}>{props.children}</pre>,
+        'jnana-note-embed': ({ node }: { node?: HastElement }) => <span>![[{String(hastProperties(node).inner ?? '')}]]</span>,
+        'jnana-table': ({ node }: { node?: HastElement }) => <pre className={MdStyles.pre}>{String(hastProperties(node).csv ?? '')}</pre>,
+        'jnana-doc-ref': () => <span>[PDF reference]</span>,
+      })
+    }
+    return map as Components
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lazy, fullscreen, noteId, layoutMap, embedChain, embeds, tasksOn])
+  }, [lazy, fullscreen, noteId, layoutMap, embedChain, embeds, tasksOn, inert])
 
   return (
     <div ref={containerRef} className={MdStyles.root} data-task-root="">
