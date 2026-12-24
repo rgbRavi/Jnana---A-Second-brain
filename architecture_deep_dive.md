@@ -678,6 +678,18 @@ flowchart TD
 - **Threads are per conversation**: a module-level in-flight map outlives the view, so switching chats
   or routes never aborts a reply; retries keep answer versions on the reply message.
 
+## Note Templates
+
+A template is a JSON definition in `note_templates`, never a note, so search, the graph and link suggestions don't see it. Built-ins live in `core/templates/builtins.ts`; a saved row with the same id replaces one.
+
+1. `TemplatesHost` (one modal in the app shell) shows the picker, the form and the editor.
+2. `renderTemplate` fills the placeholders in one pass, so answers are never read as syntax.
+3. `makeNoteFromTemplate` creates the note, then registers files, stores the answers and adds the note to the current workspace.
+
+Answers are kept in `note_fields`, one JSON object per note. They're removed only with a hard delete, can be edited in the Note tools panel, and are written to the frontmatter by export and the Markdown mirror.
+
+---
+
 ## File Layout
 
 ```
