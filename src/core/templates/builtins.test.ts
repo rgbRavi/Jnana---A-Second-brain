@@ -46,6 +46,34 @@ describe('built-in templates', () => {
 `)
   })
 
+  it('gives Lab report a results table under its heading', () => {
+    const lab = BUILTIN_TEMPLATES.find((t) => t.id === 'builtin:lab-report')!
+    expect(lab.fields.find((f) => f.key === 'results')).toMatchObject({ type: 'table', columns: ['Measurement', 'Value', 'Unit', 'Notes'] })
+    expect(lab.body.split('## Results\n\n{{results}}\n')).toHaveLength(2)
+    expect(lab.body).not.toContain('**Results:**')
+  })
+
+  it('leaves the other bodies as they were', () => {
+    expect(BUILTIN_TEMPLATES[0].body).toBe(`**Course:** {{course}}
+**Number:** {{number}}
+**Date:** {{on}}
+**Topic:** {{topic}}
+
+## Key ideas
+
+{{cursor}}
+
+## Notes
+
+
+## Questions
+
+
+## Summary
+
+`)
+  })
+
   it('puts the templates for a workspace kind first', () => {
     expect(orderFor(BUILTIN_TEMPLATES, 'course').slice(0, 4).map((t) => t.id))
       .toEqual(['builtin:lecture', 'builtin:assignment', 'builtin:exam-review', 'builtin:lab-report'])

@@ -6,6 +6,7 @@
 
 import { isPlaceholderTitle } from '../markdown/wikilinks'
 import { composeSections, defaultAnswers, rawSections, renderTemplate } from './render'
+import { isBlank } from './tableAnswer'
 import { keyFromLabel, LIMITS, type Answers, type FieldValue, type NoteTemplate, type TemplateField } from './template'
 
 /** `mainText` and `sections` are the parameter names used. */
@@ -18,6 +19,14 @@ function fieldParam(f: TemplateField): object {
   if (f.type === 'date') return { type: 'string', description: `${f.label} (YYYY-MM-DD)` }
   if (f.type === 'choice') return { type: 'string', enum: f.options, description: f.label }
   if (f.type === 'note') return { type: 'string', description: `${f.label}: Title of an existing note` }
+  if (f.type === 'longtext') return { type: 'string', description: `${f.label} (Markdown)` }
+  if (f.type === 'table') {
+    return {
+      type: 'array',
+      items: { type: 'array', items: { type: 'string' } },
+      description: `${f.label}: a list of rows, each a list of ${f.columns!.length} cell texts in this order: ${f.columns!.join(', ')}`,
+    }
+  }
   return { type: 'string', description: f.label }
 }
 
@@ -61,8 +70,20 @@ function isRealDate(ymd: string): boolean {
 
 type FindNote = (wanted: string) => { id: string; title: string } | undefined
 
+function readTable(columns: string[], raw: unknown): { value: FieldValue } | { problem: string } {
+  const isCell = (c: unknown) => typeof c === 'string' || typeof c === 'number' || typeof c === 'boolean'
+  if (!Array.isArray(raw) || !raw.every((row) => Array.isArray(row) && row.length === columns.length && row.every(isCell))) {
+    return { problem: `must be a list of rows, each with ${columns.length} cells: ${columns.join(', ')}` }
+  }
+  if (raw.length > LIMITS.rows) return { problem: `must have ${LIMITS.rows} rows or fewer` }
+  const rows = (raw as unknown[][]).map((row) => row.map((c) => String(c).replace(/\r\n/g, '\n')))
+  if (rows.some((row) => row.some((c) => c.length > LIMITS.cell))) return { problem: `has a cell over ${LIMITS.cell.toLocaleString('en-US')} characters` }
+  return { value: { columns, rows } }
+}
+
 /** The answer a field gets from an argument, or what is wrong with it. */
 function readValue(f: TemplateField, raw: unknown, findNote: FindNote): { value: FieldValue } | { problem: string } {
+  if (f.type === 'table') return readTable(f.columns!, raw)
   if (typeof raw !== 'string' && typeof raw !== 'number' && typeof raw !== 'boolean') return { problem: 'must be text' }
   const s = String(raw).trim()
   if (f.type === 'number') return Number.isFinite(Number(s)) ? { value: Number(s) } : { problem: 'must be a number' }
@@ -75,7 +96,10 @@ function readValue(f: TemplateField, raw: unknown, findNote: FindNote): { value:
     const note = findNote(s)
     return note && !isPlaceholderTitle(note.title) ? { value: { noteId: note.id, title: note.title } } : { problem: 'must be the title of an existing note' }
   }
-  return s.length <= LIMITS.answer ? { value: s } : { problem: `must be ${LIMITS.answer} characters or fewer` }
+  const long = f.type === 'longtext'
+  const value = long ? s.replace(/\r\n/g, '\n') : s
+  const limit = long ? LIMITS.longAnswer : LIMITS.answer
+  return value.length <= limit ? { value } : { problem: `must be ${limit} characters or fewer` }
 }
 
 export function noteFromArgs(t: NoteTemplate, args: Record<string, unknown>, findNote: FindNote, now: Date):
@@ -84,11 +108,12 @@ export function noteFromArgs(t: NoteTemplate, args: Record<string, unknown>, fin
   const answers = defaultAnswers(askedFields(t), now)
   const problems: string[] = []
   for (const f of askedFields(t)) {
-    if (blank(args[f.key])) {
+    const read = blank(args[f.key]) ? null : readValue(f, args[f.key], findNote)
+    // An empty table is no answer either.
+    if (!read || ('value' in read && isBlank(read.value))) {
       if (f.required && answers[f.key] === undefined) problems.push(`${f.key} is required`)
       continue
     }
-    const read = readValue(f, args[f.key], findNote)
     if ('value' in read) answers[f.key] = read.value
     else problems.push(`${f.key} ${read.problem}`)
   }

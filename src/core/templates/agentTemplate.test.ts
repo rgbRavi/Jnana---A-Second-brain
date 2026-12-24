@@ -77,3 +77,42 @@ describe('noteFromArgs', () => {
     expect(r).toMatchObject({ ok: true, content: '{{date}} <<ai: x>>\nSummed.\n\n{{time}}' })
   })
 })
+
+describe('long text and tables', () => {
+  const rich: NoteTemplate = {
+    ...t, title: 'Run', body: '{{results}}\n{{notes}}',
+    fields: [
+      { key: 'results', label: 'Results', type: 'table', required: true, columns: ['A', 'B'] },
+      { key: 'notes', label: 'Notes', type: 'longtext', required: false },
+    ],
+  }
+  it('asks for Markdown and for rows', () =>
+    expect(templateParams(rich).properties).toMatchObject({
+      results: { type: 'array', items: { type: 'array', items: { type: 'string' } }, description: 'Results: a list of rows, each a list of 2 cell texts in this order: A, B' },
+      notes: { type: 'string', description: 'Notes (Markdown)' },
+    }))
+
+  it('stores rows as text and prints them', () =>
+    expect(from({ results: [['1', 2]], notes: 'a\r\nb' }, rich)).toEqual({
+      ok: true,
+      title: 'Run',
+      content: '```table\nA,B\n1,2\n```\na\nb',
+      answers: { results: { columns: ['A', 'B'], rows: [['1', '2']] }, notes: 'a\nb' },
+    }))
+
+  const shape = 'results must be a list of rows, each with 2 cells: A, B.'
+  it.each([
+    [[['1']], shape],
+    ['x', shape],
+    [[[{}, '1']], shape],
+    [Array(201).fill(['1', '2']), 'results must have 200 rows or fewer.'],
+    [[['x'.repeat(1001), '']], 'results has a cell over 1,000 characters.'],
+    [[], 'results is required.'],
+    [[['', ' ']], 'results is required.'],
+  ])('refuses a bad table (%#)', (results, error) => expect(from({ results }, rich)).toEqual({ ok: false, error }))
+
+  it('takes long text up to its own limit', () => {
+    expect(from({ results: [['1', '2']], notes: 'x'.repeat(20_000) }, rich).ok).toBe(true)
+    expect(from({ results: [['1', '2']], notes: 'x'.repeat(20_001) }, rich)).toEqual({ ok: false, error: 'notes must be 20000 characters or fewer.' })
+  })
+})

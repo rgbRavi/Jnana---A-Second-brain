@@ -15,8 +15,15 @@ function pack(
   const fields = specs.map(([key, label, type, extra]): TemplateField => ({
     key, label, type: type.replace('*', '') as FieldType, required: type.endsWith('*'), ...extra,
   }))
-  const lines = fields.filter((f) => f.type !== 'file').map((f) => `**${f.label}:** {{${f.key}}}`)
-  const sections = headings.map((h, i) => (Array.isArray(h) ? `## ${h[0]}\n\n<<ai: ${h[1]}>>\n` : `## ${h}\n${i === 0 ? '\n{{cursor}}' : ''}\n`))
+  const lines = fields.filter((f) => f.type !== 'file' && f.type !== 'table').map((f) => `**${f.label}:** {{${f.key}}}`)
+  // A table goes under the heading named after it.
+  const under = (heading: string) => fields.find((f) => f.type === 'table' && f.label === heading)
+  const sections = headings.map((h, i) => {
+    if (Array.isArray(h)) return `## ${h[0]}\n\n<<ai: ${h[1]}>>\n`
+    const table = under(h)
+    if (table) return `## ${h}\n\n{{${table.key}}}\n`
+    return `## ${h}\n${i === 0 ? '\n{{cursor}}' : ''}\n`
+  })
   // The user writes above AI's sections, not inside one.
   if (Array.isArray(headings[0])) sections.unshift('{{cursor}}\n')
   const files = fields.filter((f) => f.type === 'file').map((f) => `{{${f.key}}}`)
@@ -40,7 +47,8 @@ export const BUILTIN_TEMPLATES: NoteTemplate[] = [
     [['paper_title', 'Title', 'text*'], ['authors', 'Authors', 'text'], ['year', 'Year', 'number'], ['paper', 'PDF or file', 'file']],
     '{{paper_title}}', ['Main claim', 'Method', 'Findings', 'Doubts', 'Useful quotes'], ['research']),
   pack('Lab report', 'lab-report', '🧪', 'Write up one experiment.',
-    [['experiment', 'Experiment', 'text*'], ['on', 'Date', 'date', today], ['partner', 'Partner', 'text']],
+    [['experiment', 'Experiment', 'text*'], ['on', 'Date', 'date', today], ['partner', 'Partner', 'text'],
+      ['results', 'Results', 'table', { columns: ['Measurement', 'Value', 'Unit', 'Notes'] }]],
     'Lab — {{experiment}}', ['Aim', 'Hypothesis', 'Method', 'Results', 'What went wrong', 'Conclusion'], ['course', 'research']),
   pack('Meeting', 'meeting', '🤝', 'Agenda, decisions and to-dos for a meeting.',
     [['topic', 'Topic', 'text*'], ['on', 'Date', 'date', today], ['people', 'People', 'text']],
