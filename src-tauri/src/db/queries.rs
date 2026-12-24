@@ -728,6 +728,25 @@ pub fn create_review_folder(
     })
 }
 
+/// A staged note made through a template: the note and its answers, or neither.
+pub fn create_staged_note_with_fields(
+    conn: &mut Connection,
+    id: &str,
+    folder_id: &str,
+    title: &str,
+    content: &str,
+    tags_json: &str,
+    template_id: &str,
+    answers: &serde_json::Value,
+    now: i64,
+) -> std::result::Result<NoteRow, String> {
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let row = create_staged_note(&tx, id, folder_id, title, content, tags_json, None, now)?;
+    set_note_fields(&tx, id, template_id, answers, now).map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(row)
+}
+
 /// Insert a staged (hidden until approved) note into a review folder. The vault
 /// comes from the folder. The `Err` string is shown to the model.
 pub fn create_staged_note(
@@ -2122,6 +2141,28 @@ mod tests {
         assert_eq!(n.folder_id.as_deref(), Some("f"));
         assert!(fetch_all_notes(&conn).unwrap().is_empty());
         assert_eq!(list_staged_notes(&conn, "f").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn staged_note_keeps_its_answers() {
+        let mut conn = review_fixture();
+        let answers = serde_json::json!({ "course": "ML" });
+        let n = create_staged_note_with_fields(&mut conn, "n1", "f", "A", "body", "[]", "user:1", &answers, 1).unwrap();
+        assert_eq!(n.folder_id.as_deref(), Some("f"));
+        assert_eq!(list_staged_notes(&conn, "f").unwrap().len(), 1);
+        approve_review_folder(&mut conn, "f").unwrap();
+        assert_eq!(fetch_all_notes(&conn).unwrap().len(), 1);
+        let row = get_note_fields(&conn, "n1").unwrap().unwrap();
+        assert_eq!(row.template_id, "user:1");
+        assert_eq!(row.answers, answers);
+    }
+
+    #[test]
+    fn staged_note_with_bad_answers_is_not_created() {
+        let mut conn = review_fixture();
+        let bad = serde_json::json!([1]);
+        assert!(create_staged_note_with_fields(&mut conn, "n1", "f", "A", "", "[]", "user:1", &bad, 1).is_err());
+        assert!(list_staged_notes(&conn, "f").unwrap().is_empty());
     }
 
     #[test]

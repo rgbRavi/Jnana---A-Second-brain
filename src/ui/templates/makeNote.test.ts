@@ -4,15 +4,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
+vi.mock('../../core/ai/config', () => ({ loadAiConfig: vi.fn() }))
+vi.mock('./fillNote', () => ({ fillNote: vi.fn(async () => {}) }))
 vi.mock('../../views/notes/working/useWorkingLayout', () => ({ openNoteInWorking: vi.fn() }))
 
 import { invoke } from '@tauri-apps/api/core'
+import { loadAiConfig } from '../../core/ai/config'
+import { UNFILLED } from '../../core/templates/render'
 import type { NoteTemplate } from '../../core/templates/template'
 import { setWorkspaceScope } from '../../hooks/useWorkspaceScope'
 import { toast } from '../../lib/toast'
 import type { Note } from '../../types'
 import { viewStateByNote } from '../../views/notes/working/noteViewState'
 import { openNoteInWorking } from '../../views/notes/working/useWorkingLayout'
+import { fillNote } from './fillNote'
 import { makeNoteFromTemplate } from './makeNote'
 
 const template: NoteTemplate = {
@@ -27,6 +32,8 @@ beforeEach(() => {
   vi.mocked(invoke).mockReset()
   vi.mocked(openNoteInWorking).mockClear()
   create.mockClear()
+  vi.mocked(loadAiConfig).mockReset()
+  vi.mocked(fillNote).mockClear()
   setWorkspaceScope(null)
 })
 
@@ -68,5 +75,49 @@ describe('makeNoteFromTemplate', () => {
     setWorkspaceScope('w1')
     await makeNoteFromTemplate(template, { course: 'ML' }, { create })
     expect(called('add_workspace_note')[0][1]).toEqual({ workspaceId: 'w1', noteId: 'n1' })
+  })
+})
+
+describe('a template with AI sections', () => {
+  const ai: NoteTemplate = { ...template, fields: [], title: 'T', body: '<<ai: a>>\n<<ai: b>>' }
+  const on = { enabled: true, chatModel: 'm' } as never
+
+  it('reads no AI config without sections', async () => {
+    await makeNoteFromTemplate(template, { course: 'ML' }, { create })
+    expect(loadAiConfig).not.toHaveBeenCalled()
+    expect(fillNote).not.toHaveBeenCalled()
+  })
+
+  it('keeps the unfilled lines and says so when AI is off', async () => {
+    const info = vi.spyOn(toast, 'info')
+    vi.mocked(loadAiConfig).mockResolvedValue({ enabled: false, chatModel: 'm' } as never)
+    await makeNoteFromTemplate(ai, {}, { create })
+    expect(create).toHaveBeenCalledWith('T', `${UNFILLED}\n${UNFILLED}`)
+    expect(info.mock.calls).toEqual([["AI is off, so 2 sections weren't filled."]])
+    vi.mocked(loadAiConfig).mockResolvedValue({ enabled: true, chatModel: '' } as never)
+    await makeNoteFromTemplate({ ...ai, body: '<<ai: a>>' }, {}, { create })
+    expect(info).toHaveBeenLastCalledWith("AI is off, so 1 section wasn't filled.")
+    expect(fillNote).not.toHaveBeenCalled()
+    info.mockRestore()
+  })
+
+  it('starts the fill before the note opens', async () => {
+    vi.mocked(loadAiConfig).mockResolvedValue(on)
+    let openedFirst = true
+    vi.mocked(fillNote).mockImplementationOnce(() => {
+      openedFirst = vi.mocked(openNoteInWorking).mock.calls.length > 0
+      return new Promise<void>(() => {})
+    })
+    await makeNoteFromTemplate(ai, {}, { create })
+    expect(openedFirst).toBe(false)
+    expect(openNoteInWorking).toHaveBeenCalled()
+    expect(vi.mocked(fillNote).mock.calls[0][1]).toMatchObject({ title: 'T', sections: [{ instruction: 'a' }, { instruction: 'b' }], answers: {} })
+  })
+
+  it('still opens the note when the AI config cannot be read', async () => {
+    vi.mocked(loadAiConfig).mockRejectedValue('no')
+    await expect(makeNoteFromTemplate(ai, {}, { create })).resolves.toMatchObject({ id: 'n1' })
+    expect(openNoteInWorking).toHaveBeenCalled()
+    expect(fillNote).not.toHaveBeenCalled()
   })
 })

@@ -2,22 +2,15 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useRef, useState } from 'react'
-import { formatPattern } from '../../core/templates/render'
+import { countSections, defaultAnswers, MAX_SECTIONS } from '../../core/templates/render'
 import type { Answers, FieldValue, NoteTemplate, TemplateField } from '../../core/templates/template'
 import { useEscapeKey } from '../../hooks/useEscapeKey'
 import { showConfirmDialog } from '../../lib/dialog'
+import { plural } from '../../lib/plural'
 import { toast } from '../../lib/toast'
 import type { Note } from '../../types'
 import { FieldInput } from './FieldInput'
 import styles from './Templates.module.css'
-
-function defaultAnswers(fields: TemplateField[]): Answers {
-  return Object.fromEntries(fields.flatMap((f): [string, FieldValue][] => {
-    if (!f.default) return []
-    if (f.type === 'number') return [[f.key, Number(f.default)]]
-    return [[f.key, f.type === 'date' && f.default === 'today' ? formatPattern(new Date(), 'YYYY-MM-DD') : f.default]]
-  }))
-}
 
 interface Props {
   template: NoteTemplate
@@ -30,13 +23,15 @@ interface Props {
 }
 
 export function TemplateForm({ template, fields, notes, onSubmit, onBack, submitLabel }: Props) {
-  const [initial] = useState(() => defaultAnswers(fields))
+  const [initial] = useState(() => defaultAnswers(fields, new Date()))
   const [answers, setAnswers] = useState(initial)
   const [missing, setMissing] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   // A ref, not state: a second click arrives before the re-render.
   const busyRef = useRef(false)
   const formRef = useRef<HTMLFormElement>(null)
+  // Inserted text is never filled.
+  const sections = submitLabel === 'Create' ? Math.min(countSections(template.body), MAX_SECTIONS) : 0
 
   const back = async () => {
     if (busyRef.current) return
@@ -91,6 +86,7 @@ export function TemplateForm({ template, fields, notes, onSubmit, onBack, submit
             {missing.includes(f.key) && <p className={styles.error} role="alert">{f.label} is required.</p>}
           </div>
         ))}
+        {sections > 0 && <p className={styles.hint}>If AI is on, it writes {plural(sections, 'section')} from these answers and any file you attach.</p>}
       </div>
       <div className={styles.footer}>
         <button type="button" className={styles.secondary} onClick={() => void back()}>Back</button>

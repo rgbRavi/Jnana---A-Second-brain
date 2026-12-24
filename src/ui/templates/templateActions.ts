@@ -3,6 +3,7 @@
 
 // Template actions from the picker and a note's menu.
 
+import { getAgents } from '../../core/ai/agent/agentStore'
 import { getNote } from '../../core/notes'
 import { saveTextFile } from '../../core/saveCsv'
 import { escapePlaceholders } from '../../core/templates/render'
@@ -46,11 +47,13 @@ export async function duplicateTemplate(t: NoteTemplate): Promise<void> {
 /** Deletes the user's template, or puts a changed built-in back. Asks first. */
 export async function removeTemplate(t: NoteTemplate): Promise<void> {
   const reset = isChanged(t.id)
+  const agents = reset ? [] : getAgents().filter((a) => a.template === t.id && a.tools.includes('create_note'))
+  const warning = agents.length ? ` Agents that write with it will stop working until you pick another: ${agents.map((a) => a.name).join(', ')}.` : ''
   const ok = await showConfirmDialog({
     title: reset ? 'Reset to default' : 'Delete template',
     message: reset
       ? `Put ${t.name} back to how it came? Your changes to it will be lost.`
-      : `Delete ${t.name}? Notes made from it stay as they are.`,
+      : `Delete ${t.name}? Notes made from it stay as they are.${warning}`,
     confirmLabel: reset ? 'Reset' : 'Delete',
     danger: true,
   })

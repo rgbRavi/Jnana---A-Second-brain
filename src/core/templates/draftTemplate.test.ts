@@ -52,3 +52,10 @@ describe('draftTemplate', () => {
     expect(complete).not.toHaveBeenCalled()
   })
 })
+
+it('tells the model about AI sections and keeps the ones it drafts', async () => {
+  complete.mockReset().mockResolvedValue(JSON.stringify({ ...reply, body: '## Summary\n\n<<ai: Sum up the paper>>' }))
+  const r = await draftTemplate({ description: 'a paper' }, cfg)
+  expect(complete.mock.calls[0][1].system).toContain("<<ai: instruction>> in the body is a section the app's AI writes")
+  expect(r).toMatchObject({ ok: true, template: { body: '## Summary\n\n<<ai: Sum up the paper>>' } })
+})

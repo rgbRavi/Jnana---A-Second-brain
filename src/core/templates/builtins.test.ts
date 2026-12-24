@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { BUILTIN_TEMPLATES, orderFor } from './builtins'
-import { placeholdersIn } from './render'
+import { countSections, placeholdersIn } from './render'
 import { validateTemplate } from './template'
 
 describe('built-in templates', () => {
@@ -14,6 +14,36 @@ describe('built-in templates', () => {
     expect(used).toEqual(expect.arrayContaining(keys))
     expect(used.filter((k) => !keys.includes(k) && !['title', 'date', 'time', 'cursor'].includes(k))).toEqual([])
     expect(t.body.split('{{cursor}}')).toHaveLength(2)
+  })
+
+  it('has a Concept template that AI writes, first in a knowledge base', () => {
+    const concept = orderFor(BUILTIN_TEMPLATES, 'kb')[0]
+    expect(concept.id).toBe('builtin:concept')
+    expect(countSections(concept.body)).toBe(5)
+    expect(concept.body).toBe(`**Concept:** {{concept}}
+
+{{cursor}}
+
+## Definition
+
+<<ai: Define {{concept}} in two or three plain sentences.>>
+
+## Intuition
+
+<<ai: Explain the idea behind {{concept}} with an everyday comparison.>>
+
+## Example
+
+<<ai: Work through one short, concrete example of {{concept}}.>>
+
+## Pitfalls
+
+<<ai: List two or three common mistakes about {{concept}}.>>
+
+## Sources
+
+<<ai: List the sources you used, by title and site. If you used none, write: None yet.>>
+`)
   })
 
   it('puts the templates for a workspace kind first', () => {
