@@ -166,3 +166,19 @@ describe('long text answers', () => {
     expect(create).not.toHaveBeenCalled()
   })
 })
+
+describe('table answers', () => {
+  it('focuses Add row when empty, and passes on a filled table', async () => {
+    const fields: NoteTemplate['fields'] = [{ key: 'results', label: 'Results', type: 'table', required: true, columns: ['A', 'B'] }]
+    act(() => { closeTemplates(); openTemplates({ view: 'form', template: { ...template, title: '', fields } }) })
+    ;(document.activeElement as HTMLElement).blur()
+    fireEvent.click(button())
+    const addRow = screen.getByRole('button', { name: 'Add row' })
+    expect(document.activeElement).toBe(addRow)
+    fireEvent.click(addRow)
+    fireEvent.change(screen.getByLabelText('B, row 1'), { target: { value: '2' } })
+    fireEvent.click(button())
+    await waitFor(() => expect(create).toHaveBeenCalled())
+    expect(create.mock.calls[0][1]).toEqual({ results: { columns: ['A', 'B'], rows: [['', '2']] } })
+  })
+})

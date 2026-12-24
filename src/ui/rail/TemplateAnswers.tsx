@@ -167,7 +167,7 @@ export function TemplateAnswers({ noteId, notes }: { noteId: string; notes: Note
     <section className={styles.section} aria-label="Template answers">
       <div className={styles.sectionTitle}>Template answers</div>
       {fields.map((f) => {
-        const typed = f.type === 'text' || f.type === 'longtext' || f.type === 'number' || f.type === 'date'
+        const typed = f.type === 'text' || f.type === 'longtext' || f.type === 'table' || f.type === 'number' || f.type === 'date'
         return (
           // Moving to a toolbar button of the same field isn't leaving it.
           <div key={f.key} onBlur={typed ? (e) => { if (!e.currentTarget.contains(e.relatedTarget)) void commit(f.key) } : undefined}>

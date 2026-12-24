@@ -8,12 +8,13 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { X } from 'lucide-react'
 import { importMedia } from '../../core/media'
 import { basenameOf, classifyFile, MEDIA_EXTENSIONS } from '../../core/media/classify'
-import { answerProblem } from '../../core/templates/tableAnswer'
+import { answerProblem, isTable } from '../../core/templates/tableAnswer'
 import { LIMITS, type FieldValue, type TemplateField } from '../../core/templates/template'
 import { toast } from '../../lib/toast'
 import type { Note } from '../../types'
 import { SettingSelect } from '../settings/SettingControls'
 import { NotePicker } from './NotePicker'
+import { TableInput } from './TableInput'
 import { LONG_TEXT_HIDDEN, RichText } from './RichText'
 import styles from './Templates.module.css'
 
@@ -59,6 +60,9 @@ export function FieldInput({ field, value, onChange, notes, autoFocus, onCancel 
   const problem = answerProblem(field, value)
 
   const control = () => {
+    if (type === 'table') {
+      return <TableInput label={label} columns={field.columns ?? []} value={isTable(value) ? value : undefined} onChange={onChange} autoFocus={autoFocus} />
+    }
     if (type === 'longtext') {
       return (
         <>
@@ -107,12 +111,12 @@ export function FieldInput({ field, value, onChange, notes, autoFocus, onCancel 
     )
   }
 
-  // A click in a <label> would press the toolbar's first button.
-  const Label = type === 'longtext' ? 'span' : 'label'
+  // A click in a <label> would press the first button inside it; these two have no single input to name.
+  const Label = type === 'longtext' || type === 'table' ? 'span' : 'label'
 
   return (
     <div className={styles.field}>
-      <Label className={styles.label} id={labelId} htmlFor={type === 'longtext' ? undefined : id}>
+      <Label className={styles.label} id={labelId} htmlFor={Label === 'label' ? id : undefined}>
         {label}
         {field.required && <span className={styles.required} aria-hidden> *</span>}
       </Label>

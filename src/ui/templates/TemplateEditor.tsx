@@ -43,6 +43,7 @@ interface FieldForm {
   type: FieldType
   required: boolean
   options: string // one per line
+  columns: string // one per line
   default: string
   /** The label was typed here, so a new field's key follows it. */
   touched?: boolean
@@ -66,6 +67,7 @@ const toFieldForm = (f: TemplateField, saved: boolean): FieldForm => ({
   type: f.type,
   required: f.required,
   options: (f.options ?? []).join('\n'),
+  columns: (f.columns ?? []).join('\n'),
   default: f.default ?? '',
 })
 const toForm = (t?: NoteTemplate): Form => ({
@@ -78,6 +80,8 @@ const toForm = (t?: NoteTemplate): Form => ({
   body: (t?.body ?? '').replace(/\r\n?/g, '\n'),
   workspaceKinds: t?.workspaceKinds ?? [],
 })
+
+const lines = (text: string) => text.split('\n').map((l) => l.trim()).filter(Boolean)
 
 const otherKeys = (form: Form, uid: number) => form.fields.filter((f) => f.uid !== uid).map((f) => f.key)
 
@@ -113,7 +117,8 @@ const toTemplate = (form: Form, id: string, source: NoteTemplate['source']) => (
     label: f.label,
     type: f.type,
     required: f.required,
-    options: f.type === 'choice' ? f.options.split('\n').map((o) => o.trim()).filter(Boolean) : undefined,
+    options: f.type === 'choice' ? lines(f.options) : undefined,
+    columns: f.type === 'table' ? lines(f.columns) : undefined,
     default: f.default || undefined,
   })),
   title: form.title,
@@ -246,8 +251,9 @@ function Preview({ form, notes, onCancel }: { form: Form; notes: Note[]; onCance
   const v = validateTemplate(toTemplate({ ...form, name: form.name || 'Preview' }, '', 'user'))
   if (!v.ok) return <p className={styles.hint} role="status">Fix these to preview: {v.errors.join(' ')}</p>
   const { fields } = v.template
-  // An unanswered field prints as its label.
-  const shown = { ...Object.fromEntries(fields.map((f) => [f.key, f.label])), ...answers }
+  // An unanswered field prints as its label; a table, as one row of dots.
+  const blank = (f: TemplateField) => (f.type === 'table' ? { columns: f.columns!, rows: [f.columns!.map(() => '…')] } : f.label)
+  const shown = { ...Object.fromEntries(fields.map((f) => [f.key, blank(f)])), ...answers }
   const rendered = renderTemplate(v.template, shown, new Date())
   const { title } = rendered
   const { body } = composeSections(rendered.body, rendered.sections, rendered.sections.map((s) => `*AI writes: ${s.instruction}*`), null)
@@ -447,7 +453,7 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
                     <SettingSelect
                       ariaLabel={`Type of ${name}`}
                       value={f.type}
-                      onChange={(type) => patch(f.uid, { type: type as FieldType, default: '' })}
+                      onChange={(type) => patch(f.uid, { type: type as FieldType, default: '', columns: type === 'table' && !f.columns ? 'Column 1\nColumn 2' : f.columns })}
                       options={FIELD_TYPES.map((t) => ({ value: t, label: TYPE_LABELS[t] }))}
                     />
                   </div>
@@ -464,7 +470,13 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
                     <textarea className={styles.textarea} value={f.options} onChange={(e) => patch(f.uid, { options: e.target.value })} />
                   </label>
                 )}
-                {f.type !== 'note' && f.type !== 'file' && (
+                {f.type === 'table' && (
+                  <label className={styles.field}>
+                    <span className={styles.label}>Columns, one per line</span>
+                    <textarea className={styles.textarea} value={f.columns} onChange={(e) => patch(f.uid, { columns: e.target.value })} />
+                  </label>
+                )}
+                {f.type !== 'note' && f.type !== 'file' && f.type !== 'table' && (
                   <label className={styles.field}>
                     <span className={styles.label}>{f.type === 'date' ? "Default ('today' or YYYY-MM-DD)" : 'Default'}</span>
                     {f.type === 'longtext'

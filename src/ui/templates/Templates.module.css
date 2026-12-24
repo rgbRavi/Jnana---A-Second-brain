@@ -374,3 +374,25 @@
 .richTall :global(.cm-content) {
   min-height: 12rem;
 }
+
+.tableScroll {
+  overflow-x: auto;
+}
+
+.table {
+  border-collapse: collapse;
+}
+
+.table th,
+.table td {
+  padding: var(--space-2xs);
+  text-align: left;
+  vertical-align: top;
+  font-size: 0.78rem;
+  color: var(--text-2);
+}
+
+.table .input {
+  min-width: 7rem;
+  resize: vertical;
+}

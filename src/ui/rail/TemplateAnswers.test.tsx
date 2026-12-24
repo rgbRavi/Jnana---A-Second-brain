@@ -190,3 +190,23 @@ describe('long text answers in the rail', () => {
     expect(writes()).toEqual([{ notes: 'a\nbc' }])
   })
 })
+
+describe('table answers in the rail', () => {
+  it('saves the whole table on leaving, under the column names it was saved with', async () => {
+    const lecture = BUILTIN_TEMPLATES.find((t) => t.id === 'builtin:lecture')!
+    const t = { ...lecture, id: 'user:table', source: 'user' as const, fields: [{ key: 'r', label: 'Results', type: 'table' as const, required: false, columns: ['Renamed', 'Too'] }] }
+    const answers = { r: { columns: ['A', 'B'], rows: [['1', '2']] } }
+    vi.mocked(invoke).mockImplementation((async (cmd: string) =>
+      cmd === 'list_note_templates' ? [{ id: t.id, definition: JSON.stringify(t), createdAt: 1, updatedAt: 1 }]
+        : cmd === 'get_note_fields' ? { noteId: 'n1', templateId: t.id, answers } : undefined) as never)
+    await loadTemplates()
+    mount()
+    await act(async () => {})
+    const cell = screen.getByLabelText('B, row 1')
+    fireEvent.change(cell, { target: { value: '9' } })
+    await act(async () => { fireEvent.blur(cell, { relatedTarget: screen.getByLabelText('A, row 1') }) })
+    expect(calls('set_note_fields')).toHaveLength(0)
+    await act(async () => { fireEvent.blur(cell) })
+    expect(calls('set_note_fields').map((c) => (c[1] as { answers: unknown }).answers)).toEqual([{ r: { columns: ['A', 'B'], rows: [['1', '9']] } }])
+  })
+})
