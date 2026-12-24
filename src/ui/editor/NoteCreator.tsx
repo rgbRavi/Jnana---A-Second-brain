@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { ArrowRight, Maximize2, Minimize2, Pencil, Star, X } from 'lucide-react'
+import { ArrowRight, LayoutTemplate, Maximize2, Minimize2, Pencil, Star, X } from 'lucide-react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { Note } from '../../types'
 import { useViewState } from '../../hooks/useViewState'
@@ -20,6 +20,7 @@ import { scopedLog } from '../../lib/logger'
 import { loadComposerDraft, saveComposerDraft, flushComposerDraft, clearComposerDraft } from '../../lib/composerDraft'
 import { registerCloseFlush } from '../../core/closeGuard'
 import { addWorkspaceNote } from '../../core/workspaces'
+import { openTemplates } from '../templates/templateUiStore'
 import { TagEditor } from '../TagEditor'
 import { ComposerSuggestions } from '../ai/ComposerSuggestions'
 import { AddContentMenu } from './AddContentMenu'
@@ -351,6 +352,15 @@ export function NoteCreator({ onCreate, onUpdate }: Props) {
           <AddContentMenu {...toolbarProps} disabled={saving || uploading} />
           <FormatToolbar editorRef={editorRef} disabled={saving || uploading} />
           <AlignToolbar editorRef={editorRef} disabled={saving || uploading} />
+          <button
+            type="button"
+            className={FavStyles.favouriteBtn}
+            onClick={() => openTemplates({ view: 'pick' })}
+            title="New from template"
+            aria-label="New from template"
+          >
+            <LayoutTemplate size={16} aria-hidden="true" />
+          </button>
           <span className={Styles.hint}>{formatChord('mod+enter')} to save</span>
           <div className={Styles.footerEnd}>
             {hasDraft && (

@@ -25,6 +25,7 @@ import { Toaster } from "./ui/Toaster";
 import { DialogHost } from "./ui/DialogHost";
 import { AgentEditorHost } from "./ui/agents/AgentEditor";
 import { ToolEditorHost } from "./ui/agents/ToolEditor";
+import { TemplatesHost } from "./ui/templates/TemplatesHost";
 import { installAutoStart } from "./ui/agents/autoStart";
 import { CommandPalette } from "./ui/CommandPalette";
 import { PdfRefViewerHost } from "./ui/PdfRefViewerHost";
@@ -324,6 +325,7 @@ function AppInner() {
             <DialogHost />
             <AgentEditorHost />
             <ToolEditorHost />
+            <TemplatesHost />
             <ThemeStudioOverlay />
             <OnboardingOverlay />
         </div>

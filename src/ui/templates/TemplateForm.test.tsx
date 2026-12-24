@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Jnana Project
+
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn().mockResolvedValue(undefined) }))
+vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }))
+const create = vi.fn()
+vi.mock('../../context/NotesContext', () => ({ useNotesContext: () => ({ notes: [], create, update: vi.fn() }) }))
+vi.mock('./makeNote', () => ({
+  makeNoteFromTemplate: (t: unknown, answers: unknown, deps: { create: (...a: unknown[]) => unknown }) => deps.create(t, answers),
+}))
+
+import { formatPattern } from '../../core/templates/render'
+import type { NoteTemplate } from '../../core/templates/template'
+import { TemplatesHost } from './TemplatesHost'
+import { closeTemplates, openTemplates } from './templateUiStore'
+
+const template: NoteTemplate = {
+  id: 'user:1', version: 1, source: 'user', name: 'Lecture', icon: 'x', description: '', title: '{{course}}', body: '',
+  fields: [
+    { key: 'course', label: 'Course', type: 'text', required: true },
+    { key: 'number', label: 'Number', type: 'number', required: false },
+    { key: 'on', label: 'Date', type: 'date', required: false, default: 'today' },
+  ],
+}
+const button = () => screen.getByRole('button', { name: 'Create' })
+const course = () => screen.getByLabelText(/^Course/) as HTMLInputElement
+
+beforeEach(() => {
+  create.mockReset()
+  closeTemplates()
+  render(<TemplatesHost />)
+  act(() => openTemplates({ view: 'form', template }))
+})
+
+describe('TemplateForm', () => {
+  it('blocks and focuses an empty required field', () => {
+    fireEvent.click(button())
+    expect(screen.getByRole('alert').textContent).toBe('Course is required.')
+    expect(document.activeElement).toBe(course())
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('starts a date at today, stores a number, and drops a cleared one', async () => {
+    const number = screen.getByLabelText('Number')
+    expect((screen.getByLabelText('Date') as HTMLInputElement).value).toBe(formatPattern(new Date(), 'YYYY-MM-DD'))
+    fireEvent.change(course(), { target: { value: 'ML' } })
+    fireEvent.change(number, { target: { value: '7' } })
+    create.mockRejectedValueOnce('no')
+    fireEvent.click(button())
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1))
+    expect(create.mock.calls[0][1]).toMatchObject({ course: 'ML', number: 7 })
+    // A failed create keeps what was typed.
+    await waitFor(() => expect((button() as HTMLButtonElement).disabled).toBe(false))
+    expect(course().value).toBe('ML')
+    fireEvent.change(number, { target: { value: '' } })
+    fireEvent.click(button())
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2))
+    expect(create.mock.calls[1][1]).not.toHaveProperty('number')
+  })
+
+  it('makes one note for two clicks', async () => {
+    create.mockReturnValue(new Promise(() => {}))
+    fireEvent.change(course(), { target: { value: 'ML' } })
+    fireEvent.click(button())
+    fireEvent.click(button())
+    fireEvent.submit(button().closest('form')!)
+    expect(create).toHaveBeenCalledTimes(1)
+  })
+})

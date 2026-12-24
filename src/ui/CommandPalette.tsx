@@ -14,8 +14,9 @@ import { openComposer } from './editor/NoteCreator'
 import { workspaceColor } from '../core/workspaces'
 import { openNoteInWorking, setNotesSubView } from '../views/notes/working/useWorkingLayout'
 import { listNoteTypes, subscribeNoteTypes, getNoteTypesVersion, getNoteType, noteDisplayTitle } from '../lib/noteTypes'
-import { Bot, FileText, Folder, Globe, House, Layers, Network, PanelRight, Pencil, Plus, Puzzle, RotateCw, Settings, Sparkles, StickyNote, Trash2, type LucideIcon } from 'lucide-react'
+import { Bot, FileText, Folder, Globe, House, Layers, LayoutTemplate, Network, PanelRight, Pencil, Plus, Puzzle, RotateCw, Settings, Sparkles, StickyNote, Trash2, type LucideIcon } from 'lucide-react'
 import { toast } from '../lib/toast'
+import { openTemplates } from './templates/templateUiStore'
 import { createNoteIndex, searchNotes } from '../core/search'
 import { getAllAttachmentText } from '../core/attachmentText'
 import { loadAiConfig, getIndexStats } from '../core/ai'
@@ -240,6 +241,7 @@ export function CommandPalette() {
   const commands: Item[] = useMemo(
     () => [
       { key: 'cmd:new-note', Icon: Pencil, label: 'New note', run: () => { openComposer(); close() } },
+      { key: 'cmd:new-from-template', Icon: LayoutTemplate, label: 'New from template…', keywords: 'template lecture meeting lab daily', run: () => { openTemplates({ view: 'pick' }); close() } },
       // One "New {label}" per registered plugin note type (e.g. Flashcard deck).
       ...listNoteTypes().map((t) => ({
         key: `cmd:new-${t.id}`,
