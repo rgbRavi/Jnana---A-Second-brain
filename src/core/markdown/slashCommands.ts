@@ -107,11 +107,13 @@ export function detectSlashContext(doc: string, cursor: number): { from: number;
 /**
  * Filter the registry by a case-insensitive match over label + keywords,
  * preserving the registry's group/definition order. An empty query returns all.
+ * `hidden`: command ids this editor doesn't offer.
  */
-export function filterSlashCommands(query: string): SlashCommand[] {
+export function filterSlashCommands(query: string, hidden: readonly string[] = []): SlashCommand[] {
   const q = query.trim().toLowerCase()
-  if (!q) return SLASH_COMMANDS
-  return SLASH_COMMANDS.filter(
+  const offered = hidden.length ? SLASH_COMMANDS.filter((c) => !hidden.includes(c.id)) : SLASH_COMMANDS
+  if (!q) return offered
+  return offered.filter(
     (c) => c.label.toLowerCase().includes(q) || c.keywords.some((k) => k.toLowerCase().includes(q)),
   )
 }

@@ -16,7 +16,7 @@ const MAX_ZOOM = 8
  *  double-click resets. `url` is a `jnana-asset://<filename>` embed URL or a
  *  plain http(s) URL. */
 export function ImageLightbox({ url, alt, onClose }: { url: string; alt: string; onClose: () => void }) {
-  useEscapeKey(onClose)
+  useEscapeKey(onClose, { onTop: true })
   // translate(x, y) scale(s) with origin 0 0 — so the box's on-screen left/top
   // is its layout position + (x, y), which keeps the cursor math simple.
   const [view, setView] = useState({ s: 1, x: 0, y: 0 })

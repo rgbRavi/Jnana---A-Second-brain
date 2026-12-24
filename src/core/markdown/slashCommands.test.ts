@@ -54,6 +54,11 @@ describe('detectSlashContext', () => {
 })
 
 describe('filterSlashCommands', () => {
+  it('leaves out hidden commands', () => {
+    expect(filterSlashCommands('templ', ['template'])).toEqual([])
+    expect(filterSlashCommands('', ['template'])).toHaveLength(SLASH_COMMANDS.length - 1)
+  })
+
   it('returns the full registry for an empty query', () => {
     expect(filterSlashCommands('')).toHaveLength(SLASH_COMMANDS.length)
     expect(filterSlashCommands('   ')).toHaveLength(SLASH_COMMANDS.length)

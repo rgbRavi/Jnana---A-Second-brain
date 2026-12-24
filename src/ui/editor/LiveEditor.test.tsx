@@ -3,7 +3,7 @@
 
 import { createRef } from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, fireEvent, render, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { EditorView } from '@codemirror/view'
 import { LiveEditor, type LiveEditorHandle } from './LiveEditor'
 
@@ -196,6 +196,22 @@ describe('LiveEditor', () => {
     expect(() => insert!('late', null)).not.toThrow()
     expect(view.state.doc.toString()).not.toContain('late')
     closeTemplates()
+  })
+
+  it('takes a name, and hides commands when asked', async () => {
+    Element.prototype.scrollIntoView = vi.fn()
+    for (const hidden of [undefined, ['template', 'table']]) {
+      const { container, unmount } = render(<LiveEditor value="" onChange={vi.fn()} notes={NOTES} ariaLabel="Body" hiddenCommands={hidden} />)
+      const view = EditorView.findFromDOM(container.querySelector('.cm-editor') as HTMLElement)!
+      expect(view.contentDOM.getAttribute('aria-label')).toBe('Body')
+      vi.spyOn(view, 'coordsAtPos').mockReturnValue({ left: 0, right: 0, top: 0, bottom: 0 })
+      act(() => view.dispatch({ changes: { from: 0, insert: '/template' }, selection: { anchor: 9 } }))
+      expect(screen.queryByRole('button', { name: /Template/ }) !== null || screen.queryByText('Template') !== null).toBe(!hidden)
+      vi.spyOn(view, 'posAtCoords').mockReturnValue(0)
+      fireEvent.contextMenu(view.contentDOM)
+      expect(screen.queryByText('Add table') !== null).toBe(!hidden)
+      unmount()
+    }
   })
 
   it('calls onChange when the document changes', async () => {

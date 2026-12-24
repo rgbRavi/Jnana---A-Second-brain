@@ -2,12 +2,11 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useEffect, useId, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
 import { ArrowDown, ArrowUp, Sparkles, X } from 'lucide-react'
 import { loadAiConfig } from '../../core/ai/config'
 import { draftTemplate } from '../../core/templates/draftTemplate'
 import { countFieldAnswers, removeFieldAnswers } from '../../core/templates/noteFields'
-import { composeSections, countSections, MAX_SECTIONS, placeholdersIn, removePlaceholder, renamePlaceholder, renderTemplate } from '../../core/templates/render'
+import { composeSections, countSections, MAX_SECTIONS, placeholdersIn, removePlaceholder, renamePlaceholder, renderTemplate, tableText } from '../../core/templates/render'
 import {
   FIELD_TYPES, KEY_PATTERN, keyFromLabel, LIMITS, RESERVED_KEYS, validateTemplate, WORKSPACE_KINDS,
   type Answers, type FieldType, type NoteTemplate, type TemplateField, type WorkspaceKind,
@@ -20,10 +19,12 @@ import { plural } from '../../lib/plural'
 import { toast } from '../../lib/toast'
 import { noteDisplayTitle } from '../../lib/noteTypes'
 import type { AiConfig, Note } from '../../types'
+import type { LiveEditorHandle } from '../editor/LiveEditor'
 import { NoteView } from '../editor/NoteRenderer'
 import { SettingSelect, SettingToggle } from '../settings/SettingControls'
 import { FieldInput } from './FieldInput'
 import { NotePicker } from './NotePicker'
+import { BODY_HIDDEN, commitTyping, RichText } from './RichText'
 import styles from './Templates.module.css'
 
 const TYPE_LABELS: Record<FieldType, string> = { text: 'Text', longtext: 'Long text', number: 'Number', date: 'Date', choice: 'Choice', note: 'Note', file: 'File', table: 'Table' }
@@ -73,7 +74,8 @@ const toForm = (t?: NoteTemplate): Form => ({
   description: t?.description ?? '',
   fields: (t?.fields ?? []).map((f) => toFieldForm(f, !!t?.id)),
   title: t?.title ?? '',
-  body: t?.body ?? '',
+  // The editor keeps \n only: an imported \r\n would otherwise read as a change.
+  body: (t?.body ?? '').replace(/\r\n?/g, '\n'),
   workspaceKinds: t?.workspaceKinds ?? [],
 })
 
@@ -279,17 +281,19 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
   const savedKeys = template?.id ? template.fields.map((f) => f.key) : []
-  const bodyRef = useRef<HTMLTextAreaElement>(null)
+  const formRef = useRef(form)
+  formRef.current = form
+  const bodyRef = useRef<LiveEditorHandle>(null)
   // An untouched box reports a caret at 0; a section then belongs at the end.
   const bodyUsed = useRef(false)
 
   const addSection = () => {
     const box = bodyRef.current!
-    const from = bodyUsed.current ? box.selectionStart : form.body.length
-    const to = bodyUsed.current ? box.selectionEnd : from
-    flushSync(() => set('body', `${form.body.slice(0, from)}<<ai: ${AI_PROMPT}>>${form.body.slice(to)}`))
-    box.focus()
-    box.setSelectionRange(from + '<<ai: '.length, from + '<<ai: '.length + AI_PROMPT.length)
+    if (!bodyUsed.current) box.setViewState({ anchor: form.body.length, head: form.body.length, scrollTop: 0 })
+    box.insertAtCursor(`<<ai: ${AI_PROMPT}>>`)
+    const at = box.getViewState()!
+    const end = at.head - '>>'.length
+    box.setViewState({ ...at, anchor: end - AI_PROMPT.length, head: end })
   }
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }))
@@ -298,7 +302,8 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
 
   const requestClose = async () => {
     if (savingRef.current) return
-    if (JSON.stringify(form) !== JSON.stringify(initial)) {
+    commitTyping()
+    if (JSON.stringify(formRef.current) !== JSON.stringify(initial)) {
       const ok = await showConfirmDialog({ title: 'Discard changes?', message: 'Your changes to this template will be lost.', confirmLabel: 'Discard', danger: true })
       if (!ok) return
     }
@@ -357,7 +362,9 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
 
   const save = async () => {
     if (savingRef.current) return
-    const ready = form.fields.reduce((f, x) => (x.key ? f : withKeyFromLabel(f, x.uid)), form)
+    commitTyping()
+    const typed = formRef.current
+    const ready = typed.fields.reduce((f, x) => (x.key ? f : withKeyFromLabel(f, x.uid)), typed)
     const v = validateTemplate(toTemplate(ready, template?.id ?? '', template?.source ?? 'user'))
     setErrors(v.ok ? [] : v.errors)
     if (!v.ok) return
@@ -480,12 +487,13 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
           <span className={styles.label}>Title</span>
           <input className={styles.input} value={form.title} maxLength={LIMITS.title} placeholder="{{course}} — Lecture {{number}}" onChange={(e) => set('title', e.target.value)} />
         </label>
-        <label className={styles.field}>
+        <div className={styles.field} onFocus={() => { bodyUsed.current = true }}>
           <span className={styles.label}>Body</span>
-          <textarea ref={bodyRef} className={`${styles.textarea} ${styles.bodyText}`} value={form.body} maxLength={LIMITS.body} onFocus={() => { bodyUsed.current = true }} onChange={(e) => set('body', e.target.value)} />
-        </label>
+          <RichText ref={bodyRef} tall value={form.body} onChange={(body) => set('body', body)} ariaLabel="Body" notes={notes} hiddenCommands={BODY_HIDDEN} onCancel={() => void requestClose()} />
+        </div>
         <button type="button" className={styles.secondary} onClick={addSection}>Add AI section</button>
         <p className={styles.hint}>{'AI writes <<ai: …>> sections when the note is made. \\<<ai: writes it as plain text.'}</p>
+        {countSections(tableText(form.body)) > 0 && <p className={styles.hint} role="status">{'AI can\'t fill a table cell, so <<ai: …>> stays as written there.'}</p>}
         {countSections(form.body) > MAX_SECTIONS && <p className={styles.hint} role="status">Only the first {MAX_SECTIONS} AI sections are filled.</p>}
         <p className={styles.hint}>{'Write {{placeholder}} where an answer goes. {{date}}, {{time}}, {{title}} and {{cursor}} also work.'}</p>
         {unknown.length > 0 && (

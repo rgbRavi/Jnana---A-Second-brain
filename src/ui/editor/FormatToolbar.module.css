@@ -122,3 +122,9 @@
   border: none;
   border-radius: 50%;
 }
+
+/* For a toolbar at the top of a scrolling box, which would cut an upward menu off. */
+.paletteBelow {
+  top: calc(100% + 4px);
+  bottom: auto;
+}

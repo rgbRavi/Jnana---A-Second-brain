@@ -25,7 +25,7 @@ interface Props {
 export function TableSizePicker({ onInsert, onClose }: Props) {
   // 1-based hovered size; 0 = nothing hovered yet.
   const [hover, setHover] = useState<{ r: number; c: number }>({ r: 1, c: 2 })
-  useEscapeKey(onClose)
+  useEscapeKey(onClose, { onTop: true })
 
   return createPortal(
     <div className={Styles.overlay} onMouseDown={onClose}>
