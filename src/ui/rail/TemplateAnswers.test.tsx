@@ -3,6 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { EditorView } from '@codemirror/view'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 
@@ -135,5 +136,57 @@ describe('TemplateAnswers when its template is rewritten', () => {
     type(/^Topic/, 'Graphs')
     fireEvent.blur(box(/^Topic/))
     await waitFor(() => expect(writes().slice(-1)[0]).toEqual({ subject: 'ML', topic: 'Graphs' }))
+  })
+})
+
+describe('long text answers in the rail', () => {
+  const lecture = BUILTIN_TEMPLATES.find((t) => t.id === 'builtin:lecture')!
+  const long = { ...lecture, id: 'user:long', source: 'user' as const, fields: [{ key: 'notes', label: 'Notes', type: 'longtext' as const, required: false }] }
+  const stored = { noteId: 'n1', templateId: 'user:long', answers: { notes: 'a' } }
+  const writes = () => calls('set_note_fields').map((c) => (c[1] as { answers: unknown }).answers)
+  const view = () => EditorView.findFromDOM(screen.getByLabelText('Notes'))!
+  const write = (insert: string) => act(() => view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert } }))
+  const serveWith = async (answers: Record<string, unknown>, templates: unknown[] = [{ id: long.id, definition: JSON.stringify(long), createdAt: 1, updatedAt: 1 }]) => {
+    vi.mocked(invoke).mockImplementation((async (cmd: string) =>
+      cmd === 'list_note_templates' ? templates : cmd === 'get_note_fields' ? { ...stored, answers } : undefined) as never)
+    await loadTemplates()
+    const r = mount()
+    await act(async () => {})
+    return r
+  }
+
+  it('saves once when focus leaves the whole field', async () => {
+    await serveWith(stored.answers)
+    write('b')
+    const bold = screen.getByRole('button', { name: 'Bold' })
+    await act(async () => { fireEvent.blur(view().contentDOM, { relatedTarget: bold }) })
+    expect(writes()).toEqual([])
+    await act(async () => { fireEvent.blur(bold, { relatedTarget: document.body }) })
+    expect(writes()).toEqual([{ notes: 'b' }])
+  })
+
+  it('writes nothing over the limit, and says why', async () => {
+    const error = vi.spyOn(toast, 'error')
+    await serveWith(stored.answers)
+    write('x'.repeat(20_001))
+    await act(async () => { fireEvent.blur(view().contentDOM) })
+    expect(error).toHaveBeenCalledWith('Notes must be 20,000 characters or fewer.')
+    expect(writes()).toEqual([])
+    error.mockRestore()
+  })
+
+  it('saves unsaved text when unmounted', async () => {
+    const { unmount } = await serveWith(stored.answers)
+    write('b')
+    await act(async () => unmount())
+    expect(writes()).toEqual([{ notes: 'b' }])
+  })
+
+  it("keeps the line breaks of a deleted template's answer", async () => {
+    await serveWith({ notes: 'a\nb' }, [])
+    const box = screen.getByLabelText('notes') as HTMLTextAreaElement
+    fireEvent.change(box, { target: { value: 'a\nbc' } })
+    await act(async () => { fireEvent.blur(box) })
+    expect(writes()).toEqual([{ notes: 'a\nbc' }])
   })
 })

@@ -934,7 +934,7 @@ export function EditorTableWidget({
               data-col={c}
               className={drag?.kind === 'col' && drag.to === c ? `${MdStyles.noteTableColCtl} ${MdStyles.noteTableCtlDrop}` : MdStyles.noteTableColCtl}
             >
-              <button
+              <button type="button"
                 className={MdStyles.noteTableGrip}
                 title="Drag to reorder column"
                 aria-label={`Reorder column ${c + 1}`}
@@ -942,8 +942,8 @@ export function EditorTableWidget({
                 onPointerMove={moveDrag}
                 onPointerUp={endDrag}
               ><GripVertical size={13} /></button>
-              <button className={MdStyles.noteTableSort} onMouseDown={keepFocus} onClick={() => sortByCol(c, 'asc')} title="Sort ascending" aria-label={`Sort column ${c + 1} ascending`}><ChevronUp size={13} /></button>
-              <button className={MdStyles.noteTableSort} onMouseDown={keepFocus} onClick={() => sortByCol(c, 'desc')} title="Sort descending" aria-label={`Sort column ${c + 1} descending`}><ChevronDown size={13} /></button>
+              <button type="button" className={MdStyles.noteTableSort} onMouseDown={keepFocus} onClick={() => sortByCol(c, 'asc')} title="Sort ascending" aria-label={`Sort column ${c + 1} ascending`}><ChevronUp size={13} /></button>
+              <button type="button" className={MdStyles.noteTableSort} onMouseDown={keepFocus} onClick={() => sortByCol(c, 'desc')} title="Sort descending" aria-label={`Sort column ${c + 1} descending`}><ChevronDown size={13} /></button>
               <span
                 className={MdStyles.noteTableColResize}
                 title="Drag to resize column"
@@ -960,7 +960,7 @@ export function EditorTableWidget({
               data-row={r}
               className={drag?.kind === 'row' && drag.to === r ? `${MdStyles.noteTableRowCtl} ${MdStyles.noteTableCtlDrop}` : MdStyles.noteTableRowCtl}
             >
-              <button
+              <button type="button"
                 className={MdStyles.noteTableGrip}
                 title="Drag to reorder row"
                 aria-label={`Reorder row ${r + 1}`}
@@ -1014,15 +1014,15 @@ export function EditorTableWidget({
       </span>
       <TableStickyScrollbar scrollRef={scrollRef} />
       <div className={MdStyles.noteTableBar}>
-        <button className={MdStyles.noteTableBarBtn} onMouseDown={keepFocus} onClick={addRow} disabled={atRowCap}><Plus size={13} /> Row</button>
-        <button className={MdStyles.noteTableBarBtn} onMouseDown={keepFocus} onClick={addCol} disabled={atColCap}><Plus size={13} /> Column</button>
+        <button type="button" className={MdStyles.noteTableBarBtn} onMouseDown={keepFocus} onClick={addRow} disabled={atRowCap}><Plus size={13} /> Row</button>
+        <button type="button" className={MdStyles.noteTableBarBtn} onMouseDown={keepFocus} onClick={addCol} disabled={atColCap}><Plus size={13} /> Column</button>
         <span className={MdStyles.noteTableColorWrap}>
-          <button className={MdStyles.noteTableBarBtn} onMouseDown={keepFocus} onClick={() => setPickingColor((v) => !v)} title="Header colour"><Palette size={14} /> Header</button>
+          <button type="button" className={MdStyles.noteTableBarBtn} onMouseDown={keepFocus} onClick={() => setPickingColor((v) => !v)} title="Header colour"><Palette size={14} /> Header</button>
           {pickingColor && (
             <span className={MdStyles.noteTableSwatches}>
-              <button className={MdStyles.noteTableSwatchNone} onMouseDown={keepFocus} onClick={() => pickHeader(undefined)} title="No colour" aria-label="No colour"><X size={13} /></button>
+              <button type="button" className={MdStyles.noteTableSwatchNone} onMouseDown={keepFocus} onClick={() => pickHeader(undefined)} title="No colour" aria-label="No colour"><X size={13} /></button>
               {COLOR_PALETTE.map((c) => (
-                <button
+                <button type="button"
                   key={c.name}
                   className={MdStyles.noteTableSwatch}
                   style={{ background: c.hex }}
@@ -1036,7 +1036,7 @@ export function EditorTableWidget({
           )}
         </span>
         <span className={MdStyles.noteTableBarSpacer} />
-        <button
+        <button type="button"
           className={MdStyles.noteTableDeleteBtn}
           onMouseDown={keepFocus}
           onClick={() => void handleDelete()}

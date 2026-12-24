@@ -241,7 +241,7 @@ function DraftBox({ revising, notes, onDraft }: {
   )
 }
 
-function Preview({ form, notes }: { form: Form; notes: Note[] }) {
+function Preview({ form, notes, onCancel }: { form: Form; notes: Note[]; onCancel: () => void }) {
   const [answers, setAnswers] = useState<Answers>({})
   const v = validateTemplate(toTemplate({ ...form, name: form.name || 'Preview' }, '', 'user'))
   if (!v.ok) return <p className={styles.hint} role="status">Fix these to preview: {v.errors.join(' ')}</p>
@@ -259,6 +259,7 @@ function Preview({ form, notes }: { form: Form; notes: Note[] }) {
           field={f}
           value={answers[f.key]}
           notes={notes}
+          onCancel={onCancel}
           onChange={(value) => setAnswers((a) => {
             const next = { ...a }
             if (value === undefined) delete next[f.key]
@@ -466,7 +467,9 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
                 {f.type !== 'note' && f.type !== 'file' && (
                   <label className={styles.field}>
                     <span className={styles.label}>{f.type === 'date' ? "Default ('today' or YYYY-MM-DD)" : 'Default'}</span>
-                    <input className={styles.input} value={f.default} onChange={(e) => patch(f.uid, { default: e.target.value })} />
+                    {f.type === 'longtext'
+                      ? <textarea className={styles.textarea} value={f.default} onChange={(e) => patch(f.uid, { default: e.target.value })} />
+                      : <input className={styles.input} value={f.default} onChange={(e) => patch(f.uid, { default: e.target.value })} />}
                   </label>
                 )}
                 <SettingToggle checked={f.required} onChange={(required) => patch(f.uid, { required })} label="Required" />
@@ -517,7 +520,7 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
         <button type="button" className={styles.secondary} aria-expanded={preview} onClick={() => setPreview((p) => !p)}>
           {preview ? 'Hide preview' : 'Preview'}
         </button>
-        {preview && <Preview form={form} notes={notes} />}
+        {preview && <Preview form={form} notes={notes} onCancel={() => void requestClose()} />}
 
         {errors.length > 0 && <ul className={styles.errors} role="alert">{errors.map((m) => <li key={m}>{m}</li>)}</ul>}
       </div>

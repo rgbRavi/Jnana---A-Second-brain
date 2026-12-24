@@ -8,11 +8,13 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { X } from 'lucide-react'
 import { importMedia } from '../../core/media'
 import { basenameOf, classifyFile, MEDIA_EXTENSIONS } from '../../core/media/classify'
+import { answerProblem } from '../../core/templates/tableAnswer'
 import { LIMITS, type FieldValue, type TemplateField } from '../../core/templates/template'
 import { toast } from '../../lib/toast'
 import type { Note } from '../../types'
 import { SettingSelect } from '../settings/SettingControls'
 import { NotePicker } from './NotePicker'
+import { LONG_TEXT_HIDDEN, RichText } from './RichText'
 import styles from './Templates.module.css'
 
 interface Props {
@@ -21,9 +23,11 @@ interface Props {
   onChange: (v: FieldValue | undefined) => void
   notes: Note[]
   autoFocus?: boolean
+  /** Esc in a long text box, which keeps the key to itself. */
+  onCancel?: () => void
 }
 
-export function FieldInput({ field, value, onChange, notes, autoFocus }: Props) {
+export function FieldInput({ field, value, onChange, notes, autoFocus, onCancel }: Props) {
   const id = useId()
   const labelId = `${id}-label`
   const { type, label } = field
@@ -52,7 +56,17 @@ export function FieldInput({ field, value, onChange, notes, autoFocus }: Props) 
     </span>
   )
 
+  const problem = answerProblem(field, value)
+
   const control = () => {
+    if (type === 'longtext') {
+      return (
+        <>
+          <RichText value={String(scalar)} onChange={(v) => onChange(v || undefined)} ariaLabel={label} notes={notes} hiddenCommands={LONG_TEXT_HIDDEN} autoFocus={autoFocus} onCancel={onCancel} />
+          {problem && <p className={styles.error} role="alert">{problem}</p>}
+        </>
+      )
+    }
     if (type === 'choice') {
       return (
         <SettingSelect
@@ -93,12 +107,15 @@ export function FieldInput({ field, value, onChange, notes, autoFocus }: Props) 
     )
   }
 
+  // A click in a <label> would press the toolbar's first button.
+  const Label = type === 'longtext' ? 'span' : 'label'
+
   return (
     <div className={styles.field}>
-      <label className={styles.label} id={labelId} htmlFor={id}>
+      <Label className={styles.label} id={labelId} htmlFor={type === 'longtext' ? undefined : id}>
         {label}
         {field.required && <span className={styles.required} aria-hidden> *</span>}
-      </label>
+      </Label>
       {control()}
     </div>
   )

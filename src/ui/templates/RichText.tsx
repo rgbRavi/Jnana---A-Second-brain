@@ -12,6 +12,8 @@ import styles from './Templates.module.css'
 
 // Neither place can import files, and a template can't hold a template.
 export const BODY_HIDDEN = ['template', 'image', 'video', 'audio', 'document'] as const
+/** A table has a field type of its own. */
+export const LONG_TEXT_HIDDEN = [...BODY_HIDDEN, 'table'] as const
 
 /** Makes a table cell that is being typed in hand over its text now. */
 export function commitTyping(): void {
