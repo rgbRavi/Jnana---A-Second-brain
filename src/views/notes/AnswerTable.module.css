@@ -18,6 +18,12 @@
   color: var(--text-2);
 }
 
+/* SettingSelect fills its container. */
+.select {
+  width: 11rem;
+  flex-shrink: 0;
+}
+
 .spacer {
   flex: 1;
 }

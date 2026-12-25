@@ -64,12 +64,14 @@ function FilterControl({ column, options, filter, onChange }: {
   const { label, type } = column
   if (type === 'choice') {
     return (
-      <SettingSelect
-        ariaLabel={label}
-        value={filter.text ?? ''}
-        onChange={(text) => onChange({ text })}
-        options={[{ value: '', label: 'Any' }, ...(options ?? []).map((o) => ({ value: o, label: o }))]}
-      />
+      <div className={styles.select}>
+        <SettingSelect
+          ariaLabel={label}
+          value={filter.text ?? ''}
+          onChange={(text) => onChange({ text })}
+          options={[{ value: '', label: 'Any' }, ...(options ?? []).map((o) => ({ value: o, label: o }))]}
+        />
+      </div>
     )
   }
   const box = (name: 'text' | 'from' | 'to', aria: string, kind: string) => (
@@ -259,19 +261,23 @@ export function AnswerTable({ table, rows, vaultNotes, allNotes, selected, favSe
   return (
     <>
       <div className={styles.bar}>
-        <SettingSelect
-          ariaLabel="Template"
-          value={template.id}
-          onChange={(templateId) => setSpec({ templateId })}
-          options={templates.map((t) => ({ value: t.id, label: `${t.icon} ${t.name}` }))}
-        />
-        {tables.length > 0 && (
+        <div className={styles.select}>
           <SettingSelect
-            ariaLabel="Rows"
-            value={tables.some((f) => f.key === spec.rowsOf) ? spec.rowsOf! : ''}
-            onChange={(key) => setSpec({ rowsOf: key || undefined })}
-            options={[{ value: '', label: 'One row per note' }, ...tables.map((f) => ({ value: f.key, label: `Every row of ${f.label}` }))]}
+            ariaLabel="Template"
+            value={template.id}
+            onChange={(templateId) => setSpec({ templateId })}
+            options={templates.map((t) => ({ value: t.id, label: `${t.icon} ${t.name}` }))}
           />
+        </div>
+        {tables.length > 0 && (
+          <div className={styles.select}>
+            <SettingSelect
+              ariaLabel="Rows"
+              value={tables.some((f) => f.key === spec.rowsOf) ? spec.rowsOf! : ''}
+              onChange={(key) => setSpec({ rowsOf: key || undefined })}
+              options={[{ value: '', label: 'One row per note' }, ...tables.map((f) => ({ value: f.key, label: `Every row of ${f.label}` }))]}
+            />
+          </div>
         )}
         {filters.map(({ filter, column }) => (
           <div key={filter.key} className={styles.filter}>
@@ -316,21 +322,26 @@ export function AnswerTable({ table, rows, vaultNotes, allNotes, selected, favSe
           <button type="button" className={styles.button} onClick={quiz}>Quiz me</button>
         )}
         {offered.length > 0 && (
-          <SettingSelect
-            ariaLabel="Saved view"
-            value={view?.id ?? ''}
-            onChange={(id) => table.openView(id || null)}
-            options={[{ value: '', label: 'No saved view' }, ...offered.map((v) => ({ value: v.id, label: v.name }))]}
-          />
+          <div className={styles.select}>
+            <SettingSelect
+              ariaLabel="Saved view"
+              value={view?.id ?? ''}
+              onChange={(id) => table.openView(id || null)}
+              options={[{ value: '', label: 'No saved view' }, ...offered.map((v) => ({ value: v.id, label: v.name }))]}
+            />
+          </div>
         )}
         <button type="button" className={styles.button} onClick={() => void saveNew()}>Save view</button>
         {view && (
           <>
-            <SettingToggle
-              label="Show on Home"
-              checked={view.onHome}
-              onChange={(onHome) => attempt(() => saveAnswerView({ ...view, onHome }), "Couldn't change the view.")}
-            />
+            <div className={styles.filter}>
+              <span className={styles.filterLabel}>Show on Home</span>
+              <SettingToggle
+                ariaLabel="Show on Home"
+                checked={view.onHome}
+                onChange={(onHome) => attempt(() => saveAnswerView({ ...view, onHome }), "Couldn't change the view.")}
+              />
+            </div>
             <button type="button" className={styles.button} onClick={() => store({ ...view, ...spec })}>Update</button>
             <button type="button" className={styles.button} onClick={() => void rename(view)}>Rename</button>
             <button type="button" className={styles.button} onClick={() => void remove(view)}>Delete</button>
