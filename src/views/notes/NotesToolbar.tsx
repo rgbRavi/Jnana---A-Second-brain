@@ -46,6 +46,8 @@ interface Props {
   onNew?: () => void
   /** Extra entries for the create button's dropdown (after "New note"). The chevron only shows when given. */
   newMenuItems?: MenuItem[]
+  /** Offers the Table view (the Notes gallery only). */
+  tableView?: boolean
 }
 
 export function NotesToolbar({
@@ -58,11 +60,14 @@ export function NotesToolbar({
   newLabel = <><Pencil size={15} /> New note</>,
   onNew,
   newMenuItems,
+  tableView,
 }: Props) {
   const prefs = useNotesViewPrefs(prefsKey)
   const activeCount = activeFilterCount(prefs.filters)
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null)
   const create = onNew ?? openComposer
+  // The table's column headers sort it.
+  const tableShown = tableView && prefs.displayMode === 'table'
   const descending = prefs.sortOrder === 'desc'
   const orderLabel = descending ? 'Sort descending — click for ascending' : 'Sort ascending — click for descending'
 
@@ -111,25 +116,27 @@ export function NotesToolbar({
         )}
       </div>
 
-      <div className={Styles.sort}>
-        <label className={Styles.fieldLabel} htmlFor={`${prefsKey}-sort`}>Sort</label>
-        <div className={Styles.selectWrap}>
-          <SettingSelect
-            value={prefs.sortBy}
-            onChange={(v) => setNotesViewPrefs(prefsKey, { sortBy: v as SortBy })}
-            options={SORT_OPTIONS.map(([value, label]) => ({ value, label }))}
-            id={`${prefsKey}-sort`}
-          />
+      {!tableShown && (
+        <div className={Styles.sort}>
+          <label className={Styles.fieldLabel} htmlFor={`${prefsKey}-sort`}>Sort</label>
+          <div className={Styles.selectWrap}>
+            <SettingSelect
+              value={prefs.sortBy}
+              onChange={(v) => setNotesViewPrefs(prefsKey, { sortBy: v as SortBy })}
+              options={SORT_OPTIONS.map(([value, label]) => ({ value, label }))}
+              id={`${prefsKey}-sort`}
+            />
+          </div>
+          <button
+            className={`${Styles.toolBtn} ${Styles.iconBtn}`}
+            onClick={() => setNotesViewPrefs(prefsKey, { sortOrder: descending ? 'asc' : 'desc' })}
+            title={orderLabel}
+            aria-label={orderLabel}
+          >
+            {descending ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
+          </button>
         </div>
-        <button
-          className={`${Styles.toolBtn} ${Styles.iconBtn}`}
-          onClick={() => setNotesViewPrefs(prefsKey, { sortOrder: descending ? 'asc' : 'desc' })}
-          title={orderLabel}
-          aria-label={orderLabel}
-        >
-          {descending ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
-        </button>
-      </div>
+      )}
 
       <div className={Styles.sort}>
         <label className={Styles.fieldLabel} htmlFor={`${prefsKey}-view`}>View</label>
@@ -137,7 +144,7 @@ export function NotesToolbar({
           <SettingSelect
             value={prefs.displayMode}
             onChange={(v) => setNotesViewPrefs(prefsKey, { displayMode: v as DisplayMode })}
-            options={MODES.map(([value, label]) => ({ value, label }))}
+            options={(tableView ? [...MODES, ['table', 'Table'] as const] : MODES).map(([value, label]) => ({ value, label }))}
             id={`${prefsKey}-view`}
           />
         </div>

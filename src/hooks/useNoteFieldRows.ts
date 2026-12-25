@@ -69,6 +69,9 @@ function subscribe(listener: () => void): () => void {
 
 const getSnapshot = () => state
 
-export function useNoteFieldRows(): State {
-  return useSyncExternalStore(subscribe, getSnapshot)
+const idle = () => () => {}
+
+/** `enabled: false` neither loads nor keeps the copy alive. */
+export function useNoteFieldRows(enabled = true): State {
+  return useSyncExternalStore(enabled ? subscribe : idle, getSnapshot)
 }
