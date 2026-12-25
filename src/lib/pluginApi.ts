@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import type { PluginPlaceholder } from '../core/templates/placeholders'
 import type { NoteTemplate } from '../core/templates/template'
 import type { MaybePromise, PreviewSpec, Validated } from '../core/ai/agent/outputRegistry'
 import type { ComponentType } from 'react'
@@ -391,6 +392,10 @@ export interface PluginContext {
   /** Offer a note template beside the built-ins: data only, 20 at most. The same
    *  id again replaces it, and it goes when the plugin is unloaded. Both runtimes. */
   registerTemplate: (template: PluginTemplate) => void
+  /** Fill `{{name}}` / `{{name:text}}` when a note is made. `run` gets only that text
+   *  and the time, has 5 seconds, and its result is text, never template syntax.
+   *  10 per plugin. Both runtimes. */
+  registerPlaceholder: (placeholder: PluginPlaceholder) => void
   /** Contribute UI (widgets, commands). */
   ui: PluginUiApi
 }

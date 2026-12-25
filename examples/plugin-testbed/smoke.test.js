@@ -20,6 +20,7 @@ function stubContext({ granted = ['notes', 'media'], notes } = {}) {
   const themes = []
   const backgrounds = []
   const templates = []
+  const placeholders = []
   const all = notes ?? [
     { id: 'n1', title: 'Lecture', content: 'text ![](jnana-asset://slide.png)' },
     { id: 'n2', title: 'Plain', content: 'no media here' },
@@ -49,6 +50,7 @@ function stubContext({ granted = ['notes', 'media'], notes } = {}) {
       : undefined,
     registerNoteType: vi.fn(),
     registerTemplate: (t) => templates.push(t),
+    registerPlaceholder: (p) => placeholders.push(p),
     ui: {
       registerWidget: vi.fn(),
       registerCommand: (c) => commands.push(c),
@@ -61,7 +63,7 @@ function stubContext({ granted = ['notes', 'media'], notes } = {}) {
       setBackground: (b) => backgrounds.push(b),
     },
   }
-  return { ctx, commands, panels, blockPanels, cards, fences, settings, themes, backgrounds, templates }
+  return { ctx, commands, panels, blockPanels, cards, fences, settings, themes, backgrounds, templates, placeholders }
 }
 
 /** The results table from the most recently republished block panel. */
@@ -94,6 +96,13 @@ describe('plugin testbed', () => {
     const { ctx, templates } = stubContext()
     plugin.init(ctx)
     expect(templates.map((t) => t.id)).toEqual(['testbed.template'])
+  })
+
+  it('offers a placeholder that echoes its text', () => {
+    const { ctx, placeholders } = stubContext()
+    plugin.init(ctx)
+    expect(placeholders.map((p) => p.name)).toEqual(['testbed_echo'])
+    expect(placeholders[0].run('hello', { now: 0 })).toBe('hello')
   })
 
   it('puts a dashboard card up whose Ping button republishes it', () => {

@@ -37,6 +37,7 @@ import { sanitizeBlocks } from './pluginBlocks'
 import { setPluginEnabledState } from './pluginEnabled'
 import { clearPluginActivity } from './pluginActivity'
 import { chargePluginCall, guard, resetPluginBudget } from '../core/plugins/guard'
+import { registerPlaceholder, unregisterPlaceholders, type PluginPlaceholder } from '../core/templates/placeholders'
 import { registerPluginTemplate, unregisterPluginTemplates } from '../core/templates/templateStore'
 import { toast } from './toast'
 import { pluginLog, pluginWrite } from './pluginLog'
@@ -137,6 +138,11 @@ type AiRun = Parameters<PluginAgentContext['collect']>[0] & Partial<PluginAgentR
 /** A worker's own words for what went wrong, safe to show and pass on. */
 const workerError = (error: unknown): Error =>
   new Error(typeof error === 'string' && error ? error.slice(0, 1000) : 'unknown error')
+
+function addPlaceholder(pluginId: string, p: PluginPlaceholder): void {
+  const refused = registerPlaceholder(pluginId, p)
+  if (refused) pluginLog('warn', `Placeholder refused: ${refused}`, pluginId)
+}
 
 function addTemplate(pluginId: string, template: unknown): void {
   const refused = registerPluginTemplate(pluginId, template)
@@ -250,6 +256,7 @@ class PluginRegistry {
     unregisterSettings(id)
     unregisterDashboardCards(id)
     unregisterPluginTemplates(id)
+    unregisterPlaceholders(id)
     unregisterPluginActions(id)
     clearPluginAppearance(id)
     disposeMotion(id)
@@ -317,6 +324,13 @@ class PluginRegistry {
     // Fence renders the host is waiting on, by request id.
     const renders = new Map<number, (blocks: unknown) => void>()
     let renderSeq = 0
+    // Placeholder calls the worker hasn't answered. The resolver has the time limit.
+    const placeholderRuns = new Map<number, { resolve: (text: string) => void; reject: (e: Error) => void }>()
+    let placeholderSeq = 0
+    cleanups.push(() => {
+      for (const run of placeholderRuns.values()) run.reject(new Error('The plugin was unloaded.'))
+      placeholderRuns.clear()
+    })
     const subscribed = new Set<string>()
     let unanswered = 0
     let beats = 0
@@ -470,7 +484,7 @@ class PluginRegistry {
       // through, `aiPart` and `aiFire` because `ctx.ai` does, and the bookkeeping answers
       // (`pong`, `bye`, `renderResult`, `aiResult`) are replies to messages the host
       // itself sent — rate-limiting those would punish a plugin for answering.
-      const FREE: WorkerToHost['k'][] = ['rpc', 'aiPart', 'aiFire', 'pong', 'bye', 'renderResult', 'aiResult', 'ready', 'fatal']
+      const FREE: WorkerToHost['k'][] = ['rpc', 'aiPart', 'aiFire', 'pong', 'bye', 'renderResult', 'placeholderResult', 'aiResult', 'ready', 'fatal']
       if (!FREE.includes(m.k) && !chargePluginCall(meta.id)) return
       switch (m.k) {
         case 'subscribe': {
@@ -540,6 +554,27 @@ class PluginRegistry {
         case 'template':
           addTemplate(meta.id, m.template)
           return
+        case 'placeholder':
+          addPlaceholder(meta.id, {
+            name: m.name,
+            label: m.label,
+            run: (text, { now }) =>
+              new Promise<string>((resolve, reject) => {
+                const id = ++placeholderSeq
+                placeholderRuns.set(id, { resolve, reject })
+                worker.postMessage({ k: 'runPlaceholder', id, name: m.name, text, now })
+              }),
+          })
+          return
+        case 'placeholderResult': {
+          const run = placeholderRuns.get(m.id)
+          if (!run) return
+          placeholderRuns.delete(m.id)
+          // The resolver checks that the text is a string.
+          if (m.ok) run.resolve(m.text as string)
+          else run.reject(new Error(String(m.error)))
+          return
+        }
         case 'actionFailed': {
           // Only for an action this worker registered, so it can't toast at will.
           const failed = findPluginAction(meta.id, m.actionId)
@@ -786,6 +821,10 @@ class PluginRegistry {
           if (!chargePluginCall(plugin.id)) return
           addTemplate(plugin.id, template)
         },
+        registerPlaceholder: (placeholder) => {
+          if (!chargePluginCall(plugin.id)) return
+          addPlaceholder(plugin.id, placeholder)
+        },
         ui: {
           registerWidget: (w) => {
             if (!chargePluginCall(plugin.id)) return
@@ -867,6 +906,7 @@ class PluginRegistry {
       unregisterPluginActions(plugin.id)
       unregisterDashboardCards(plugin.id)
       unregisterPluginTemplates(plugin.id)
+      unregisterPlaceholders(plugin.id)
       bus.dispose()
       throw err
     }

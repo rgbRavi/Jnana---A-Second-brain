@@ -35,6 +35,10 @@ export type WorkerToHost =
   | { k: 'fence'; lang: string }
   /** Offer a note template (validated host-side). */
   | { k: 'template'; template: unknown }
+  /** Offer `{{name:text}}` placeholders; the host asks with `runPlaceholder`. */
+  | { k: 'placeholder'; name: string; label: string }
+  | { k: 'placeholderResult'; id: number; ok: true; text: unknown }
+  | { k: 'placeholderResult'; id: number; ok: false; error: string }
   /** Contribute a theme (validated host-side before it reaches the Theme Studio). */
   | { k: 'theme'; theme: unknown }
   /** Set (or, with `null`, clear) the animated backdrop. */
@@ -81,6 +85,8 @@ export type HostToWorker =
   | { k: 'cardAction'; cardId: string; actionId: string }
   /** Render one fenced block: the host is showing a note that contains it. */
   | { k: 'render'; id: number; lang: string; source: string }
+  /** A note being made uses one of this plugin's placeholders. */
+  | { k: 'runPlaceholder'; id: number; name: string; text: string; now: number }
   /** Run a function of an agent part. `run` comes with `fn: 'run'` and `'collect'` only;
    *  during it the worker may use `rpc` with `ns: 'aiRun'` and this id as the first argument
    *  (`collect` for the notes only). No `settings`: the plugin has no editor section. */

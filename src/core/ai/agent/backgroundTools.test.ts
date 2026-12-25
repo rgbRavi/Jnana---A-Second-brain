@@ -9,6 +9,7 @@ import { makeStagedNoteTool, backgroundTools } from './backgroundTools'
 import { KNOWLEDGE_BASE_CREATOR, agentById, estimateRunTokens } from './agents'
 import { registerTool, type ToolEnv } from './toolRegistry'
 import { createStagedNote } from '../../agentRuns'
+import { registerPlaceholder, unregisterPlaceholders } from '../../templates/placeholders'
 import type { NoteTemplate } from '../../templates/template'
 
 vi.mock('../../agentRuns', () => ({ createStagedNote: vi.fn() }))
@@ -163,6 +164,15 @@ describe('makeStagedNoteTool with a template', () => {
     const tool = makeStagedNoteTool({ ...target(), folder: async () => { now = { ...template }; return 'f' }, template: { get: () => now, at: template } })
     await expect(tool.run({ concept: 'Heat' }, empty)).rejects.toThrow('The template was changed while this agent was running. Run it again.')
     expect(createStagedNote).not.toHaveBeenCalled()
+  })
+
+  it("fills a plugin's placeholder", async () => {
+    registerPlaceholder('p', { name: 'w', label: 'W', run: () => 'sunny' })
+    const t: NoteTemplate = { ...template, title: '{{concept}}', body: '{{w}}' }
+    vi.mocked(createStagedNote).mockResolvedValue({ id: 'n' } as Note)
+    await makeStagedNoteTool({ ...target(), template: { get: () => t, at: t } }).run({ concept: 'Heat', main_text: '' }, { notes: [] } as unknown as ToolContext)
+    expect(vi.mocked(createStagedNote).mock.calls[0][2]).toBe('sunny')
+    unregisterPlaceholders('p')
   })
 
   it('is as before without a template', () =>

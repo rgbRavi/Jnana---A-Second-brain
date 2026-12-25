@@ -6,6 +6,7 @@
 import type { Note } from '../../../types'
 import { createStagedNote } from '../../agentRuns'
 import { noteFromArgs, templateParams } from '../../templates/agentTemplate'
+import { resolvePlaceholders } from '../../templates/placeholders'
 import type { Answers, NoteTemplate } from '../../templates/template'
 import { FatalToolError, type AgentTool } from './tools'
 
@@ -61,7 +62,10 @@ export function makeStagedNoteTool(target: StagedNoteTarget): AgentTool {
           const all = [...ctx.notes, ...made]
           return all.find((n) => n.id === wanted) ?? all.find((n) => (n.title ?? '').trim().toLowerCase() === lower)
         }
-        const built = noteFromArgs(template.at, args, findNote, new Date())
+        const now = new Date()
+        // A placeholder that fails stays as written, for the user to see in review.
+        const { values } = await resolvePlaceholders(template.at, now)
+        const built = noteFromArgs(template.at, args, findNote, now, values)
         if (!built.ok) return `Not created: ${built.error}`
         title = built.title
         content = built.content

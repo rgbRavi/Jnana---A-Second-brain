@@ -5,6 +5,7 @@
 // writes the AI sections itself. Arguments are only ever text, never template syntax.
 
 import { isPlaceholderTitle } from '../markdown/wikilinks'
+import type { Resolved } from './placeholders'
 import { composeSections, defaultAnswers, rawSections, renderTemplate } from './render'
 import { isBlank } from './tableAnswer'
 import { keyFromLabel, LIMITS, type Answers, type FieldValue, type NoteTemplate, type TemplateField } from './template'
@@ -102,7 +103,7 @@ function readValue(f: TemplateField, raw: unknown, findNote: FindNote): { value:
   return value.length <= limit ? { value } : { problem: `must be ${limit} characters or fewer` }
 }
 
-export function noteFromArgs(t: NoteTemplate, args: Record<string, unknown>, findNote: FindNote, now: Date):
+export function noteFromArgs(t: NoteTemplate, args: Record<string, unknown>, findNote: FindNote, now: Date, resolved: Resolved = {}):
   { ok: true; title: string; content: string; answers: Answers } | { ok: false; error: string } {
   const params = templateParams(t)
   const answers = defaultAnswers(askedFields(t), now)
@@ -132,7 +133,7 @@ export function noteFromArgs(t: NoteTemplate, args: Record<string, unknown>, fin
 
   // A given title goes through the renderer so {{title}} in the body matches it.
   const given = String(args.title ?? '').trim()
-  const rendered = renderTemplate(given ? { ...t, title: given.replace(/\{\{/g, '\\{{') } : t, answers, now)
+  const rendered = renderTemplate(given ? { ...t, title: given.replace(/\{\{/g, '\\{{') } : t, answers, now, resolved)
   const { body, caret } = composeSections(rendered.body, rendered.sections, sections, rendered.caret)
   const content = !main ? body : caret === null ? `${body.trimEnd()}\n\n${main}` : body.slice(0, caret) + main + body.slice(caret)
   return { ok: true, title: rendered.title, content, answers }

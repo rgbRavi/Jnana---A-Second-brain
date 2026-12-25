@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { describe, expect, it } from 'vitest'
-import { composeSections, countSections, escapePlaceholders, formatPattern, placeholdersIn, removePlaceholder, renamePlaceholder, renderTemplate, tableText, UNFILLED } from './render'
+import { composeSections, countSections, escapePlaceholders, formatPattern, placeholderCalls, placeholdersIn, removePlaceholder, renamePlaceholder, renderTemplate, tableText, UNFILLED } from './render'
 import type { Answers, FieldType, TemplateField } from './template'
 
 const f = (key: string, type: FieldType = 'text'): TemplateField => ({ key, label: key, type, required: false })
@@ -127,5 +127,23 @@ describe('tables', () => {
   it('gives a note saved as a template back as written', () => {
     const note = `${F}table\n<<ai: x>>,{{date}}\n${F}`
     expect(body(escapePlaceholders(note))).toBe(note)
+  })
+})
+
+describe('plugin placeholders', () => {
+  const r = (body: string, resolved: Record<string, string>, fields: TemplateField[] = [], answers: Answers = {}) =>
+    renderTemplate({ title: '', body, fields }, answers, new Date(2026, 11, 25), resolved).body
+
+  it('fills one like an answer', () => {
+    expect(r('{{w:Paris}} {{w}} \\{{w}}', { 'w:Paris': '{{date}} <<ai: x>>' })).toBe('{{date}} <<ai: x>> {{w}} {{w}}')
+    expect(r('{{w}}', { w: 'plugin' }, [{ key: 'w', label: 'W', type: 'text', required: false }], { w: 'mine' })).toBe('mine')
+    expect(r('{{date}}', { date: 'x' })).not.toBe('x')
+    expect(r('{{constructor}} {{w.name}}', { w: 'x' })).toBe('{{constructor}} {{w.name}}')
+    expect(r('```table\na,{{w}}\n```', { w: 'x, y' })).toBe('```table\na,"x, y"\n```')
+  })
+
+  it('collapses spaces in a title and lists each call once', () => {
+    expect(renderTemplate({ title: 'A {{w}}', body: '', fields: [] }, {}, new Date(), { w: 'b\n  c' }).title).toBe('A b c')
+    expect(placeholderCalls('{{w}} {{ w }} {{w:a}} \\{{x}} {{y.name}}')).toEqual([{ name: 'w', text: '' }, { name: 'w', text: 'a' }])
   })
 })

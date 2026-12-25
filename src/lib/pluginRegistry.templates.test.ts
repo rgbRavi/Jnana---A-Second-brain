@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => undefined) }))
 
+import { resolvePlaceholders } from '../core/templates/placeholders'
 import { getTemplates } from '../core/templates/templateStore'
 import type { PluginTemplate } from './pluginApi'
 import { pluginRegistry } from './pluginRegistry'
@@ -35,6 +36,28 @@ describe('plugin templates', () => {
     expect(mine()).toEqual(['plugin:w:one'])
     pluginRegistry.unregister('w')
     expect(mine()).toEqual([])
+  })
+
+  it('asks a worker for a placeholder, and counts a refusal or an unload as failed', async () => {
+    const worker = fake()
+    pluginRegistry.registerWorker(meta, worker)
+    worker.onmessage!({ data: { k: 'placeholder', name: 'w', label: 'W' } })
+    const ask = () => resolvePlaceholders({ fields: [], title: '', body: '{{w:a}}' }, new Date(0))
+    const asked = () => vi.mocked(worker.postMessage).mock.calls.map((c) => c[0]).filter((m) => m.k === 'runPlaceholder')
+    const reply = (data: object) => worker.onmessage!({ data: { k: 'placeholderResult', id: (asked()[asked().length - 1] as { id: number }).id, ...data } as never })
+
+    let done = ask()
+    reply({ ok: true, text: 'sun' })
+    expect(await done).toEqual({ values: { 'w:a': 'sun' }, failed: [] })
+    expect(asked()[0]).toMatchObject({ name: 'w', text: 'a', now: 0 })
+
+    done = ask()
+    reply({ ok: false, error: 'no' })
+    expect((await done).failed).toEqual(['w'])
+
+    done = ask()
+    pluginRegistry.unregister('w')
+    expect((await done).failed).toEqual(['w'])
   })
 
   it('are taken back when init throws', () => {

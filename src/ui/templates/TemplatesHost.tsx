@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router-dom'
 import { useNotesContext } from '../../context/NotesContext'
 import { listNoteFields } from '../../core/templates/noteFields'
 import { findPeriodNote } from '../../core/templates/periodic'
+import { reportUnfilled, resolvePlaceholders } from '../../core/templates/placeholders'
 import { renderTemplate } from '../../core/templates/render'
 import type { Answers, NoteTemplate, TemplateField } from '../../core/templates/template'
 import { getActiveVaultId } from '../../lib/activeVault'
@@ -72,7 +73,13 @@ export function TemplatesHost() {
   const asked = (t: NoteTemplate): TemplateField[] => (insert ? t.fields.filter((f) => f.type !== 'file') : t.fields)
   const use = async (t: NoteTemplate, answers: Answers) => {
     if (!insert) return make(t, answers)
-    const { body, caret, sections } = renderTemplate(t, answers, new Date())
+    const now = new Date()
+    // Only the body is inserted, so the title's placeholders aren't called.
+    const { values, failed } = await resolvePlaceholders({ ...t, title: '' }, now)
+    // Closed while a plugin was answering: nothing is inserted.
+    if (getTemplateView()?.key !== state.key) return
+    const { body, caret, sections } = renderTemplate(t, answers, now, values)
+    reportUnfilled(failed)
     closeTemplates()
     if (sections.length) toast('AI sections are only filled in a new note.')
     insert(body, caret)

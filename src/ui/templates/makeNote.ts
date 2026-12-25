@@ -9,6 +9,7 @@ import { registerMediaRef } from '../../core/media'
 import { classifyFile } from '../../core/media/classify'
 import { setNoteFields } from '../../core/templates/noteFields'
 import { PERIOD_KEY } from '../../core/templates/periodic'
+import { reportUnfilled, resolvePlaceholders } from '../../core/templates/placeholders'
 import { renderTemplate } from '../../core/templates/render'
 import type { Answers, NoteTemplate } from '../../core/templates/template'
 import { addWorkspaceNote } from '../../core/workspaces'
@@ -32,8 +33,11 @@ export interface MakeDeps {
 }
 
 export async function makeNoteFromTemplate(t: NoteTemplate, answers: Answers, deps: MakeDeps): Promise<Note> {
-  const { title, body, caret, sections } = renderTemplate(t, answers, deps.now ?? new Date())
+  const now = deps.now ?? new Date()
+  const { values, failed } = await resolvePlaceholders(t, now)
+  const { title, body, caret, sections } = renderTemplate(t, answers, now, values)
   const note = await deps.create(title, body)
+  reportUnfilled(failed)
 
   const problems = new Set<string>()
   const attempt = async (problem: string, work: () => Promise<unknown>) => {

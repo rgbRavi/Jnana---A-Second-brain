@@ -70,6 +70,9 @@ const plugin = {
   version: '1.0.0',
 
   init(ctx) {
+    // {{testbed_echo:hello}} in a template becomes "hello".
+    ctx.registerPlaceholder?.({ name: 'testbed_echo', label: 'Testbed echo', run: (text) => text })
+
     ctx.registerTemplate?.({
       id: 'testbed.template',
       name: 'Testbed note',
