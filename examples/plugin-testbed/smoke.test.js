@@ -19,6 +19,7 @@ function stubContext({ granted = ['notes', 'media'], notes } = {}) {
   const settings = []
   const themes = []
   const backgrounds = []
+  const templates = []
   const all = notes ?? [
     { id: 'n1', title: 'Lecture', content: 'text ![](jnana-asset://slide.png)' },
     { id: 'n2', title: 'Plain', content: 'no media here' },
@@ -47,6 +48,7 @@ function stubContext({ granted = ['notes', 'media'], notes } = {}) {
         }
       : undefined,
     registerNoteType: vi.fn(),
+    registerTemplate: (t) => templates.push(t),
     ui: {
       registerWidget: vi.fn(),
       registerCommand: (c) => commands.push(c),
@@ -59,7 +61,7 @@ function stubContext({ granted = ['notes', 'media'], notes } = {}) {
       setBackground: (b) => backgrounds.push(b),
     },
   }
-  return { ctx, commands, panels, blockPanels, cards, fences, settings, themes, backgrounds }
+  return { ctx, commands, panels, blockPanels, cards, fences, settings, themes, backgrounds, templates }
 }
 
 /** The results table from the most recently republished block panel. */
@@ -86,6 +88,12 @@ describe('plugin testbed', () => {
     expect(fences.map((f) => f.lang)).toEqual(['testbed'])
     expect(commands.map((c) => c.hotkey)).toEqual(['mod+alt+t', 'mod+w'])
     expect(settings[0].fields[0].key).toBe('toastOnRun')
+  })
+
+  it('offers one note template', () => {
+    const { ctx, templates } = stubContext()
+    plugin.init(ctx)
+    expect(templates.map((t) => t.id)).toEqual(['testbed.template'])
   })
 
   it('puts a dashboard card up whose Ping button republishes it', () => {

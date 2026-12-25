@@ -131,6 +131,9 @@ function buildContext(pluginId, granted) {
     registerNoteType() {
       throw renderErr('registerNoteType');
     },
+    registerTemplate(template) {
+      say({ k: 'template', template: template });
+    },
     ui: {
       registerWidget() {
         throw renderErr('registerWidget');

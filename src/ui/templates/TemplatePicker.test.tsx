@@ -14,6 +14,7 @@ const make = vi.fn().mockResolvedValue(undefined)
 vi.mock('./makeNote', () => ({ makeNoteFromTemplate: (...a: unknown[]) => make(...a) }))
 vi.mock('../../context/NotesContext', () => ({ useNotesContext: () => ({ notes: [], create: vi.fn(), update: vi.fn() }) }))
 
+import { registerPluginTemplate, unregisterPluginTemplates } from '../../core/templates/templateStore'
 import { setWorkspaceScope } from '../../hooks/useWorkspaceScope'
 import { TemplatesHost } from './TemplatesHost'
 import { openTemplates } from './templateUiStore'
@@ -46,5 +47,15 @@ describe('TemplatePicker', () => {
     expect(more.getAttribute('title')).toBe('More for Daily')
     fireEvent.click(more)
     expect(screen.getByRole('menuitem', { name: 'Duplicate' })).toBeTruthy()
+  })
+
+  it("names a plugin template's plugin and offers only Duplicate and Export", () => {
+    registerPluginTemplate('p', { id: 'a', name: 'Plugged', fields: [], title: 'x', body: '' })
+    render(<TemplatesHost />)
+    act(() => openTemplates({ view: 'pick' }))
+    expect(screen.getByText('From p')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'More for Plugged' }))
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Duplicate', 'Export'])
+    unregisterPluginTemplates('p')
   })
 })

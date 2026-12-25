@@ -583,6 +583,33 @@ declare namespace Jnana {
     registerAgent(agent: PluginAgentDefinition): void
   }
 
+  interface PluginTemplateField {
+    /** Starts with a letter; a-z, 0-9 and _ (40 at most). Written `{{key}}`. */
+    key: string
+    label: string
+    type: 'text' | 'longtext' | 'number' | 'date' | 'choice' | 'note' | 'file' | 'table'
+    required: boolean
+    /** `choice` only. */
+    options?: string[]
+    /** Text, long text, number, date ('today' or YYYY-MM-DD), choice. */
+    default?: string
+    /** `table` only. */
+    columns?: string[]
+  }
+
+  interface PluginTemplate {
+    /** 1 to 64 letters, digits, `_ . : -`. */
+    id: string
+    name: string
+    icon?: string
+    description?: string
+    fields: PluginTemplateField[]
+    title: string
+    /** Markdown with `{{key}}` placeholders. */
+    body: string
+    workspaceKinds?: ('research' | 'course' | 'writing' | 'kb' | 'personal')[]
+  }
+
   /** What your `init(ctx)` receives. */
   interface PluginContext {
     /** Your own id — the scope of your storage. */
@@ -604,6 +631,10 @@ declare namespace Jnana {
     log: PluginLogApi
     /** Main-thread runtime only — throws in a worker plugin. */
     registerNoteType(def: NoteTypeDefinition): void
+    /** A note template offered beside the built-ins: data only, 20 at most. The same
+     *  id again replaces it. Both runtimes. Call it as `ctx.registerTemplate?.()`:
+     *  older versions of Jnana don't have it. */
+    registerTemplate(template: PluginTemplate): void
     ui: PluginUiApi
   }
 

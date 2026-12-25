@@ -20,7 +20,7 @@ export type WorkspaceKind = 'research' | 'course' | 'writing' | 'kb' | 'personal
 export interface NoteTemplate {
   id: string
   version: 1
-  source: 'builtin' | 'user'
+  source: 'builtin' | 'user' | `plugin:${string}`
   name: string
   icon: string
   description: string

@@ -33,6 +33,8 @@ export type WorkerToHost =
   | { k: 'card'; id: string; title: string; blocks: unknown }
   /** Claim a fenced code language; the host will ask for a render per fence. */
   | { k: 'fence'; lang: string }
+  /** Offer a note template (validated host-side). */
+  | { k: 'template'; template: unknown }
   /** Contribute a theme (validated host-side before it reaches the Theme Studio). */
   | { k: 'theme'; theme: unknown }
   /** Set (or, with `null`, clear) the animated backdrop. */

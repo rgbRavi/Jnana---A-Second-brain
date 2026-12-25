@@ -37,6 +37,7 @@ import { sanitizeBlocks } from './pluginBlocks'
 import { setPluginEnabledState } from './pluginEnabled'
 import { clearPluginActivity } from './pluginActivity'
 import { chargePluginCall, guard, resetPluginBudget } from '../core/plugins/guard'
+import { registerPluginTemplate, unregisterPluginTemplates } from '../core/templates/templateStore'
 import { toast } from './toast'
 import { pluginLog, pluginWrite } from './pluginLog'
 import { logEvent, isLogLevelEnabled } from './logger'
@@ -136,6 +137,11 @@ type AiRun = Parameters<PluginAgentContext['collect']>[0] & Partial<PluginAgentR
 /** A worker's own words for what went wrong, safe to show and pass on. */
 const workerError = (error: unknown): Error =>
   new Error(typeof error === 'string' && error ? error.slice(0, 1000) : 'unknown error')
+
+function addTemplate(pluginId: string, template: unknown): void {
+  const refused = registerPluginTemplate(pluginId, template)
+  if (refused) pluginLog('warn', `Template refused: ${refused}`, pluginId)
+}
 
 class PluginRegistry {
   private plugins = new Map<string, Plugin>()
@@ -243,6 +249,7 @@ class PluginRegistry {
     }
     unregisterSettings(id)
     unregisterDashboardCards(id)
+    unregisterPluginTemplates(id)
     unregisterPluginActions(id)
     clearPluginAppearance(id)
     disposeMotion(id)
@@ -530,6 +537,9 @@ class PluginRegistry {
           if (!ok) cardRefused(meta.id, m.id)
           return
         }
+        case 'template':
+          addTemplate(meta.id, m.template)
+          return
         case 'actionFailed': {
           // Only for an action this worker registered, so it can't toast at will.
           const failed = findPluginAction(meta.id, m.actionId)
@@ -772,6 +782,10 @@ class PluginRegistry {
           registerNoteType(def)
           registeredKinds.push(def.id)
         },
+        registerTemplate: (template) => {
+          if (!chargePluginCall(plugin.id)) return
+          addTemplate(plugin.id, template)
+        },
         ui: {
           registerWidget: (w) => {
             if (!chargePluginCall(plugin.id)) return
@@ -852,6 +866,7 @@ class PluginRegistry {
       // Never registered, so `unregister` can't reach these later.
       unregisterPluginActions(plugin.id)
       unregisterDashboardCards(plugin.id)
+      unregisterPluginTemplates(plugin.id)
       bus.dispose()
       throw err
     }

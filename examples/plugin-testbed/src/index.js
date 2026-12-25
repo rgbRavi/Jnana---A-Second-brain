@@ -70,6 +70,16 @@ const plugin = {
   version: '1.0.0',
 
   init(ctx) {
+    ctx.registerTemplate?.({
+      id: 'testbed.template',
+      name: 'Testbed note',
+      icon: '🧰',
+      description: 'A template shipped by the testbed plugin.',
+      fields: [{ key: 'subject', label: 'Subject', type: 'text', required: true }],
+      title: 'Testbed: {{subject}}',
+      body: '## About {{subject}}\n\n{{cursor}}\n',
+    })
+
     let settings = { toastOnRun: true }
     void ctx.storage.get('__settings').then((stored) => {
       if (stored) settings = { ...settings, ...stored }

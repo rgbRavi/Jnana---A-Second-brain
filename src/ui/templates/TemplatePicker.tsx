@@ -9,11 +9,17 @@ import { useEscapeKey } from '../../hooks/useEscapeKey'
 import { useNoteTemplates } from '../../hooks/useNoteTemplates'
 import { getWorkspaceScope } from '../../hooks/useWorkspaceScope'
 import { useWorkspaces } from '../../hooks/useWorkspaces'
+import { pluginRegistry } from '../../lib/pluginRegistry'
 import { isChanged } from '../../core/templates/templateStore'
 import { ContextMenu } from '../ContextMenu'
 import { duplicateTemplate, exportTemplate, importTemplate, removeTemplate } from './templateActions'
 import { openTemplates } from './templateUiStore'
 import styles from './Templates.module.css'
+
+const pluginName = (source: string) => {
+  const id = source.slice('plugin:'.length)
+  return pluginRegistry.get(id)?.name ?? id
+}
 
 export function TemplatePicker({ onChoose, onClose }: { onChoose: (t: NoteTemplate) => void; onClose: () => void }) {
   const [menu, setMenu] = useState<{ x: number; y: number; t: NoteTemplate } | null>(null)
@@ -71,6 +77,7 @@ export function TemplatePicker({ onChoose, onClose }: { onChoose: (t: NoteTempla
                 <span className={styles.cardText}>
                   <span className={styles.cardName}>{t.name}</span>
                   <span className={styles.cardDesc}>{t.description}</span>
+                  {t.source.startsWith('plugin:') && <span className={styles.cardDesc}>From {pluginName(t.source)}</span>}
                 </span>
               </button>
               <button
@@ -116,7 +123,7 @@ export function TemplatePicker({ onChoose, onClose }: { onChoose: (t: NoteTempla
           y={menu.y}
           onClose={() => setMenu(null)}
           items={[
-            { label: 'Edit', onClick: () => openTemplates({ view: 'edit', template: menu.t }) },
+            ...(menu.t.source.startsWith('plugin:') ? [] : [{ label: 'Edit', onClick: () => openTemplates({ view: 'edit', template: menu.t }) }]),
             { label: 'Duplicate', onClick: () => void duplicateTemplate(menu.t) },
             { label: 'Export', onClick: () => void exportTemplate(menu.t) },
             ...(isChanged(menu.t.id)
