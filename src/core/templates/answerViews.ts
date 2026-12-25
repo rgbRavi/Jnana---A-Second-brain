@@ -68,8 +68,12 @@ export function deleteAnswerView(id: string): void {
 
 export function moveKeys<T extends ViewSpec>(v: T, moves: AnswerMoves): T {
   const map = new Map(moves)
-  /** The new key, or null when it was removed. */
-  const to = (key: string) => (map.has(key) ? map.get(key)! : key)
+  /** The new key, or null when it was removed. A table column's key is `field/column`. */
+  const to = (key: string) => {
+    const [field, ...column] = key.split('/')
+    const next = map.has(field) ? map.get(field)! : field
+    return next === null ? null : [next, ...column].join('/')
+  }
   const sortKey = to(v.sort.key)
   const rowsOf = v.rowsOf === undefined ? undefined : to(v.rowsOf) ?? undefined
   return {

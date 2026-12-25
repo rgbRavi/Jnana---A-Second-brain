@@ -30,6 +30,11 @@ describe('answerViews', () => {
     expect(store.moveKeys(v, [['a', 'b'], ['b', 'a']])).toMatchObject({ filters: [{ key: 'b', text: 'x' }, { key: 'a', text: 'y' }], sort: { key: 'b' } })
     expect(store.moveKeys(v, [['a', null]])).toMatchObject({ filters: [{ key: 'b', text: 'y' }], sort: DEFAULT_SORT })
   })
+  it('moves a table column key with its field', () => {
+    const t = { ...v, rowsOf: 'r', filters: [{ key: 'r/a/b', text: 'x' }], sort: { key: 'r/Name', order: 'asc' as const } }
+    expect(store.moveKeys(t, [['r', 's']])).toMatchObject({ rowsOf: 's', filters: [{ key: 's/a/b' }], sort: { key: 's/Name' } })
+    expect(store.moveKeys(t, [['r', null]])).toMatchObject({ rowsOf: undefined, filters: [], sort: DEFAULT_SORT })
+  })
   it('follows a rename once it is saved, not when it fails', async () => {
     const { rewritingAnswers } = await import('./templateStore')
     const { id } = store.saveAnswerView(v)

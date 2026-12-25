@@ -14,18 +14,23 @@ import type { Answers, FieldType, FieldValue, NoteTemplate } from './template'
 
 export interface ViewFilter { key: string; text?: string; from?: string; to?: string }
 export interface ViewSort { key: string; order: 'asc' | 'desc' }
-/** What a view shows. `rowsOf` is used from Task 4 on. */
+/** What a view shows. With `rowsOf` set to a table field, one row per filled table row. */
 export interface ViewSpec { templateId: string; filters: ViewFilter[]; sort: ViewSort; rowsOf?: string }
 export interface AnswerColumn { key: string; label: string; type: FieldType | 'title' | 'updated' }
 export interface AnswerRow { id: string; note: Note; values: Answers }
 export const MAX_FILTERS = 5
 export const DEFAULT_SORT: ViewSort = { key: '@updated', order: 'desc' }
 
+const tableField = (t: NoteTemplate, rowsOf: string | undefined) => t.fields.find((f) => f.key === rowsOf && f.type === 'table')
+
 /** `@` can't be in a field key, so these never clash. */
-export function answerColumns(t: NoteTemplate): AnswerColumn[] {
+export function answerColumns(t: NoteTemplate, rowsOf?: string): AnswerColumn[] {
+  const table = tableField(t, rowsOf)
   return [
     { key: '@title', label: 'Title', type: 'title' },
-    ...t.fields.map(({ key, label, type }) => ({ key, label, type })),
+    ...t.fields.filter((f) => f !== table).map(({ key, label, type }) => ({ key, label, type })),
+    // No field key holds a `/`, so these never clash either.
+    ...(table?.columns ?? []).map((c): AnswerColumn => ({ key: `${table!.key}/${c}`, label: c, type: 'text' })),
     { key: '@updated', label: 'Updated', type: 'updated' },
   ]
 }
@@ -65,7 +70,8 @@ function compare(a: string | number, b: string | number): number {
 
 export function answerRows(rows: NoteFields[], notes: Note[], spec: ViewSpec, t: NoteTemplate): AnswerRow[] {
   const byId = new Map(notes.map((n) => [n.id, n]))
-  const columns = answerColumns(t)
+  const columns = answerColumns(t, spec.rowsOf)
+  const table = tableField(t, spec.rowsOf)
   const filters = spec.filters.flatMap((f) => {
     const column = columns.find((c) => c.key === f.key && !c.key.startsWith('@'))
     return column ? [{ f, type: column.type }] : []
@@ -73,7 +79,15 @@ export function answerRows(rows: NoteFields[], notes: Note[], spec: ViewSpec, t:
   const out = rows.flatMap((r): AnswerRow[] => {
     const note = byId.get(r.noteId)
     if (!note || r.templateId !== t.id) return []
-    return [{ id: note.id, note, values: r.answers }]
+    if (!table) return [{ id: note.id, note, values: r.answers }]
+    const v = r.answers[table.key]
+    if (!isTable(v)) return []
+    // Cells go by the column names saved with the answer.
+    return v.rows.flatMap((cells, i) =>
+      cells.some((c) => c.trim())
+        ? [{ id: `${note.id}#${i}`, note, values: { ...r.answers, ...Object.fromEntries(v.columns.map((c, j) => [`${table.key}/${c}`, cells[j] ?? ''])) } }]
+        : [],
+    )
   }).filter((row) => filters.every(({ f, type }) => matches(row.values[f.key], type, f)))
   const sort = columns.some((c) => c.key === spec.sort.key) ? spec.sort : DEFAULT_SORT
   const dir = sort.order === 'asc' ? 1 : -1

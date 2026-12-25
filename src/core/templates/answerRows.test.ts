@@ -37,6 +37,15 @@ describe('answerRows', () => {
     expect(ids(spec(), [row('a', { number: 'ten' }), row('b', { number: '3' }), row('c', { number: 2 }), row('d', {})])).toEqual(['c', 'b', 'a', 'd']))
   it('keeps blanks last when text and numbers are sorted downwards', () =>
     expect(ids(spec({ sort: { key: 'number', order: 'desc' } }), [row('d', {}), row('a', { number: 'ten' }), row('b', { number: '3' }), row('c', { number: 2 })])).toEqual(['a', 'b', 'c', 'd']))
+  it('lists the filled rows under the names they were saved with', () => {
+    const lab = { id: 't', fields: [{ key: 'x', label: 'Experiment', type: 'text', required: true }, { key: 'r', label: 'Results', type: 'table', required: false, columns: ['Name', 'Value'] }] } as unknown as NoteTemplate
+    const answers = { x: 'Acid', r: { columns: ['Name', 'Old'], rows: [['pH', '7'], ['', ''], ['temp', '20']] } }
+    const s = spec({ rowsOf: 'r', sort: { key: 'r/Name', order: 'desc' } })
+    const got = answerRows([row('a', answers), row('b', { x: 'Base' })], notes, s, lab)
+    expect(got.map((r) => [r.id, r.values.x, r.values['r/Name'], r.values['r/Value']])).toEqual([['a#2', 'Acid', 'temp', undefined], ['a#0', 'Acid', 'pH', undefined]])
+    expect(answerColumns(lab, 'r').map((c) => c.key)).toEqual(['@title', 'x', 'r/Name', 'r/Value', '@updated'])
+    expect(answerColumns(lab, 'x').map((c) => c.key)).toEqual(['@title', 'x', 'r', '@updated'])
+  })
   it('shows a dash, a current note title and a local date', () => {
     const [r] = answerRows([row('a', { course: { noteId: 'n', title: 'Old' }, on: '2026-12-02' })], notes, spec(), t)
     const [, course, number, on] = answerColumns(t)

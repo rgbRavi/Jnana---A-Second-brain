@@ -97,6 +97,7 @@ export function AnswerTable({ table, rows, vaultNotes, allNotes, selected, favSe
     return column ? [{ filter, column }] : []
   })
   const addable = columns.filter((c) => !c.key.startsWith('@') && c.type !== 'table' && !spec.filters.some((f) => f.key === c.key))
+  const tables = template.fields.filter((f) => f.type === 'table')
   const patchFilter = (key: string, patch: Partial<ViewFilter>) =>
     setSpec({ filters: spec.filters.map((f) => (f.key === key ? { ...f, ...patch } : f)) })
 
@@ -252,6 +253,14 @@ export function AnswerTable({ table, rows, vaultNotes, allNotes, selected, favSe
           onChange={(templateId) => setSpec({ templateId })}
           options={templates.map((t) => ({ value: t.id, label: `${t.icon} ${t.name}` }))}
         />
+        {tables.length > 0 && (
+          <SettingSelect
+            ariaLabel="Rows"
+            value={tables.some((f) => f.key === spec.rowsOf) ? spec.rowsOf! : ''}
+            onChange={(key) => setSpec({ rowsOf: key || undefined })}
+            options={[{ value: '', label: 'One row per note' }, ...tables.map((f) => ({ value: f.key, label: `Every row of ${f.label}` }))]}
+          />
+        )}
         {filters.map(({ filter, column }) => (
           <div key={filter.key} className={styles.filter}>
             <span className={styles.filterLabel}>{column.label}</span>

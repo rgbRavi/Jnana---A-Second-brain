@@ -63,7 +63,7 @@ export function useAnswerTable(notes: Note[], enabled: boolean): AnswerTableStat
     if (enabled && used) setStored({ spec: fresh(used.id), viewId: null })
   }, [enabled, used, setStored])
 
-  const columns = useMemo(() => (template ? answerColumns(template) : []), [template])
+  const columns = useMemo(() => (template ? answerColumns(template, spec.rowsOf) : []), [template, spec.rowsOf])
   const rows = useMemo(
     () => (enabled && template ? answerRows(saved.rows, notes, spec, template) : []),
     [enabled, template, saved.rows, notes, spec],

@@ -134,6 +134,17 @@ describe('Table view', () => {
     await waitFor(() => expect(titles()).toEqual(['Beta', 'Alpha', 'Gamma']))
   })
 
+  it('lists every row of a table answer, counting the note once', async () => {
+    const lab = BUILTIN_TEMPLATES.find((t) => t.id === 'builtin:lab-report')!
+    rows = [{ noteId: 'a', templateId: lab.id, answers: { experiment: 'Acid', results: { columns: ['Measurement'], rows: [['pH'], ['temp']] } } }] as unknown as typeof rows
+    await open()
+    choose(/^Rows/, 'Every row of Results')
+    expect(titles()).toEqual(['Alpha', 'Alpha'])
+    expect(screen.getByText('1 of 3 notes')).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Alpha' })[0], { ctrlKey: true })
+    expect(screen.getAllByRole('button', { name: 'Alpha, selected' })).toHaveLength(2)
+  })
+
   it('says when a template has no notes yet', async () => {
     await open()
     choose(/^Template/, /Paper/)
