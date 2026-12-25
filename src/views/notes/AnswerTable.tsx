@@ -6,13 +6,16 @@
 
 import { useState, useSyncExternalStore } from 'react'
 import { ArrowDown, ArrowUp, X } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import { cellText, MAX_FILTERS, type AnswerColumn, type AnswerRow, type ViewFilter } from '../../core/templates/answerRows'
 import { deleteAnswerView, getAnswerViews, saveAnswerView, subscribeAnswerViews, type AnswerView } from '../../core/templates/answerViews'
+import { useAiEnabled } from '../../hooks/useAiEnabled'
 import { useNoteTemplates } from '../../hooks/useNoteTemplates'
 import { showConfirmDialog, showPromptDialog } from '../../lib/dialog'
 import { noteDisplayTitle } from '../../lib/noteTypes'
 import { toast } from '../../lib/toast'
 import type { Note } from '../../types'
+import { armQuiz } from '../../ui/ai/armQuiz'
 import { ContextMenu, type MenuItem } from '../../ui/ContextMenu'
 import { noteMenuItems } from '../../ui/noteMenuItems'
 import { SettingSelect } from '../../ui/settings/SettingControls'
@@ -85,6 +88,8 @@ function FilterControl({ column, options, filter, onChange }: {
 
 export function AnswerTable({ table, rows, vaultNotes, allNotes, selected, favSet, bulk, onOpen, onSelect, onRemove, onToggleFavourite, onAddToWorkspace, onClearFilters }: Props) {
   const templates = useNoteTemplates()
+  const aiOn = useAiEnabled()
+  const navigate = useNavigate()
   const views = useSyncExternalStore(subscribeAnswerViews, getAnswerViews)
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
   const { template, spec, columns, setSpec } = table
@@ -139,6 +144,13 @@ export function AnswerTable({ table, rows, vaultNotes, allNotes, selected, favSe
     return noteMenuItems(note, { lead, onDelete: () => onRemove(note.id) })
   }
   const openMenu = (note: Note, x: number, y: number) => setMenu({ x, y, items: menuFor(note) })
+
+  // The selected notes, else every listed one, in table order.
+  const quiz = () => {
+    const listed = [...new Set(table.rows.map((r) => r.note))]
+    const chosen = listed.filter((n) => selected.has(n.id))
+    if (armQuiz(chosen.length ? chosen : listed)) navigate('/ai')
+  }
 
   const hasNotes = () => {
     const ids = new Set(vaultNotes.map((n) => n.id))
@@ -300,6 +312,9 @@ export function AnswerTable({ table, rows, vaultNotes, allNotes, selected, favSe
           </button>
         )}
         <span className={styles.spacer} />
+        {aiOn && table.rows.length > 0 && (
+          <button type="button" className={styles.button} onClick={quiz}>Quiz me</button>
+        )}
         {offered.length > 0 && (
           <SettingSelect
             ariaLabel="Saved view"

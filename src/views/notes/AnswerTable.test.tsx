@@ -6,13 +6,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 const ctx = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
 vi.mock('../../context/NotesContext', () => ({ useNotesContext: () => ctx.value }))
+const ai = vi.hoisted(() => ({ on: false }))
+vi.mock('../../hooks/useAiEnabled', () => ({ useAiEnabled: () => ai.on }))
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { invoke } from '@tauri-apps/api/core'
 import { MemoryRouter } from 'react-router-dom'
 import { BUILTIN_TEMPLATES } from '../../core/templates/builtins'
 import { deleteTemplate, saveTemplate } from '../../core/templates/templateStore'
-import { clearViewState } from '../../hooks/useViewState'
+import type { FocusState } from '../../core/ai/focusedScope'
+import { clearViewState, getViewState } from '../../hooks/useViewState'
 import type { Note } from '../../types'
 import { DialogHost } from '../../ui/DialogHost'
 import { WorkspaceNotes } from '../workspaces/WorkspaceNotes'
@@ -61,6 +64,7 @@ beforeEach(async () => {
   clearViewState()
   setNotesViewPrefs(NOTES_PREFS_KEY, { displayMode: 'card' })
   rows = start
+  ai.on = false
   vi.mocked(invoke).mockReset().mockImplementation(async (cmd: string) => (cmd === 'list_note_fields' ? rows : []))
   ctx.value = { notes, loading: false, error: null, reload: vi.fn(), update: vi.fn(), remove: vi.fn(async () => true), updateTags: vi.fn(), create: vi.fn() }
   await deleteTemplate(lecture.id) // puts the default back
@@ -143,6 +147,24 @@ describe('Table view', () => {
     expect(screen.getByText('1 of 3 notes')).toBeTruthy()
     fireEvent.click(screen.getAllByRole('button', { name: 'Alpha' })[0], { ctrlKey: true })
     expect(screen.getAllByRole('button', { name: 'Alpha, selected' })).toHaveLength(2)
+  })
+
+  it('offers a quiz only with AI on, over the selection in table order', async () => {
+    const view = await open()
+    expect(screen.queryByRole('button', { name: 'Quiz me' })).toBeNull()
+    view.unmount()
+    ai.on = true
+    render(
+      <MemoryRouter>
+        <Notes />
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(document.querySelector('tbody tr')).toBeTruthy())
+    fireEvent.click(header('Number'))
+    fireEvent.click(screen.getByRole('button', { name: 'Alpha' }), { ctrlKey: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Beta' }), { ctrlKey: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Quiz me' }))
+    expect(getViewState<FocusState>('ai.free.focus')!.selectedNotes.map((n) => n.title)).toEqual(['Beta', 'Alpha'])
   })
 
   it('says when a template has no notes yet', async () => {
