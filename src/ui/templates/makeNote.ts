@@ -8,6 +8,8 @@ import { loadAiConfig } from '../../core/ai/config'
 import { registerMediaRef } from '../../core/media'
 import { classifyFile } from '../../core/media/classify'
 import { setNoteFields } from '../../core/templates/noteFields'
+import { PERIOD_KEY } from '../../core/templates/periodic'
+import { reportUnfilled, resolvePlaceholders } from '../../core/templates/placeholders'
 import { renderTemplate } from '../../core/templates/render'
 import type { Answers, NoteTemplate } from '../../core/templates/template'
 import { addWorkspaceNote } from '../../core/workspaces'
@@ -26,11 +28,16 @@ export interface MakeDeps {
   /** Re-saves so the automatic tags see the attached files. */
   update?: (id: string, title: string, content: string) => Promise<unknown>
   now?: Date
+  /** A periodic note's period, kept with its answers so it is found again. */
+  period?: string
 }
 
 export async function makeNoteFromTemplate(t: NoteTemplate, answers: Answers, deps: MakeDeps): Promise<Note> {
-  const { title, body, caret, sections } = renderTemplate(t, answers, deps.now ?? new Date())
+  const now = deps.now ?? new Date()
+  const { values, failed } = await resolvePlaceholders(t, now)
+  const { title, body, caret, sections } = renderTemplate(t, answers, now, values)
   const note = await deps.create(title, body)
+  reportUnfilled(failed)
 
   const problems = new Set<string>()
   const attempt = async (problem: string, work: () => Promise<unknown>) => {
@@ -50,8 +57,9 @@ export async function makeNoteFromTemplate(t: NoteTemplate, answers: Answers, de
     await attempt("a file wasn't tagged", () => registerMediaRef(note.id, classifyFile(f.name) ?? 'document', f.file))
   }
   if (files.length && deps.update) await attempt("a file wasn't tagged", () => deps.update!(note.id, note.title, body))
-  if (t.fields.length) {
-    await attempt("its answers weren't saved", () => setNoteFields({ noteId: note.id, templateId: t.id, answers }))
+  if (t.fields.length || deps.period) {
+    const kept = deps.period ? { ...answers, [PERIOD_KEY]: deps.period } : answers
+    await attempt("its answers weren't saved", () => setNoteFields({ noteId: note.id, templateId: t.id, answers: kept }))
   }
   const workspace = getWorkspaceScope()
   if (workspace) await attempt("it wasn't added to the workspace", () => addWorkspaceNote(workspace, note.id))

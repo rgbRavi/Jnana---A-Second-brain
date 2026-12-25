@@ -10,6 +10,8 @@ vi.mock('../../views/notes/working/useWorkingLayout', () => ({ openNoteInWorking
 
 import { invoke } from '@tauri-apps/api/core'
 import { loadAiConfig } from '../../core/ai/config'
+import { BUILTIN_TEMPLATES } from '../../core/templates/builtins'
+import { registerPlaceholder, unregisterPlaceholders } from '../../core/templates/placeholders'
 import { UNFILLED } from '../../core/templates/render'
 import type { NoteTemplate } from '../../core/templates/template'
 import { setWorkspaceScope } from '../../hooks/useWorkspaceScope'
@@ -69,6 +71,25 @@ describe('makeNoteFromTemplate', () => {
     await expect(makeNoteFromTemplate(template, { course: 'ML' }, { create })).rejects.toBe('no')
     expect(invoke).not.toHaveBeenCalled()
     expect(openNoteInWorking).not.toHaveBeenCalled()
+  })
+
+  it('keeps the period with a template that has no fields', async () => {
+    const daily = BUILTIN_TEMPLATES.find((t) => t.id === 'builtin:daily')!
+    await makeNoteFromTemplate(daily, {}, { create })
+    expect(called('set_note_fields')).toHaveLength(0)
+    await makeNoteFromTemplate(daily, {}, { create, period: 'day:2026-12-25' })
+    expect(called('set_note_fields')[0][1]).toEqual({ noteId: 'n1', templateId: 'builtin:daily', answers: { _period: 'day:2026-12-25' } })
+  })
+
+  it('makes the note when a placeholder fails, with one toast', async () => {
+    const error = vi.spyOn(toast, 'error')
+    registerPlaceholder('p', { name: 'w', label: 'W', run: () => { throw new Error('no') } })
+    await makeNoteFromTemplate({ ...template, fields: [], title: 'T', body: '{{w}} {{w:a}}' }, {}, { create })
+    expect(create).toHaveBeenCalledWith('T', '{{w}} {{w:a}}')
+    expect(error).toHaveBeenCalledTimes(1)
+    expect(error).toHaveBeenCalledWith("A plugin couldn't fill {{w}}, so it was left as written.")
+    unregisterPlaceholders('p')
+    error.mockRestore()
   })
 
   it('files the note into the scoped workspace', async () => {

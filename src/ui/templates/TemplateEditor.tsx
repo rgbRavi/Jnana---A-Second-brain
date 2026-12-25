@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowDown, ArrowUp, Sparkles, X } from 'lucide-react'
 import { loadAiConfig } from '../../core/ai/config'
 import { draftTemplate } from '../../core/templates/draftTemplate'
 import { countFieldAnswers, removeFieldAnswers } from '../../core/templates/noteFields'
 import { composeSections, countSections, MAX_SECTIONS, placeholdersIn, removePlaceholder, renamePlaceholder, renderTemplate, tableText } from '../../core/templates/render'
+import { listPlaceholders, subscribePlaceholders } from '../../core/templates/placeholders'
 import {
   FIELD_TYPES, KEY_PATTERN, keyFromLabel, LIMITS, RESERVED_KEYS, validateTemplate, WORKSPACE_KINDS,
   type Answers, type FieldType, type NoteTemplate, type TemplateField, type WorkspaceKind,
@@ -282,6 +283,7 @@ function Preview({ form, notes, onCancel }: { form: Form; notes: Note[]; onCance
 
 export function TemplateEditor({ template, notes, onDone }: { template?: NoteTemplate; notes: Note[]; onDone: () => void }) {
   const [initial] = useState(() => toForm(template))
+  const fromPlugins = useSyncExternalStore(subscribePlaceholders, listPlaceholders)
   const [form, setForm] = useState(initial)
   const [errors, setErrors] = useState<string[]>([])
   const [preview, setPreview] = useState(false)
@@ -406,7 +408,7 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
   }
 
   const keys = form.fields.map((f) => f.key)
-  const unknown = placeholdersIn(`${form.title}\n${form.body}`).filter((k) => !keys.includes(k) && !BUILTIN_PLACEHOLDERS.includes(k))
+  const unknown = placeholdersIn(`${form.title}\n${form.body}`).filter((k) => !keys.includes(k) && !BUILTIN_PLACEHOLDERS.includes(k) && !fromPlugins.some((p) => p.name === k))
 
   return (
     <div className={styles.view}>
@@ -511,6 +513,9 @@ export function TemplateEditor({ template, notes, onDone }: { template?: NoteTem
         {countSections(tableText(form.body)) > 0 && <p className={styles.hint} role="status">{'AI can\'t fill a table cell, so <<ai: …>> stays as written there.'}</p>}
         {countSections(form.body) > MAX_SECTIONS && <p className={styles.hint} role="status">Only the first {MAX_SECTIONS} AI sections are filled.</p>}
         <p className={styles.hint}>{'Write {{placeholder}} where an answer goes. {{date}}, {{time}}, {{title}} and {{cursor}} also work.'}</p>
+        {fromPlugins.length > 0 && (
+          <p className={styles.hint}>From plugins: {fromPlugins.map((p) => `{{${p.name}:…}} (${p.label})`).join(', ')}</p>
+        )}
         {unknown.length > 0 && (
           <p className={styles.hint} role="status">
             {unknown.map((k) => `{{${k}}}`).join(', ')} matches no field, so it stays as written.

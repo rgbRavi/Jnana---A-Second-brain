@@ -1183,3 +1183,40 @@
 @keyframes dashSpin {
   to { transform: rotate(360deg); }
 }
+
+/* ── Saved view card ── */
+.viewList {
+  display: flex;
+  flex-direction: column;
+}
+
+.viewRow {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: 0.35rem 0.4rem;
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--text-1);
+  font-size: 0.85rem;
+  font-family: var(--font-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.viewRow:hover {
+  background: var(--surface-hover);
+}
+
+.viewTitle,
+.viewValue {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.viewValue {
+  max-width: 45%;
+  color: var(--text-2);
+}

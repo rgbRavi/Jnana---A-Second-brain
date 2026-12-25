@@ -8,6 +8,7 @@ import { formatDate } from '../dateFormat'
 import { classifyFile } from '../media/classify'
 import { parseCsv, serializeCsv, tableToGfm } from '../table'
 import { isBlank, isTable, tableGrid } from './tableAnswer'
+import type { Resolved } from './placeholders'
 import type { Answers, FieldValue, NoteTemplate, TemplateField } from './template'
 
 // `\{{`, or `{{key}}` / `{{key.name}}` / `{{key:format}}`.
@@ -107,7 +108,7 @@ export function formatPattern(d: Date, pattern: string): string {
 }
 
 /** Local midnight: `new Date('2026-12-24')` would be the 23rd west of UTC. */
-function localDate(ymd: string): Date | null {
+export function localDate(ymd: string): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd)
   return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null
 }
@@ -139,6 +140,7 @@ export function renderTemplate(
   t: Pick<NoteTemplate, 'fields' | 'title' | 'body'>,
   answers: Answers,
   now: Date,
+  resolved: Resolved = {},
 ): { title: string; body: string; caret: number | null; sections: AiSection[] } {
   let caret: number | null = null
   let emptyInTitle = false
@@ -148,6 +150,14 @@ export function renderTemplate(
   const source = t.body.replace(/\r\n/g, '\n')
   const fill = (piece: string, inTitle: boolean, base: number | null = null, at: number | null = null, inAi = false) => {
     let shift = 0
+    /** A table or a Markdown block needs lines of its own; `at` null keeps it where it is. */
+    const ownLines = (printed: string, offset: number, length: number) => {
+      const start = at! + offset
+      const end = source.indexOf('\n', start + length)
+      const before = source.slice(source.lastIndexOf('\n', start - 1) + 1, start)
+      const after = source.slice(start + length, end < 0 ? undefined : end)
+      return `${/\S/.test(before) ? '\n\n' : ''}${printed}${/\S/.test(after) ? '\n\n' : ''}`
+    }
     return piece.replace(TOKEN, (match: string, key: string | undefined, name: string | undefined, format: string | undefined, offset: number) => {
       const out = ((): string => {
         if (!key) return '{{'
@@ -160,16 +170,18 @@ export function renderTemplate(
           }
           const printed = printValue(value, field, inTitle, !!name, format, inAi)
           if (at === null || !(isTable(value) || (field.type === 'longtext' && BLOCK_START.test(printed)))) return printed
-          // It needs lines of its own.
-          const start = at + offset
-          const end = source.indexOf('\n', start + match.length)
-          const before = source.slice(source.lastIndexOf('\n', start - 1) + 1, start)
-          const after = source.slice(start + match.length, end < 0 ? undefined : end)
-          return `${/\S/.test(before) ? '\n\n' : ''}${printed}${/\S/.test(after) ? '\n\n' : ''}`
+          return ownLines(printed, offset, match.length)
         }
         if (name) return match
         if (key === 'date') return format ? formatPattern(now, format) : formatDate(now.getTime())
         if (key === 'time') return formatPattern(now, format || 'HH:mm')
+        // A plugin placeholder's result, printed like an answer. Built-in names are reserved.
+        const call = format ? `${key}:${format}` : key
+        if (Object.prototype.hasOwnProperty.call(resolved, call)) {
+          const value = resolved[call]
+          if (!value && inTitle) emptyInTitle = true
+          return at !== null && BLOCK_START.test(value) ? ownLines(value, offset, match.length) : value
+        }
         if (format !== undefined) return match
         if (key === 'title' && !inTitle) return title
         if (key === 'cursor') {
@@ -206,6 +218,15 @@ export function renderTemplate(
 /** Unique keys, escaped placeholders left out. */
 export function placeholdersIn(text: string): string[] {
   return [...new Set([...text.matchAll(TOKEN)].flatMap((m) => (m[1] ? [m[1]] : [])))]
+}
+
+/** Each distinct `{{name}}` / `{{name:text}}`, escaped ones left out. */
+export function placeholderCalls(text: string): { name: string; text: string }[] {
+  const calls = new Map<string, { name: string; text: string }>()
+  for (const [, name, dotName, format = ''] of text.replace(/\r\n/g, '\n').matchAll(TOKEN)) {
+    if (name && !dotName) calls.set(`${name}:${format}`, { name, text: format })
+  }
+  return [...calls.values()]
 }
 
 export function renamePlaceholder(text: string, from: string, to: string): string {

@@ -9,7 +9,7 @@ import type { NoteTemplate } from '../../core/templates/template'
 export type InsertInto = (body: string, caret: number | null) => void
 export type TemplateView =
   | { view: 'pick'; insert?: InsertInto }
-  | { view: 'form'; template: NoteTemplate; insert?: InsertInto }
+  | { view: 'form'; template: NoteTemplate; insert?: InsertInto; period?: { key: string; now: Date } }
   | { view: 'edit'; template?: NoteTemplate }
 
 let state: (TemplateView & { key: number }) | null = null

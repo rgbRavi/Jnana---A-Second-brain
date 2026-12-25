@@ -24,12 +24,38 @@ function publish() {
 
 const isBuiltin = (id: string) => BUILTIN_TEMPLATES.some((t) => t.id === id)
 
-/** Built-ins in pack order, then the user's by name. */
+const byName = (a: NoteTemplate, b: NoteTemplate) => a.name.localeCompare(b.name)
+
+/** Built-ins in pack order, then the user's by name, then plugins' by name. */
 export const getTemplates = (): NoteTemplate[] =>
   (snapshot ??= [
     ...BUILTIN_TEMPLATES.map((t) => saved.get(t.id) ?? t),
-    ...[...saved.values()].filter((t) => !isBuiltin(t.id)).sort((a, b) => a.name.localeCompare(b.name)),
+    ...[...saved.values()].filter((t) => !isBuiltin(t.id)).sort(byName),
+    ...[...fromPlugins.values()].flatMap((m) => [...m.values()]).sort(byName),
   ])
+
+export const MAX_PLUGIN_TEMPLATES = 20
+/** Held in memory only: a plugin registers its templates each time it loads. */
+const fromPlugins = new Map<string, Map<string, NoteTemplate>>()
+
+/** Null when stored, or why it was refused. The same id again replaces it. */
+export function registerPluginTemplate(pluginId: string, raw: unknown): string | null {
+  const id = (raw as { id?: unknown } | null)?.id
+  if (typeof id !== 'string' || !/^[\w.:-]{1,64}$/.test(id)) return 'The id must be 1 to 64 letters, digits, _ . : or -.'
+  const v = validateTemplate(raw)
+  if (!v.ok) return v.errors.join(' ')
+  const own = fromPlugins.get(pluginId) ?? new Map<string, NoteTemplate>()
+  if (!own.has(id) && own.size >= MAX_PLUGIN_TEMPLATES) return `A plugin can add ${MAX_PLUGIN_TEMPLATES} templates at most.`
+  // Set after validating, so no data can claim to come from a plugin.
+  own.set(id, { ...v.template, id: `plugin:${pluginId}:${id}`, source: `plugin:${pluginId}` })
+  fromPlugins.set(pluginId, own)
+  publish()
+  return null
+}
+
+export function unregisterPluginTemplates(pluginId: string): void {
+  if (fromPlugins.delete(pluginId)) publish()
+}
 
 export function subscribeTemplates(l: () => void): () => void {
   listeners.add(l)
@@ -83,6 +109,7 @@ export async function rewritingAnswers<T>(templateId: string, moves: AnswerMoves
 /** `renames` are [old key, new key]; saved answers move with them. */
 export async function saveTemplate(t: NoteTemplate, renames: [string, string][] = []): Promise<NoteTemplate> {
   const id = t.id || 'user:' + crypto.randomUUID()
+  if (id.startsWith('plugin:')) throw new Error("A plugin's template can't be changed. Duplicate it first.")
   const v = validateTemplate({ ...t, id, source: isBuiltin(id) ? 'builtin' : 'user' })
   if (!v.ok) throw new Error(v.errors.join(' '))
   const now = Date.now()

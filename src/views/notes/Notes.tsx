@@ -30,6 +30,8 @@ import { useEscapeKey } from '../../hooks/useEscapeKey'
 import { formatChord } from '../../lib/pluginHotkeys'
 import { NotesToolbar } from './NotesToolbar'
 import { NotesFilterBar } from './NotesFilterBar'
+import { AnswerTable } from './AnswerTable'
+import { useAnswerTable } from './useAnswerTable'
 import { AddToWorkspaceMenu } from '../workspaces/AddToWorkspaceMenu'
 import { CANVAS_NOTE_KIND } from '../../plugins/canvas'
 import { EMPTY_CANVAS_CONTENT } from '../../plugins/canvas/canvasNote'
@@ -69,6 +71,7 @@ function Notes() {
   const expandedNote = notes.find((note) => note.id === expandedNoteId)
 
   const prefs = useNotesViewPrefs(NOTES_PREFS_KEY)
+  const mode = prefs.displayMode
 
   // Log the raw error; the UI shows a friendly message with a retry.
   useEffect(() => {
@@ -278,18 +281,28 @@ function Notes() {
     return sortNotes(filtered, prefs.sortBy, prefs.sortOrder, linkCounts)
   }, [notes, prefs.filters, prefs.sortBy, prefs.sortOrder, search, favSet, linkCounts])
 
-  visibleIdsRef.current = visible.map((n) => n.id)
+  // The table shows a subset of `visible` in its own order; everything below
+  // that counts or selects goes by what is listed.
+  const tableMode = prefs.displayMode === 'table'
+  const table = useAnswerTable(visible, tableMode)
+  const listed = useMemo(
+    () => (tableMode ? [...new Set(table.rows.map((r) => r.note))] : visible),
+    [tableMode, table.rows, visible],
+  )
+  visibleIdsRef.current = listed.map((n) => n.id)
+  /** How many things there are to page through. */
+  const total = tableMode ? table.rows.length : visible.length
 
   // A note that's been filtered away (or deleted) can't stay selected — the
   // action bar would count notes the user can no longer see.
   useEffect(() => {
     setSelected((prev) => {
       if (prev.size === 0) return prev
-      const shown = new Set(visible.map((n) => n.id))
+      const shown = new Set(listed.map((n) => n.id))
       const next = new Set([...prev].filter((id) => shown.has(id)))
       return next.size === prev.size ? prev : next
     })
-  }, [visible])
+  }, [listed])
 
   // Incremental rendering. Reset the window when the *filter criteria* change —
   // not when `visible` merely gets a new identity from a note save, which would
@@ -297,7 +310,7 @@ function Notes() {
   const [limit, setLimit] = useState(PAGE)
   useEffect(() => {
     setLimit(PAGE)
-  }, [search, prefs.filters, prefs.sortBy, prefs.sortOrder])
+  }, [search, prefs.filters, prefs.sortBy, prefs.sortOrder, table.spec.templateId, table.spec.sort, table.spec.rowsOf])
   const shown = visible.slice(0, limit)
 
   // Grow the window when a sentinel below the last card nears the viewport.
@@ -309,13 +322,13 @@ function Notes() {
     if (!el) return
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting) setLimit((l) => Math.min(l + PAGE, visible.length))
+        if (entry.isIntersecting) setLimit((l) => Math.min(l + PAGE, total))
       },
       { rootMargin: '600px' },
     )
     observer.observe(el)
     return () => observer.disconnect()
-  }, [visible.length, limit])
+  }, [total, limit])
 
   return (
     <div className={NoteStyles.notesContainer}>
@@ -326,6 +339,7 @@ function Notes() {
         onToggleFilters={() => setFiltersOpen((v) => !v)}
         prefsKey={NOTES_PREFS_KEY}
         newMenuItems={[{ label: 'New canvas', onClick: () => void newCanvas() }]}
+        tableView
       />
       {filtersOpen && <NotesFilterBar allTags={allTags} prefsKey={NOTES_PREFS_KEY} />}
 
@@ -346,7 +360,7 @@ function Notes() {
             {scopeName && <button className={NoteStyles.emptyBtn} onClick={() => setWorkspaceScope(null)}>Show all notes</button>}
           </div>
         )}
-        {!loading && !error && notes.length > 0 && visible.length === 0 && (
+        {!loading && !error && notes.length > 0 && !tableMode && listed.length === 0 && (
           <div className={NoteStyles.emptyState}>
             <p>{scopeName ? `No notes in ${scopeName} match.` : 'No notes match your search or filters.'}</p>
             <button
@@ -362,7 +376,7 @@ function Notes() {
         <span role="status" className={NoteStyles.srOnly}>{selectionStatus}</span>
 
         {/* The empty states above already say there's nothing — don't add "0 notes". */}
-        {visible.length > 0 && (
+        {listed.length > 0 && (
           selected.size > 0 ? (
             <div className={NoteStyles.selectionBar}>
               <span className={NoteStyles.selectionCount}>{selected.size} selected</span>
@@ -384,32 +398,52 @@ function Notes() {
             </div>
           ) : (
             <p className={NoteStyles.listCount}>
-              {visible.length === notes.length
+              {listed.length === notes.length
                 ? `${notes.length} note${notes.length === 1 ? '' : 's'}`
-                : `${visible.length} of ${notes.length} notes`}
+                : `${listed.length} of ${notes.length} notes`}
               <span className={NoteStyles.listHint}>{formatChord('mod')}-click or Space to select</span>
             </p>
           )
         )}
-        <div className={`${NoteStyles.list} ${NoteStyles[prefs.displayMode]}`}>
-          {shown.map((note) => (
-            <NoteItem
-              key={note.id}
-              note={note}
-              variant={prefs.displayMode}
-              isFavourite={favSet.has(note.id)}
-              onToggleFavourite={toggleFavourite}
-              onUpdate={update}
-              onRemove={remove}
-              onAddToWorkspace={handleAddToWorkspace}
-              onExpand={handleExpand}
-              selected={selected.has(note.id)}
-              onSelect={handleSelect}
+        {mode === 'table' ? (
+          !loading && !error && notes.length > 0 && (
+            <AnswerTable
+              table={table}
+              rows={table.rows.slice(0, limit)}
+              vaultNotes={notes}
+              allNotes={allNotes}
+              selected={selected}
+              favSet={favSet}
               bulk={bulk}
+              onOpen={handleExpand}
+              onSelect={handleSelect}
+              onRemove={remove}
+              onToggleFavourite={toggleFavourite}
+              onAddToWorkspace={handleAddToWorkspace}
+              onClearFilters={() => { resetNotesFilter(NOTES_PREFS_KEY); setSearch('') }}
             />
-          ))}
-        </div>
-        {limit < visible.length && <div ref={sentinelRef} aria-hidden="true" />}
+          )
+        ) : (
+          <div className={`${NoteStyles.list} ${NoteStyles[mode]}`}>
+            {shown.map((note) => (
+              <NoteItem
+                key={note.id}
+                note={note}
+                variant={mode}
+                isFavourite={favSet.has(note.id)}
+                onToggleFavourite={toggleFavourite}
+                onUpdate={update}
+                onRemove={remove}
+                onAddToWorkspace={handleAddToWorkspace}
+                onExpand={handleExpand}
+                selected={selected.has(note.id)}
+                onSelect={handleSelect}
+                bulk={bulk}
+              />
+            ))}
+          </div>
+        )}
+        {limit < total && <div ref={sentinelRef} aria-hidden="true" />}
       </div>
 
       {selected.size > 0 && <ClearOnEscape onClear={clearSelection} />}

@@ -11,7 +11,8 @@ vi.mock('./builtins', () => ({
 }))
 
 import { invoke } from '@tauri-apps/api/core'
-import { getTemplates, isChanged, loadTemplates, saveTemplate } from './templateStore'
+import { parseTemplateFile } from './template'
+import { getTemplates, isChanged, loadTemplates, registerPluginTemplate, saveTemplate, unregisterPluginTemplates } from './templateStore'
 
 const row = (id: string, name: string, definition?: string) => ({
   id, createdAt: 1, updatedAt: 1,
@@ -46,5 +47,39 @@ describe('templateStore', () => {
     expect(saved.id).toMatch(/^user:/)
     expect(saved.source).toBe('user')
     expect(invoke).toHaveBeenCalledWith('save_note_template', expect.objectContaining({ renames: [['a', 'b']] }))
+  })
+})
+
+describe('plugin templates', () => {
+  const raw = (id: string, name = id) => ({ id, name, fields: [], title: name, body: '' })
+  const ofPlugins = () => getTemplates().filter((t) => t.source.startsWith('plugin:'))
+
+  it('lists them last, replaces by id, and takes back one plugin only', () => {
+    expect(registerPluginTemplate('p', raw('a', 'Zed'))).toBeNull()
+    expect(getTemplates()[getTemplates().length - 1]).toMatchObject({ id: 'plugin:p:a', source: 'plugin:p', name: 'Zed' })
+    registerPluginTemplate('p', raw('a', 'Yak'))
+    registerPluginTemplate('q', raw('b'))
+    expect(ofPlugins().map((t) => t.name)).toEqual(['b', 'Yak'])
+    unregisterPluginTemplates('p')
+    expect(ofPlugins().map((t) => t.id)).toEqual(['plugin:q:b'])
+    unregisterPluginTemplates('q')
+  })
+
+  it('says why it refused one', () => {
+    for (let i = 0; i < 20; i++) expect(registerPluginTemplate('p', raw(`t${i}`))).toBeNull()
+    expect(registerPluginTemplate('p', raw('t20'))).toMatch(/20/)
+    expect(registerPluginTemplate('p', raw('t0'))).toBeNull()
+    expect(registerPluginTemplate('p', raw('bad id'))).toMatch(/id/)
+    expect(registerPluginTemplate('p', { ...raw('t0'), body: 5 })).toMatch(/body/)
+    unregisterPluginTemplates('p')
+  })
+
+  it("can't be saved over, or claimed by an imported file", async () => {
+    registerPluginTemplate('p', raw('a'))
+    await expect(saveTemplate(ofPlugins()[0])).rejects.toThrow()
+    expect(invoke).not.toHaveBeenCalled()
+    const parsed = parseTemplateFile(JSON.stringify({ ...raw('a'), source: 'plugin:p' }))
+    expect(parsed.ok && parsed.template.source).toBe('user')
+    unregisterPluginTemplates('p')
   })
 })

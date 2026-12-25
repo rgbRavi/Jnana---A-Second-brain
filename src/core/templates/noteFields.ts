@@ -7,6 +7,7 @@ import { invoke } from '../ipc'
 import { eventBus } from '../../lib/eventBus'
 import { log } from '../../lib/logger'
 import { serializeCsv } from '../table'
+import { isHiddenKey } from './periodic'
 import { isBlank, isTable, tableGrid } from './tableAnswer'
 import { getTemplates, rewritingAnswers } from './templateStore'
 import { RESERVED_KEYS, type Answers } from './template'
@@ -43,7 +44,7 @@ export const referencesNotes = (rows: NoteFields[]): boolean =>
 export function exportFields(f: NoteFields, titleOf: (id: string) => string | undefined): ExportFields {
   const values = Object.entries(f.answers).flatMap(([key, v]): [string, string | number][] => {
     // Keys come from the database: only plain ones may become YAML keys.
-    if (!/^\w+$/.test(key) || RESERVED_KEYS.includes(key)) return []
+    if (!/^\w+$/.test(key) || isHiddenKey(key) || RESERVED_KEYS.includes(key)) return []
     if (typeof v === 'string' || typeof v === 'number') return [[key, v]]
     if (isTable(v)) return isBlank(v) ? [] : [[key, serializeCsv(tableGrid(v))]]
     if (v && 'noteId' in v) return [[key, `[[${titleOf(v.noteId) ?? v.title}]]`]]

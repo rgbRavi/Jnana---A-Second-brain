@@ -15,6 +15,7 @@ import { indexNotes, loadAiConfig } from '../../../core/ai'
 import { setNotesSubView } from '../../notes/working/useWorkingLayout'
 import { NOTES_PREFS_KEY, setNotesFilter } from '../../notes/useNotesViewPrefs'
 import { NoteModal } from '../../../ui/NoteModal'
+import { openPeriodNote } from '../../../ui/templates/openPeriodNote'
 import styles from './Dashboard.module.css'
 import { useDashboardData } from './useDashboardData'
 import { useDashboardPrefs } from './useDashboardPrefs'
@@ -22,12 +23,13 @@ import { SECTIONS, itemTitle } from './registry'
 import { PluginCardBody } from './PluginCardBody'
 import { getDashboardCard } from '../../../lib/pluginContributions'
 import { DashboardCard } from './components/DashboardCard'
+import { ViewCard } from './components/ViewCard'
 import { DashboardGrid, compact } from './components/DashboardGrid'
 import { HeroSection, type DashboardActions } from './sections'
 import { CustomizePanel } from './CustomizePanel'
 import { LayoutSwitcher } from './LayoutSwitcher'
 import { ScopeChip } from '../../../ui/ScopeChip'
-import { COLLAPSED_H, GRID_COLS, GRID_MARGIN, ROW_HEIGHT, isPluginItem, type DashboardItemId, type GridItem } from './types'
+import { COLLAPSED_H, GRID_COLS, GRID_MARGIN, ROW_HEIGHT, isPluginItem, isViewItem, type DashboardItemId, type GridItem } from './types'
 
 /** "a", "a and b", "a, b and c" */
 const listJoin = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
@@ -46,7 +48,7 @@ export function Dashboard() {
   const data = useDashboardData()
   const prefs = useDashboardPrefs()
   const navigate = useNavigate()
-  const { update, updateTags } = useNotesContext()
+  const { notes, loading, error, create, update, updateTags } = useNotesContext()
   const [openNote, setOpenNote] = useState<Note | null>(null)
   // One indexing pass at a time — the tile stays clickable while it runs.
   const indexingRef = useRef(false)
@@ -125,6 +127,9 @@ export function Dashboard() {
       navigate('/graph')
     },
     newNote: () => setViewState('notes.composer.state', 'expanded'),
+    openToday: () => {
+      void openPeriodNote('day', { notes, loading, error, create, update }).then((outcome) => { if (outcome === 'opened') navigate('/notes') })
+    },
     recordAudio: () => {
       setViewState('notes.composer.state', 'expanded')
       eventBus.emit('composer:record', null)
@@ -142,6 +147,7 @@ export function Dashboard() {
   const isVisible = (id: DashboardItemId) =>
     !prefs.isHidden(id) &&
     (!isPluginItem(id) || getDashboardCard(id) !== undefined) &&
+    (!isViewItem(id) || itemTitle(id) !== undefined) &&
     !(id === 'backgroundTasks' && data.tasks.length === 0) &&
     !(id === 'continueLearning' && !data.loading && data.continueLearning.length <= 1)
 
@@ -171,6 +177,17 @@ export function Dashboard() {
           onToggleCollapse={() => prefs.toggleCollapsed(id)}
         >
           <PluginCardBody cardKey={id} />
+        </DashboardCard>
+      )
+    }
+    if (isViewItem(id)) {
+      return (
+        <DashboardCard
+          title={itemTitle(id) ?? ''}
+          collapsed={prefs.isCollapsed(id)}
+          onToggleCollapse={() => prefs.toggleCollapsed(id)}
+        >
+          <ViewCard viewId={id.slice('view:'.length)} data={data} actions={actions} />
         </DashboardCard>
       )
     }

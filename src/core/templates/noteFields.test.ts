@@ -30,6 +30,9 @@ describe('noteFields', () => {
     expect(exportFields({ noteId: 'n', templateId: 't', answers: { r: { columns: ['A', 'B'], rows: [['1', 'x, y']] }, e: { columns: ['A'], rows: [] }, l: 'a\nb' } }, () => undefined).values)
       .toEqual([['r', 'A,B\n1,"x, y"'], ['l', 'a\nb']]))
 
+  it('leaves the period out of an export', () =>
+    expect(exportFields({ noteId: 'n', templateId: 't', answers: { _period: 'day:2026-12-25', course: 'ML' } }, () => undefined).values).toEqual([['course', 'ML']]))
+
   it('treats unreadable answers as none', async () => {
     vi.mocked(invoke).mockResolvedValue({ noteId: 'n', templateId: 't', answers: null })
     expect(await getNoteFields('n')).toBeNull()

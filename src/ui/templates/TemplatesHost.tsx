@@ -6,10 +6,16 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useNotesContext } from '../../context/NotesContext'
+import { listNoteFields } from '../../core/templates/noteFields'
+import { findPeriodNote } from '../../core/templates/periodic'
+import { reportUnfilled, resolvePlaceholders } from '../../core/templates/placeholders'
 import { renderTemplate } from '../../core/templates/render'
 import type { Answers, NoteTemplate, TemplateField } from '../../core/templates/template'
+import { getActiveVaultId } from '../../lib/activeVault'
 import { toast } from '../../lib/toast'
+import { openNoteInWorking } from '../../views/notes/working/useWorkingLayout'
 import { makeNoteFromTemplate } from './makeNote'
+import { notesUnloaded } from './openPeriodNote'
 import { TemplateEditor } from './TemplateEditor'
 import { TemplateForm } from './TemplateForm'
 import { TemplatePicker } from './TemplatePicker'
@@ -31,7 +37,7 @@ function trapTab(e: React.KeyboardEvent<HTMLDivElement>) {
 export function TemplatesHost() {
   const state = useSyncExternalStore(subscribeTemplateView, getTemplateView)
   const open = !!state
-  const { notes, create, update } = useNotesContext()
+  const { notes, loading, error, create, update } = useNotesContext()
   const navigate = useNavigate()
   const creating = useRef(false)
   const modalRef = useRef<HTMLDivElement>(null)
@@ -50,7 +56,17 @@ export function TemplatesHost() {
   if (!state) return null
 
   const make = async (t: NoteTemplate, answers: Answers) => {
-    await makeNoteFromTemplate(t, answers, { create, update })
+    const period = state.view === 'form' ? state.period : undefined
+    // The form stays open with its answers, to be sent again.
+    if (period && notesUnloaded(loading, error)) return
+    // Looked for again: it may have been made while the form was open.
+    const found = period && findPeriodNote(await listNoteFields(), notes, getActiveVaultId(), period.key)
+    if (found) {
+      openNoteInWorking(found.id, found.vaultId ?? undefined)
+      toast.info('That note already exists, so it was opened.')
+    } else {
+      await makeNoteFromTemplate(t, answers, { create, update, now: period?.now, period: period?.key })
+    }
     closeTemplates()
     navigate('/notes')
   }
@@ -60,7 +76,13 @@ export function TemplatesHost() {
   const asked = (t: NoteTemplate): TemplateField[] => (insert ? t.fields.filter((f) => f.type !== 'file') : t.fields)
   const use = async (t: NoteTemplate, answers: Answers) => {
     if (!insert) return make(t, answers)
-    const { body, caret, sections } = renderTemplate(t, answers, new Date())
+    const now = new Date()
+    // Only the body is inserted, so the title's placeholders aren't called.
+    const { values, failed } = await resolvePlaceholders({ ...t, title: '' }, now)
+    // Closed while a plugin was answering: nothing is inserted.
+    if (getTemplateView()?.key !== state.key) return
+    const { body, caret, sections } = renderTemplate(t, answers, now, values)
+    reportUnfilled(failed)
     closeTemplates()
     if (sections.length) toast('AI sections are only filled in a new note.')
     insert(body, caret)
