@@ -107,7 +107,7 @@ export function formatPattern(d: Date, pattern: string): string {
 }
 
 /** Local midnight: `new Date('2026-12-24')` would be the 23rd west of UTC. */
-function localDate(ymd: string): Date | null {
+export function localDate(ymd: string): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd)
   return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null
 }
