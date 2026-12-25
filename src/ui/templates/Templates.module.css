@@ -367,6 +367,11 @@
   border-color: var(--accent);
 }
 
+/* CodeMirror's own theme makes the scroller monospace. */
+.rich :global(.cm-scroller) {
+  font-family: var(--font-body);
+}
+
 .richText :global(.cm-content) {
   min-height: 4.5rem;
 }

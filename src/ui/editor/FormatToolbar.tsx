@@ -122,7 +122,7 @@ function SwatchDropdown({ title, glyph, onPick, disabled, below }: SwatchDropdow
   }
 
   return (
-    <div className={styles.colorWrap} ref={wrapRef}>
+    <div className={below ? `${styles.colorWrap} ${styles.colorWrapBelow}` : styles.colorWrap} ref={wrapRef}>
       <button
         type="button"
         className={styles.btn}
