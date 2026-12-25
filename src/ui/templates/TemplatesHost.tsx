@@ -6,9 +6,13 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useNotesContext } from '../../context/NotesContext'
+import { listNoteFields } from '../../core/templates/noteFields'
+import { findPeriodNote } from '../../core/templates/periodic'
 import { renderTemplate } from '../../core/templates/render'
 import type { Answers, NoteTemplate, TemplateField } from '../../core/templates/template'
+import { getActiveVaultId } from '../../lib/activeVault'
 import { toast } from '../../lib/toast'
+import { openNoteInWorking } from '../../views/notes/working/useWorkingLayout'
 import { makeNoteFromTemplate } from './makeNote'
 import { TemplateEditor } from './TemplateEditor'
 import { TemplateForm } from './TemplateForm'
@@ -50,7 +54,15 @@ export function TemplatesHost() {
   if (!state) return null
 
   const make = async (t: NoteTemplate, answers: Answers) => {
-    await makeNoteFromTemplate(t, answers, { create, update })
+    const period = state.view === 'form' ? state.period : undefined
+    // Looked for again: it may have been made while the form was open.
+    const found = period && findPeriodNote(await listNoteFields(), notes, getActiveVaultId(), period.key)
+    if (found) {
+      openNoteInWorking(found.id, found.vaultId ?? undefined)
+      toast.info('That note already exists, so it was opened.')
+    } else {
+      await makeNoteFromTemplate(t, answers, { create, update, now: period?.now, period: period?.key })
+    }
     closeTemplates()
     navigate('/notes')
   }

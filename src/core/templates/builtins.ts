@@ -58,6 +58,10 @@ export const BUILTIN_TEMPLATES: NoteTemplate[] = [
     '{{working_title}}', ['Idea', 'Outline', 'Draft', 'To fix'], ['writing']),
   pack('Daily', 'daily', '📅', 'A note for today.', [],
     '{{date:YYYY-MM-DD}}', ['Today', 'Notes', 'Tomorrow'], ['personal']),
+  pack('Weekly', 'weekly', '🗓️', 'Plan a week and look back on it.', [],
+    'Week of {{date:YYYY-MM-DD}}', ['Plan', 'Notes', 'Done', 'Next week'], ['personal']),
+  pack('Monthly', 'monthly', '📆', 'Goals for a month and how it went.', [],
+    '{{date:MMMM YYYY}}', ['Goals', 'Notes', 'Looking back', 'Next month'], ['personal']),
   pack('Concept', 'concept', '💡', 'One idea explained: definition, intuition, example and pitfalls.', [['concept', 'Concept', 'text*']],
     '{{concept}}', [
       ['Definition', 'Define {{concept}} in two or three plain sentences.'],

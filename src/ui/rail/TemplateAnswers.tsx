@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { registerCloseFlush } from '../../core/closeGuard'
 import { getNoteFields, setNoteFields } from '../../core/templates/noteFields'
+import { isHiddenKey } from '../../core/templates/periodic'
 import { answerProblem, answerText } from '../../core/templates/tableAnswer'
 import type { Answers, FieldValue, TemplateField } from '../../core/templates/template'
 import type { AnswerMoves } from '../../core/templates/templateStore'
@@ -147,7 +148,8 @@ export function TemplateAnswers({ noteId, notes }: { noteId: string; notes: Note
   const template = templates.find((t) => t.id === templateId)
   const fields: TemplateField[] = template?.fields ?? []
   fieldsRef.current = fields
-  const extra = Object.keys(draft).filter((k) => !fields.some((f) => f.key === k))
+  const extra = Object.keys(draft).filter((k) => !isHiddenKey(k) && !fields.some((f) => f.key === k))
+  if (!fields.length && !extra.length) return null
 
   const change = (key: string, value: FieldValue | undefined, now: boolean) => {
     const next = { ...draftRef.current }

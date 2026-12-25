@@ -31,6 +31,22 @@ describe('TemplateAnswers', () => {
     expect(container.textContent).toBe('')
   })
 
+  it('never shows the period, and keeps it when saving', async () => {
+    serve({ noteId: 'n1', templateId: 'builtin:daily', answers: { _period: 'day:2026-12-25' } })
+    const only = mount()
+    await act(async () => {})
+    expect(only.container.textContent).toBe('')
+    only.unmount()
+    serve({ ...row, answers: { course: 'ML', _period: 'day:2026-12-25' } })
+    mount()
+    await waitFor(() => expect(course().value).toBe('ML'))
+    expect(screen.queryByText('_period')).toBeNull()
+    fireEvent.change(course(), { target: { value: 'AI' } })
+    fireEvent.blur(course())
+    await waitFor(() => expect(calls('set_note_fields')).toHaveLength(1))
+    expect(calls('set_note_fields')[0][1]).toMatchObject({ answers: { course: 'AI', _period: 'day:2026-12-25' } })
+  })
+
   it('saves on blur without touching the note, and lists answers of removed fields', async () => {
     serve(row)
     mount()

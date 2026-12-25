@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { BUILTIN_TEMPLATES, orderFor } from './builtins'
-import { countSections, placeholdersIn } from './render'
+import { countSections, placeholdersIn, renderTemplate } from './render'
 import { validateTemplate } from './template'
 
 describe('built-in templates', () => {
@@ -14,6 +14,12 @@ describe('built-in templates', () => {
     expect(used).toEqual(expect.arrayContaining(keys))
     expect(used.filter((k) => !keys.includes(k) && !['title', 'date', 'time', 'cursor'].includes(k))).toEqual([])
     expect(t.body.split('{{cursor}}')).toHaveLength(2)
+  })
+
+  it('names a week by the day it is rendered for, after Daily', () => {
+    const at = BUILTIN_TEMPLATES.findIndex((t) => t.id === 'builtin:daily')
+    expect(BUILTIN_TEMPLATES.slice(at + 1, at + 3).map((t) => t.id)).toEqual(['builtin:weekly', 'builtin:monthly'])
+    expect(renderTemplate(BUILTIN_TEMPLATES[at + 1], {}, new Date(2026, 11, 21)).title).toBe('Week of 2026-12-21')
   })
 
   it('has a Concept template that AI writes, first in a knowledge base', () => {
