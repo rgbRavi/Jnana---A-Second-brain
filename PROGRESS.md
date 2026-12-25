@@ -596,6 +596,13 @@ Notes:
 - [x] **Web-page embeds** — `![webpage](url)` preview card (OG metadata cached Rust-side) + Live
       view iframe (YouTube rewritten to `/embed/`); `has:webpage` auto-tag, chip, and Notes filter
 
+### Note templates — Phases 1–4 (hand checks pending)
+- [x] Templates with a form, saved answers, AI sections, agents writing through a template
+- [x] Formatting, long text and table answers
+- [x] Table view of the answers in Notes: sort, filter, one row per table row, saved views, Home card, "Quiz me"
+- [x] Today's / this week's / this month's note, with a template for each
+- [x] Plugin templates and `{{placeholders}}` (main thread and sandboxed)
+
 ### Graph
 - [x] Force-directed graph view
 - [x] Graph simulation pauses after settling
