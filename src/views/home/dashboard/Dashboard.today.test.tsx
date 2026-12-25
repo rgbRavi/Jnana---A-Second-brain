@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 vi.hoisted(() => localStorage.setItem('jnana.dashboard.prefs', JSON.stringify({ layouts: [], activeLayoutId: 'student' })))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => []) }))
 vi.mock('../../../ui/templates/openPeriodNote', () => ({ openPeriodNote: vi.fn(async () => 'form') }))
-const ctx = vi.hoisted(() => ({ notes: [], create: () => {}, update: () => {} }))
+const ctx = vi.hoisted(() => ({ notes: [], create: () => {}, update: () => {}, loading: true, error: null }))
 vi.mock('../../../context/NotesContext', () => ({ useNotesContext: () => ctx }))
 vi.mock('./useDashboardData', () => ({
   useDashboardData: () => ({ loading: true, notes: [], totals: { notes: 0, connections: 0 }, failedParts: [], tasks: [], continueLearning: [], activity: [], refresh: vi.fn() }),
@@ -26,6 +26,6 @@ describe("Today's note", () => {
   it('is a quick action for the daily note', () => {
     render(<MemoryRouter><Dashboard /></MemoryRouter>)
     fireEvent.click(screen.getByRole('button', { name: "Today's note" }))
-    expect(openPeriodNote).toHaveBeenCalledWith('day', expect.anything())
+    expect(openPeriodNote).toHaveBeenCalledWith('day', expect.objectContaining({ loading: true, error: null }))
   })
 })

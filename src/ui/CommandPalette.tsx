@@ -119,10 +119,10 @@ function MeaningRunner({ notes, query, onChange }: { notes: Note[]; query: strin
 export function CommandPalette() {
   const navigate = useNavigate()
   const [{ showDeveloperOptions }] = useGeneralSettings()
-  const { notes, create, update } = useNotesContext()
+  const { notes, loading, error, create, update } = useNotesContext()
   // Read by commands, which aren't rebuilt when notes change.
-  const notesDeps = useRef({ notes, create, update })
-  notesDeps.current = { notes, create, update }
+  const notesDeps = useRef({ notes, loading, error, create, update })
+  notesDeps.current = { notes, loading, error, create, update }
   const { workspaces } = useWorkspaces()
   const { workspaceId: scopeId, noteIds } = useScopedNoteIds()
   const scopeName = scopeId ? workspaces.find((w) => w.id === scopeId)?.name ?? null : null

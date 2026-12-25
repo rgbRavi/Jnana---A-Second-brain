@@ -15,6 +15,7 @@ import { getActiveVaultId } from '../../lib/activeVault'
 import { toast } from '../../lib/toast'
 import { openNoteInWorking } from '../../views/notes/working/useWorkingLayout'
 import { makeNoteFromTemplate } from './makeNote'
+import { notesUnloaded } from './openPeriodNote'
 import { TemplateEditor } from './TemplateEditor'
 import { TemplateForm } from './TemplateForm'
 import { TemplatePicker } from './TemplatePicker'
@@ -36,7 +37,7 @@ function trapTab(e: React.KeyboardEvent<HTMLDivElement>) {
 export function TemplatesHost() {
   const state = useSyncExternalStore(subscribeTemplateView, getTemplateView)
   const open = !!state
-  const { notes, create, update } = useNotesContext()
+  const { notes, loading, error, create, update } = useNotesContext()
   const navigate = useNavigate()
   const creating = useRef(false)
   const modalRef = useRef<HTMLDivElement>(null)
@@ -56,6 +57,8 @@ export function TemplatesHost() {
 
   const make = async (t: NoteTemplate, answers: Answers) => {
     const period = state.view === 'form' ? state.period : undefined
+    // The form stays open with its answers, to be sent again.
+    if (period && notesUnloaded(loading, error)) return
     // Looked for again: it may have been made while the form was open.
     const found = period && findPeriodNote(await listNoteFields(), notes, getActiveVaultId(), period.key)
     if (found) {

@@ -48,7 +48,7 @@ export function Dashboard() {
   const data = useDashboardData()
   const prefs = useDashboardPrefs()
   const navigate = useNavigate()
-  const { notes, create, update, updateTags } = useNotesContext()
+  const { notes, loading, error, create, update, updateTags } = useNotesContext()
   const [openNote, setOpenNote] = useState<Note | null>(null)
   // One indexing pass at a time — the tile stays clickable while it runs.
   const indexingRef = useRef(false)
@@ -128,7 +128,7 @@ export function Dashboard() {
     },
     newNote: () => setViewState('notes.composer.state', 'expanded'),
     openToday: () => {
-      void openPeriodNote('day', { notes, create, update }).then((outcome) => { if (outcome === 'opened') navigate('/notes') })
+      void openPeriodNote('day', { notes, loading, error, create, update }).then((outcome) => { if (outcome === 'opened') navigate('/notes') })
     },
     recordAudio: () => {
       setViewState('notes.composer.state', 'expanded')

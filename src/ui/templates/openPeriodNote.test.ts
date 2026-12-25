@@ -27,6 +27,7 @@ const serve = () =>
     if (cmd === 'set_note_fields') rows.push({ noteId: args.noteId, templateId: args.templateId, answers: args.answers })
     return cmd === 'list_note_fields' ? rows : undefined
   }) as never)
+const ready = { loading: false, error: null }
 const today = () => periodKey('day', new Date(), 'monday')
 const row = (noteId: string) => ({ noteId, templateId: 'builtin:daily', answers: { _period: today() } })
 
@@ -43,12 +44,12 @@ beforeEach(() => {
 
 describe('openPeriodNote', () => {
   it('makes one note however often it is asked, then opens it', async () => {
-    const first = openPeriodNote('day', { notes, create })
-    const second = openPeriodNote('day', { notes, create })
+    const first = openPeriodNote('day', { notes, create, ...ready })
+    const second = openPeriodNote('day', { notes, create, ...ready })
     expect(await Promise.all([first, second])).toEqual(['opened', 'opened'])
     expect(create).toHaveBeenCalledTimes(1)
     vi.mocked(openNoteInWorking).mockClear()
-    expect(await openPeriodNote('day', { notes, create })).toBe('opened')
+    expect(await openPeriodNote('day', { notes, create, ...ready })).toBe('opened')
     expect(create).toHaveBeenCalledTimes(1)
     expect(openNoteInWorking).toHaveBeenCalledWith('n0', undefined)
   })
@@ -56,17 +57,36 @@ describe('openPeriodNote', () => {
   it('makes a new one when the note is in Trash or in another vault', async () => {
     notes = [{ id: 'other', vaultId: 'v2', title: '', content: '', tags: [], createdAt: 1, updatedAt: 1 } as Note]
     rows = [row('trashed'), row('other')]
-    expect(await openPeriodNote('day', { notes, create })).toBe('opened')
+    expect(await openPeriodNote('day', { notes, create, ...ready })).toBe('opened')
     expect(create).toHaveBeenCalledTimes(1)
     expect(openNoteInWorking).not.toHaveBeenCalledWith('other', expect.anything())
   })
 
+  it('does nothing while the notes load, and opens the note on the next press', async () => {
+    const info = vi.spyOn(toast, 'info')
+    rows = [row('theirs')]
+    expect(await openPeriodNote('day', { notes: [], create, loading: true, error: null })).toBe('failed')
+    expect(info).toHaveBeenCalledWith('Your notes are still loading. Try again in a moment.')
+    expect(invoke).not.toHaveBeenCalled()
+    notes = [{ id: 'theirs', title: '', content: '', tags: [], createdAt: 1, updatedAt: 1 } as Note]
+    expect(await openPeriodNote('day', { notes, create, ...ready })).toBe('opened')
+    expect(openNoteInWorking).toHaveBeenCalledWith('theirs', undefined)
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('makes nothing when the notes failed to load', async () => {
+    const error = vi.spyOn(toast, 'error')
+    expect(await openPeriodNote('day', { notes: [], create, loading: false, error: 'Could not load your notes.' })).toBe('failed')
+    expect(error).toHaveBeenCalledWith("Couldn't look for the note.")
+    expect(create).not.toHaveBeenCalled()
+  })
+
   it('opens the form for a template with fields, once', async () => {
     setGeneralSettings({ periodTemplates: { day: 'builtin:lecture', week: 'builtin:weekly', month: 'builtin:monthly' } })
-    expect(await openPeriodNote('day', { notes, create })).toBe('form')
+    expect(await openPeriodNote('day', { notes, create, ...ready })).toBe('form')
     const view = getTemplateView()
     expect(view).toMatchObject({ view: 'form', period: { key: today() } })
-    expect(await openPeriodNote('day', { notes, create })).toBe('form')
+    expect(await openPeriodNote('day', { notes, create, ...ready })).toBe('form')
     expect(getTemplateView()).toBe(view)
     expect(create).not.toHaveBeenCalled()
   })
@@ -74,11 +94,11 @@ describe('openPeriodNote', () => {
   it('makes nothing when the answers cannot be read or the template is gone', async () => {
     const error = vi.spyOn(toast, 'error')
     vi.mocked(invoke).mockRejectedValue('no')
-    expect(await openPeriodNote('day', { notes, create })).toBe('failed')
+    expect(await openPeriodNote('day', { notes, create, ...ready })).toBe('failed')
     expect(error).toHaveBeenCalledWith("Couldn't look for the note.")
     serve()
     setGeneralSettings({ periodTemplates: { day: 'user:gone', week: 'builtin:weekly', month: 'builtin:monthly' } })
-    expect(await openPeriodNote('day', { notes, create })).toBe('failed')
+    expect(await openPeriodNote('day', { notes, create, ...ready })).toBe('failed')
     expect(error).toHaveBeenCalledWith('The template for this note is gone. Pick another in Settings → General.')
     expect(create).not.toHaveBeenCalled()
   })

@@ -353,15 +353,15 @@ export interface PluginAiApi {
   registerAgent(agent: PluginAgentDefinition): void
 }
 
+/** A note template from a plugin. `id` is 1 to 64 letters, digits, `_ . : -`. */
+export type PluginTemplate = Pick<NoteTemplate, 'name' | 'fields' | 'title' | 'body'> &
+  Partial<Pick<NoteTemplate, 'icon' | 'description' | 'workspaceKinds'>> & { id: string }
+
 /**
  * The sandboxed context handed to an inline plugin's `init(ctx)`. Everything a
  * first-party plugin needs without reaching into `core/` directly: the event bus,
  * scoped storage, a scoped notes API, and note-type registration.
  */
-/** A note template from a plugin. `id` is 1 to 64 letters, digits, `_ . : -`. */
-export type PluginTemplate = Pick<NoteTemplate, 'name' | 'fields' | 'title' | 'body'> &
-  Partial<Pick<NoteTemplate, 'icon' | 'description' | 'workspaceKinds'>> & { id: string }
-
 export interface PluginContext {
   /** The plugin's own id (its storage/query scope). */
   pluginId: string

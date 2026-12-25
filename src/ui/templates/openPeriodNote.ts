@@ -16,12 +16,28 @@ import { makeNoteFromTemplate, type MakeDeps } from './makeNote'
 import { getTemplateView, openTemplates } from './templateUiStore'
 
 type Outcome = 'opened' | 'form' | 'failed'
-interface Deps { notes: Note[]; create: MakeDeps['create']; update?: MakeDeps['update'] }
+interface Deps {
+  notes: Note[]
+  /** From the notes context: until they are loaded, "no note yet" can't be known. */
+  loading: boolean
+  error: string | null
+  create: MakeDeps['create']
+  update?: MakeDeps['update']
+}
+
+/** True, after saying why, when the list of notes can't be trusted. */
+export function notesUnloaded(loading: boolean, error: string | null): boolean {
+  if (loading) toast.info('Your notes are still loading. Try again in a moment.')
+  else if (error) toast.error("Couldn't look for the note.")
+  return loading || !!error
+}
 
 /** A second press while one is running must not make a second note. */
 const running = new Map<string, Promise<Outcome>>()
 
 export function openPeriodNote(p: Period, deps: Deps): Promise<Outcome> {
+  // Before `running`, so a later press starts afresh.
+  if (notesUnloaded(deps.loading, deps.error)) return Promise.resolve('failed')
   const real = new Date()
   const { weekStart, periodTemplates } = getGeneralSettings()
   const key = periodKey(p, real, weekStart)

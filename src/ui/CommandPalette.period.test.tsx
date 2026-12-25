@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => []) }))
 vi.mock('./templates/openPeriodNote', () => ({ openPeriodNote: vi.fn(async () => 'form') }))
 // One object: a new notes array each render would rebuild the search index for ever.
-const ctx = vi.hoisted(() => ({ notes: [], create: () => {}, update: () => {} }))
+const ctx = vi.hoisted(() => ({ notes: [], create: () => {}, update: () => {}, loading: false, error: null }))
 vi.mock('../context/NotesContext', () => ({ useNotesContext: () => ctx }))
 
 import { act, fireEvent, render, screen } from '@testing-library/react'
@@ -20,6 +20,6 @@ describe('periodic note commands', () => {
     render(<MemoryRouter><CommandPalette /></MemoryRouter>)
     await act(async () => eventBus.emit('palette:open', {}))
     fireEvent.click(screen.getByText(label))
-    expect(openPeriodNote).toHaveBeenLastCalledWith(period, expect.objectContaining({ notes: [] }))
+    expect(openPeriodNote).toHaveBeenLastCalledWith(period, expect.objectContaining({ notes: [], loading: false, error: null }))
   })
 })
