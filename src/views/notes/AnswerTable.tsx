@@ -18,7 +18,7 @@ import type { Note } from '../../types'
 import { armQuiz } from '../../ui/ai/armQuiz'
 import { ContextMenu, type MenuItem } from '../../ui/ContextMenu'
 import { noteMenuItems } from '../../ui/noteMenuItems'
-import { SettingSelect } from '../../ui/settings/SettingControls'
+import { SettingSelect, SettingToggle } from '../../ui/settings/SettingControls'
 import { openTemplates } from '../../ui/templates/templateUiStore'
 import type { AnswerTableState } from './useAnswerTable'
 import NoteStyles from './Notes.module.css'
@@ -326,6 +326,11 @@ export function AnswerTable({ table, rows, vaultNotes, allNotes, selected, favSe
         <button type="button" className={styles.button} onClick={() => void saveNew()}>Save view</button>
         {view && (
           <>
+            <SettingToggle
+              label="Show on Home"
+              checked={view.onHome}
+              onChange={(onHome) => attempt(() => saveAnswerView({ ...view, onHome }), "Couldn't change the view.")}
+            />
             <button type="button" className={styles.button} onClick={() => store({ ...view, ...spec })}>Update</button>
             <button type="button" className={styles.button} onClick={() => void rename(view)}>Rename</button>
             <button type="button" className={styles.button} onClick={() => void remove(view)}>Delete</button>

@@ -69,7 +69,7 @@ function openInWorking(note: Note) {
 }
 
 /** Right-click, or ContextMenu / Shift+F10 on the card itself, opens the note menu. */
-function useNoteCardMenu() {
+export function useNoteCardMenu() {
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
   const close = useCallback(() => setMenu(null), [])
   const bind = (note: Note, extra: MenuItem[] = []) => {
