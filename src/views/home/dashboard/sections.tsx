@@ -3,7 +3,7 @@
 
 import { useCallback, useRef, useState } from 'react'
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
-import { Bot, File, FileText, FileUp, Film, Image, Link2, Mic, Music, Paperclip, Search, SearchX, SquarePen, Star, Tag, Unlink } from 'lucide-react'
+import { Bot, CalendarDays, File, FileText, FileUp, Film, Image, Link2, Mic, Music, Paperclip, Search, SearchX, SquarePen, Star, Tag, Unlink } from 'lucide-react'
 import styles from './Dashboard.module.css'
 import { preview, relativeTime } from './format'
 import { useWheelHorizontal } from './useWheelHorizontal'
@@ -40,6 +40,8 @@ export interface DashboardActions {
   /** Open the graph with suggested links drawn between unlinked pairs. */
   showSuggestedLinks: () => void
   newNote: () => void
+  /** Opens today's note, making it the first time. */
+  openToday: () => void
   recordAudio: () => void
   importFile: () => void
 }
@@ -146,6 +148,7 @@ export function QuickActionsSection({ actions }: SectionProps) {
   return (
     <div className={styles.quickGrid}>
       <QuickActionButton icon={<SquarePen size={22} />} label="New note" onClick={actions.newNote} />
+      <QuickActionButton icon={<CalendarDays size={22} />} label="Today's note" onClick={actions.openToday} />
       <QuickActionButton icon={<Mic size={22} />} label="Record audio" onClick={actions.recordAudio} />
       <QuickActionButton icon={<FileUp size={22} />} label="Import file" onClick={actions.importFile} />
       <QuickActionButton icon={<Search size={22} />} label="Search" title={`Search (${PALETTE_SHORTCUT})`} onClick={openCommandPalette} />

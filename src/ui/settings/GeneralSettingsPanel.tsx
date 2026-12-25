@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import type { Period } from '../../core/templates/periodic'
 import { useGeneralSettings } from '../../hooks/useGeneralSettings'
+import { useNoteTemplates } from '../../hooks/useNoteTemplates'
 import { useDashboardPrefs } from '../../views/home/dashboard/useDashboardPrefs'
 import type { SuggestionSource } from '../../core/graph/suggestedLinks'
 import { SettingSelect, SettingToggle, type SelectOption } from './SettingControls'
@@ -41,10 +43,18 @@ const SOURCE_OPTIONS: SelectOption[] = [
   { value: 'ai', label: 'AI — related text' },
 ]
 
+const PERIODS: [Period, string][] = [
+  ['day', 'Daily note'],
+  ['week', 'Weekly note'],
+  ['month', 'Monthly note'],
+]
+
 /** Settings → General: app-wide behaviour (startup, delete safety, dates, Home dashboard). */
 export function GeneralSettingsPanel() {
   const [opts, setOpts] = useGeneralSettings()
   const prefs = useDashboardPrefs()
+  const templates = useNoteTemplates()
+  const templateOptions = templates.map((t) => ({ value: t.id, label: `${t.icon} ${t.name}` }))
 
   return (
     <SettingPanel>
@@ -101,6 +111,22 @@ export function GeneralSettingsPanel() {
             onChange={(v) => setOpts({ weekStart: v as typeof opts.weekStart })}
           />
         </SettingField>
+      </SettingSection>
+
+      <SettingSection title="Periodic notes" intro="The template used for today's, this week's and this month's note.">
+        {PERIODS.map(([period, label]) => {
+          const value = opts.periodTemplates[period]
+          return (
+            <SettingField key={period} label={label} htmlFor={`general-period-${period}`}>
+              <SettingSelect
+                id={`general-period-${period}`}
+                value={value}
+                options={templates.some((t) => t.id === value) ? templateOptions : [{ value, label: 'Template no longer available' }, ...templateOptions]}
+                onChange={(id) => setOpts({ periodTemplates: { ...opts.periodTemplates, [period]: id } })}
+              />
+            </SettingField>
+          )
+        })}
       </SettingSection>
 
       <SettingSection

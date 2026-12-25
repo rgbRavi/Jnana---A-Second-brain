@@ -14,9 +14,11 @@ import { openComposer } from './editor/NoteCreator'
 import { workspaceColor } from '../core/workspaces'
 import { openNoteInWorking, setNotesSubView } from '../views/notes/working/useWorkingLayout'
 import { listNoteTypes, subscribeNoteTypes, getNoteTypesVersion, getNoteType, noteDisplayTitle } from '../lib/noteTypes'
-import { Bot, FileText, Folder, Globe, House, Layers, LayoutTemplate, Network, PanelRight, Pencil, Plus, Puzzle, RotateCw, Settings, Sparkles, StickyNote, Trash2, type LucideIcon } from 'lucide-react'
+import { Bot, CalendarDays, FileText, Folder, Globe, House, Layers, LayoutTemplate, Network, PanelRight, Pencil, Plus, Puzzle, RotateCw, Settings, Sparkles, StickyNote, Trash2, type LucideIcon } from 'lucide-react'
 import { toast } from '../lib/toast'
 import { openTemplates } from './templates/templateUiStore'
+import { openPeriodNote } from './templates/openPeriodNote'
+import type { Period } from '../core/templates/periodic'
 import { createNoteIndex, searchNotes } from '../core/search'
 import { getAllAttachmentText } from '../core/attachmentText'
 import { loadAiConfig, getIndexStats } from '../core/ai'
@@ -117,7 +119,10 @@ function MeaningRunner({ notes, query, onChange }: { notes: Note[]; query: strin
 export function CommandPalette() {
   const navigate = useNavigate()
   const [{ showDeveloperOptions }] = useGeneralSettings()
-  const { notes, create } = useNotesContext()
+  const { notes, create, update } = useNotesContext()
+  // Read by commands, which aren't rebuilt when notes change.
+  const notesDeps = useRef({ notes, create, update })
+  notesDeps.current = { notes, create, update }
   const { workspaces } = useWorkspaces()
   const { workspaceId: scopeId, noteIds } = useScopedNoteIds()
   const scopeName = scopeId ? workspaces.find((w) => w.id === scopeId)?.name ?? null : null
@@ -238,10 +243,18 @@ export function CommandPalette() {
     else close()
   })
 
+  const openPeriod = (p: Period) => {
+    close()
+    void openPeriodNote(p, notesDeps.current).then((outcome) => { if (outcome === 'opened') navigate('/notes') })
+  }
+
   const commands: Item[] = useMemo(
     () => [
       { key: 'cmd:new-note', Icon: Pencil, label: 'New note', run: () => { openComposer(); close() } },
       { key: 'cmd:new-from-template', Icon: LayoutTemplate, label: 'New from template…', keywords: 'template lecture meeting lab daily', run: () => { openTemplates({ view: 'pick' }); close() } },
+      { key: 'cmd:today', Icon: CalendarDays, label: 'Open today\'s note', keywords: 'daily journal today', run: () => openPeriod('day') },
+      { key: 'cmd:this-week', Icon: CalendarDays, label: 'Open this week\'s note', keywords: 'weekly review', run: () => openPeriod('week') },
+      { key: 'cmd:this-month', Icon: CalendarDays, label: 'Open this month\'s note', keywords: 'monthly review', run: () => openPeriod('month') },
       // One "New {label}" per registered plugin note type (e.g. Flashcard deck).
       ...listNoteTypes().map((t) => ({
         key: `cmd:new-${t.id}`,

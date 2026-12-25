@@ -15,6 +15,7 @@ import { indexNotes, loadAiConfig } from '../../../core/ai'
 import { setNotesSubView } from '../../notes/working/useWorkingLayout'
 import { NOTES_PREFS_KEY, setNotesFilter } from '../../notes/useNotesViewPrefs'
 import { NoteModal } from '../../../ui/NoteModal'
+import { openPeriodNote } from '../../../ui/templates/openPeriodNote'
 import styles from './Dashboard.module.css'
 import { useDashboardData } from './useDashboardData'
 import { useDashboardPrefs } from './useDashboardPrefs'
@@ -47,7 +48,7 @@ export function Dashboard() {
   const data = useDashboardData()
   const prefs = useDashboardPrefs()
   const navigate = useNavigate()
-  const { update, updateTags } = useNotesContext()
+  const { notes, create, update, updateTags } = useNotesContext()
   const [openNote, setOpenNote] = useState<Note | null>(null)
   // One indexing pass at a time — the tile stays clickable while it runs.
   const indexingRef = useRef(false)
@@ -126,6 +127,9 @@ export function Dashboard() {
       navigate('/graph')
     },
     newNote: () => setViewState('notes.composer.state', 'expanded'),
+    openToday: () => {
+      void openPeriodNote('day', { notes, create, update }).then((outcome) => { if (outcome === 'opened') navigate('/notes') })
+    },
     recordAudio: () => {
       setViewState('notes.composer.state', 'expanded')
       eventBus.emit('composer:record', null)
