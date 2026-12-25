@@ -11,6 +11,7 @@ import { goToAiMode } from "./hooks/aiNav";
 import { initRunManager } from "./core/ai/agent/runManager";
 import { loadAgents } from "./core/ai/agent/agentStore";
 import { loadUserTools } from "./core/ai/agent/userTools";
+import { loadTemplates } from "./core/templates/templateStore";
 import { runReviewSweep } from "./core/agentRuns";
 import { installCloseGuard } from "./core/closeGuard";
 import { foldLegacyRulesOnce } from "./core/aiRules";
@@ -24,6 +25,7 @@ import { Toaster } from "./ui/Toaster";
 import { DialogHost } from "./ui/DialogHost";
 import { AgentEditorHost } from "./ui/agents/AgentEditor";
 import { ToolEditorHost } from "./ui/agents/ToolEditor";
+import { TemplatesHost } from "./ui/templates/TemplatesHost";
 import { installAutoStart } from "./ui/agents/autoStart";
 import { CommandPalette } from "./ui/CommandPalette";
 import { PdfRefViewerHost } from "./ui/PdfRefViewerHost";
@@ -128,6 +130,7 @@ function AppInner() {
         void initRunManager().catch((e) => log.error('Agent run manager init failed', e))
         void loadAgents().catch((e) => log.error("Agent store load failed", e))
         void loadUserTools().catch((e) => log.error("Tool store load failed", e))
+        void loadTemplates().catch((e) => log.error("Template store load failed", e))
         void runReviewSweep()
         const t = window.setInterval(() => void runReviewSweep(), 86_400_000)
         return () => window.clearInterval(t)
@@ -322,6 +325,7 @@ function AppInner() {
             <DialogHost />
             <AgentEditorHost />
             <ToolEditorHost />
+            <TemplatesHost />
             <ThemeStudioOverlay />
             <OnboardingOverlay />
         </div>

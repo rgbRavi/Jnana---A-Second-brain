@@ -4,6 +4,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useNotesContext } from '../../../context/NotesContext'
+import { openTemplates } from '../../../ui/templates/templateUiStore'
 import { useActiveVaultId } from '../../../hooks/useVaults'
 import { DEFAULT_VAULT_ID } from '../../../types'
 import type { PaneNode } from './layout'
@@ -157,6 +158,9 @@ export function WorkingNotes({ onBack, backLabel }: { onBack?: () => void; backL
           <div className={Styles.emptyActions}>
             <button type="button" className={Styles.emptyPrimary} onClick={() => void newNote()}>
               New note
+            </button>
+            <button type="button" className={Styles.emptySecondary} onClick={() => openTemplates({ view: 'pick' })}>
+              New from template
             </button>
             <button type="button" className={Styles.emptySecondary} onClick={() => setNotesSubView('gallery')}>
               Browse notes

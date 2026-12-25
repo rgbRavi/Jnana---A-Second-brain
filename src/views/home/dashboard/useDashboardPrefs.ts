@@ -8,6 +8,8 @@
 
 import { useSyncExternalStore } from 'react'
 import type { SuggestionSource } from '../../../core/graph/suggestedLinks'
+import { getAnswerViews, subscribeAnswerViews } from '../../../core/templates/answerViews'
+import { getTemplates, subscribeTemplates } from '../../../core/templates/templateStore'
 import { listDashboardCards, subscribeContributions, type DashboardCardKey } from '../../../lib/pluginContributions'
 import {
   ALL_SECTIONS,
@@ -16,6 +18,7 @@ import {
   defaultGrid,
   GRID_COLS,
   isPluginItem,
+  isViewItem,
   PLUGIN_CARD_H,
   PRESET_LAYOUTS,
   type DashboardItemId,
@@ -23,6 +26,7 @@ import {
   type DashboardPrefs,
   type GridItem,
   type SectionId,
+  type ViewCardKey,
 } from './types'
 
 const STORAGE_KEY = 'jnana.dashboard.prefs'
@@ -32,26 +36,27 @@ const newId = () =>
 
 /** Ensure every section has a grid entry (drop unknown/dupes; fill missing from
  *  the default grid). Layouts from before the grid model fall back to default.
- *  Plugin card entries are kept even while their plugin isn't loaded, so a card
- *  comes back where the user left it; each card in `pluginKeys` without an entry
- *  is placed below everything (the grid's compaction pulls it up under the last
+ *  Plugin and view card entries are kept even while their plugin isn't loaded (or
+ *  the view is gone), so a card comes back where the user left it; each card in
+ *  `cardKeys` without an entry is placed below everything (the grid's compaction pulls it up under the last
  *  visible card). */
-export function normalizeLayout(l: DashboardLayout, pluginKeys: readonly DashboardCardKey[] = []): DashboardLayout {
+export function normalizeLayout(l: DashboardLayout, cardKeys: readonly (DashboardCardKey | ViewCardKey)[] = []): DashboardLayout {
   const known = new Set<DashboardItemId>(ALL_SECTIONS)
-  const keep = (id: DashboardItemId) => known.has(id) || isPluginItem(id)
+  const isCard = (id: DashboardItemId) => isPluginItem(id) || isViewItem(id)
+  const keep = (id: DashboardItemId) => known.has(id) || isCard(id)
   const byId = new Map<SectionId, GridItem>()
   const plugins = new Map<DashboardItemId, GridItem>()
   for (const it of l.grid ?? []) {
     if (!it) continue
     if (known.has(it.i)) {
       if (!byId.has(it.i as SectionId)) byId.set(it.i as SectionId, it)
-    } else if (isPluginItem(it.i) && !plugins.has(it.i)) plugins.set(it.i, it)
+    } else if (isCard(it.i) && !plugins.has(it.i)) plugins.set(it.i, it)
   }
   if (byId.size < ALL_SECTIONS.length) {
     for (const d of defaultGrid()) if (!byId.has(d.i as SectionId)) byId.set(d.i as SectionId, d)
   }
   const grid = [...ALL_SECTIONS.map((id) => byId.get(id)!), ...plugins.values()]
-  for (const key of pluginKeys) {
+  for (const key of cardKeys) {
     if (plugins.has(key)) continue
     const y = Math.max(0, ...grid.map((g) => g.y + g.h))
     const item: GridItem = { i: key, x: 0, y, w: GRID_COLS / 2, h: PLUGIN_CARD_H, minW: 3, minH: 3 }
@@ -115,9 +120,18 @@ const getSnapshot = () => prefs
 // card that only updates its blocks (a ticking clock) doesn't re-render the
 // dashboard or GraphView — PluginCardBody subscribes for content on its own.
 const cardSignature = () =>
-  listDashboardCards()
-    .map((c) => `${c.key}\u0000${c.title}`)
-    .join('\n')
+  [
+    ...listDashboardCards().map((c) => `${c.key}\u0000${c.title}`),
+    // Templates load after boot, and a view without its template has no card.
+    ...homeViews().map((v) => `view:${v.id}\u0000${v.name}\u0000${getTemplates().some((t) => t.id === v.templateId)}`),
+  ].join('\n')
+
+const homeViews = () => getAnswerViews().filter((v) => v.onHome)
+
+function subscribeCards(l: () => void): () => void {
+  const stops = [subscribeContributions(l), subscribeAnswerViews(l), subscribeTemplates(l)]
+  return () => stops.forEach((stop) => stop())
+}
 
 function activeLayout(p: DashboardPrefs): DashboardLayout {
   return p.layouts.find((l) => l.id === p.activeLayoutId) ?? p.layouts[0]
@@ -189,10 +203,10 @@ export interface DashboardPrefsApi {
 export function useDashboardPrefs(): DashboardPrefsApi {
   const p = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
   // Re-render when a plugin card registers, goes away or is renamed (plugins load after boot).
-  useSyncExternalStore(subscribeContributions, cardSignature, cardSignature)
+  useSyncExternalStore(subscribeCards, cardSignature, cardSignature)
   const active = normalizeLayout(
     activeLayout(p),
-    listDashboardCards().map((c) => c.key),
+    [...listDashboardCards().map((c) => c.key), ...homeViews().map((v): ViewCardKey => `view:${v.id}`)],
   )
   return {
     active,

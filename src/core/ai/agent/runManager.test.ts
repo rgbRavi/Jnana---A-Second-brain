@@ -64,6 +64,7 @@ import { agentFingerprint } from './agentDefinition'
 import { registerContext, type ContextRun } from './contextRegistry'
 import { registerNoteType, unregisterNoteType } from '../../../lib/noteTypes'
 import type { AgentDefinition } from './agents'
+import { loadTemplates } from '../../templates/templateStore'
 import { __resetRunManagerForTests, answerAsk, cancelRun, cancelRunsForConversation, discardRun, forgetRun, getRuns, initRunManager, isRateLimited, isRunActive, launchRun, resumeRun, runDepth, runsAtOnce, undoRunFile } from './runManager'
 import { makeStagedNoteTool, type StagedNoteTarget } from './stagedNoteTool'
 
@@ -107,6 +108,9 @@ beforeEach(() => {
   m.deleteFileBackups.mockResolvedValue(undefined)
   m.undoSavedFile.mockResolvedValue(undefined)
 })
+
+// The KB agent writes through a template; these tests are about folders, not its shape.
+const plainTarget = () => ({ ...(targetRef.v as StagedNoteTarget), template: undefined })
 
 describe('runManager', () => {
   it('finishing a run never saves a conversation (a deleted chat must not come back)', async () => {
@@ -233,7 +237,7 @@ describe('runManager', () => {
   ])('names the review folder from the first line: %j', async (prompt, name) => {
     m.createStagedNote.mockResolvedValue({ id: 'n' })
     m.runAgent.mockImplementationOnce(async () => {
-      await makeStagedNoteTool(targetRef.v as StagedNoteTarget).run({ title: 'A', content: 'c' }, {} as never)
+      await makeStagedNoteTool(plainTarget()).run({ title: 'A', content: 'c' }, {} as never)
       return { answer: 'ok', steps: [], proposals: [], reasoning: '' }
     })
     await launchRun(KB, prompt, 'v', C)
@@ -244,7 +248,7 @@ describe('runManager', () => {
   it('the first note creates the review folder, the second reuses it', async () => {
     m.createStagedNote.mockResolvedValue({ id: 'n' })
     m.runAgent.mockImplementationOnce(async () => {
-      const t = makeStagedNoteTool(targetRef.v as StagedNoteTarget)
+      const t = makeStagedNoteTool(plainTarget())
       await t.run({ title: 'A', content: 'c' }, {} as never)
       await t.run({ title: 'B', content: 'c' }, {} as never)
       return { answer: 'ok', steps: [], proposals: [], reasoning: '' }
@@ -1087,5 +1091,40 @@ describe('context', () => {
     expect(signal!.aborted).toBe(true)
     expect(getRuns()[0]).toMatchObject({ status: 'cancelled', prompt: 'go' })
     expect(m.runAgent).not.toHaveBeenCalled()
+  })
+})
+
+describe('runManager with a template', () => {
+  const agent = (template: string, tools = ['create_note']): AgentDefinition =>
+    ({ id: 'user:t', version: 1, source: 'user', name: 'T', icon: 'Bot', description: '', instructions: 'x', tools, scope: 'none', outputs: [], runs: ['background'], limits: { maxSteps: 5 }, template })
+  const row = { id: 'user:late', definition: JSON.stringify({ name: 'Late', fields: [], title: 'L', body: 'b' }), createdAt: 1, updatedAt: 1 }
+  const templates = (rows: unknown[]) => vi.mocked(ipc).mockImplementation(async (cmd) => (cmd === 'list_note_templates' ? rows : undefined))
+  afterEach(() => vi.mocked(ipc).mockReset().mockResolvedValue(undefined))
+  const launch = async (def: AgentDefinition) => {
+    await saveUserAgent(def)
+    await launchRun(def.id, 'p', 'v', C)
+    await flush()
+    return getRuns()[0]
+  }
+
+  it('fails before the model when the template was deleted', async () => {
+    templates([])
+    expect(await launch(agent('user:gone'))).toMatchObject({ status: 'failed', error: "The template this agent uses was deleted. Pick another one in the agent's settings." })
+    expect(m.runAgent).not.toHaveBeenCalled()
+  })
+
+  it('looks again after loading the templates', async () => {
+    templates([row])
+    expect((await launch(agent('user:late'))).status).toBe('done')
+    expect((targetRef.v as StagedNoteTarget).template?.at.name).toBe('Late')
+    // the same content loaded again is not a change
+    await loadTemplates()
+    const t = (targetRef.v as StagedNoteTarget).template!
+    expect(t.get()).toBe(t.at)
+  })
+
+  it('runs an agent that makes no notes, dangling template or not', async () => {
+    templates([])
+    expect((await launch(agent('user:gone', ['test.open']))).status).toBe('done')
   })
 })

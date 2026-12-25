@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { act, render, screen } from '@testing-library/react'
+import { flushSync } from 'react-dom'
 import { describe, expect, it } from 'vitest'
 import { DialogHost } from './DialogHost'
 import { resolveDialog, showConfirmDialog } from '../lib/dialog'
@@ -74,6 +75,18 @@ describe('DialogHost focus management', () => {
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('stays open after the key press that opened it, and closes on the next', () => {
+    setup()
+    // flushSync: a real key press renders between two listeners, a dispatched one doesn't.
+    const ask = () => flushSync(() => void showConfirmDialog({ title: 'Discard changes?' }))
+    document.addEventListener('keydown', ask, { once: true })
+    const press = () => act(() => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    press()
+    expect(screen.queryByRole('dialog')).toBeTruthy()
+    press()
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

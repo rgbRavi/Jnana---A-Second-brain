@@ -40,6 +40,8 @@ export function WorkspaceNotes({ workspaceId, onNewNote }: Props) {
   const { notes, loading, pinnedIds, removeNote, togglePin } = useWorkspaceNotes(workspaceId)
 
   const prefs = useNotesViewPrefs(PREFS_KEY)
+  // Table is offered by the Notes gallery only.
+  const displayMode = prefs.displayMode === 'table' ? 'card' : prefs.displayMode
   const [search, setSearch] = useViewState('workspace.search', '')
   const [activeTag, setActiveTag] = useViewState<string | null>('workspace.tag:' + workspaceId, null)
   const [filtersOpen, setFiltersOpen] = useViewState('workspace.filtersOpen', false)
@@ -171,12 +173,12 @@ export function WorkspaceNotes({ workspaceId, onNewNote }: Props) {
               : `${visible.length} of ${notes.length} notes`}
           </p>
         )}
-        <div className={`${NoteStyles.list} ${NoteStyles[prefs.displayMode]}`}>
+        <div className={`${NoteStyles.list} ${NoteStyles[displayMode]}`}>
           {visible.map((note) => (
             <NoteItem
               key={note.id}
               note={note}
-              variant={prefs.displayMode}
+              variant={displayMode}
               isFavourite={favSet.has(note.id)}
               onToggleFavourite={toggleFavourite}
               pinned={pinnedIds.has(note.id)}

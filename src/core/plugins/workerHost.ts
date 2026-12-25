@@ -25,6 +25,7 @@ const actions = new Map();
 const panels = new Map();
 const cards = new Map();
 const fences = new Map();
+const placeholders = new Map();
 const pending = new Map();
 const aiTools = new Map();
 const aiOutputs = new Map();
@@ -130,6 +131,13 @@ function buildContext(pluginId, granted) {
     },
     registerNoteType() {
       throw renderErr('registerNoteType');
+    },
+    registerTemplate(template) {
+      say({ k: 'template', template: template });
+    },
+    registerPlaceholder(p) {
+      placeholders.set(p.name, p.run);
+      say({ k: 'placeholder', name: p.name, label: p.label });
     },
     ui: {
       registerWidget() {
@@ -294,6 +302,15 @@ self.onmessage = (e) => {
       .then(() => (render ? render(m.source) : []))
       .then((blocks) => say({ k: 'renderResult', id: m.id, ok: true, blocks: blocks || [] }))
       .catch((err) => say({ k: 'renderResult', id: m.id, ok: false, error: message(err) }));
+  } else if (m.k === 'runPlaceholder') {
+    const run = placeholders.get(m.name);
+    Promise.resolve()
+      .then(() => {
+        if (!run) throw new Error('no such placeholder');
+        return run(m.text, { now: m.now });
+      })
+      .then((text) => say({ k: 'placeholderResult', id: m.id, ok: true, text }))
+      .catch((err) => say({ k: 'placeholderResult', id: m.id, ok: false, error: message(err) }));
   } else if (m.k === 'aiCall') {
     aiCall(m);
   } else if (m.k === 'aiAbort') {

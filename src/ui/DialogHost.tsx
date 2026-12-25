@@ -13,7 +13,12 @@ export function DialogHost() {
 
   useEffect(() => {
     if (!dialog) return
+    // The key press that opened this dialog may still be on its way to the window, and must
+    // not close it again. The capture phase was over by then, so `begun` never saw that press.
+    let begun: KeyboardEvent | null = null
+    const onCapture = (e: KeyboardEvent) => { begun = e }
     const onKey = (e: KeyboardEvent) => {
+      if (e !== begun) return
       if (e.key === 'Escape') {
         resolveDialog(null)
         return
@@ -41,8 +46,12 @@ export function DialogHost() {
         first.focus()
       }
     }
+    window.addEventListener('keydown', onCapture, true)
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onCapture, true)
+      window.removeEventListener('keydown', onKey)
+    }
   }, [dialog])
 
   if (!dialog) return null
