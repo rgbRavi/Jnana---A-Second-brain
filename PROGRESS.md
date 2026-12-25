@@ -596,7 +596,7 @@ Notes:
 - [x] **Web-page embeds** — `![webpage](url)` preview card (OG metadata cached Rust-side) + Live
       view iframe (YouTube rewritten to `/embed/`); `has:webpage` auto-tag, chip, and Notes filter
 
-### Note templates — Phases 1–4 (hand checks pending)
+### Note templates — Phases 1–4 (phase 4 checked in the app 2026-12-25; hand checks of 1–3 pending)
 - [x] Templates with a form, saved answers, AI sections, agents writing through a template
 - [x] Formatting, long text and table answers
 - [x] Table view of the answers in Notes: sort, filter, one row per table row, saved views, Home card, "Quiz me"
