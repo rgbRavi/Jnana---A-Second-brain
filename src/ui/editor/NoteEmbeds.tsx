@@ -18,11 +18,13 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from 'react'
 import { ChevronDown, ChevronUp, GripHorizontal, GripVertical, Palette, Plus, Search, Trash2, X } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { invoke } from '../../core/ipc'
 import type { Note } from '../../types'
+import { useEscapeKey } from '../../hooks/useEscapeKey'
 import { useInView } from '../../hooks/useInView'
 import { eventBus } from '../../lib/eventBus'
 import { getActiveVaultId } from '../../hooks/useVaults'
@@ -402,6 +404,12 @@ function seedGrid(rows: TableData): TableData {
   return rows.map((r) => (r.length < width ? [...r, ...Array(width - r.length).fill('')] : r))
 }
 
+// Mounted only while open: an `onTop` Escape hook that stayed mounted would swallow every Esc.
+function HeaderSwatches({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  useEscapeKey(onClose, { onTop: true })
+  return <span className={MdStyles.noteTableSwatches}>{children}</span>
+}
+
 type TableDrag = { kind: 'row' | 'col'; from: number; to: number }
 
 /**
@@ -727,22 +735,26 @@ export function EditorTableWidget({
     // moves down a row, Tab moves between cells.
     if (e.key === 'Enter' && e.shiftKey) return
     if (e.key !== 'Enter' && e.key !== 'Tab') return
-    // Tab on the very last cell appends a new row (spreadsheet muscle-memory).
+    // Tab on the very last cell appends a new row (spreadsheet muscle-memory),
+    // unless that row is still blank: then, as from the first cell backwards, Tab leaves the grid.
     const lastR = rowsRef.current.length - 1
     const lastC = (rowsRef.current[0]?.length ?? 1) - 1
+    if (e.key === 'Tab' && e.shiftKey && r === 0 && c === 0) return
     if (e.key === 'Tab' && !e.shiftKey && r === lastR && c === lastC) {
+      const full = rowsRef.current.length >= MAX_TABLE_ROWS
+      if (full || rowsRef.current[lastR].every((v) => !v.trim())) return
       e.preventDefault()
-      if (rowsRef.current.length < MAX_TABLE_ROWS) {
-        setHeights(insertMetaAt(heightsRef.current, lastR + 1, 0))
-        commitRows([...rowsRef.current, Array(rowsRef.current[0]?.length ?? 1).fill('')])
-        activeCellRef.current = { r: lastR + 1, c: 0 }
-        focusCell(lastR + 1, 0)
-      }
+      setHeights(insertMetaAt(heightsRef.current, lastR + 1, 0))
+      commitRows([...rowsRef.current, Array(rowsRef.current[0]?.length ?? 1).fill('')])
+      activeCellRef.current = { r: lastR + 1, c: 0 }
+      focusCell(lastR + 1, 0)
       return
     }
     e.preventDefault()
-    const nextC = e.key === 'Tab' && !e.shiftKey ? c + 1 : e.key === 'Tab' ? c - 1 : c
-    const nextR = e.key === 'Enter' ? r + 1 : r
+    const width = lastC + 1
+    const next = r * width + c + (e.key === 'Enter' ? width : e.shiftKey ? -1 : 1)
+    const nextR = Math.floor(next / width)
+    const nextC = next % width
     wrapRef.current?.querySelector<HTMLTextAreaElement>(`textarea[data-r="${nextR}"][data-c="${nextC}"]`)?.focus()
   }
 
@@ -1019,7 +1031,7 @@ export function EditorTableWidget({
         <span className={MdStyles.noteTableColorWrap}>
           <button type="button" className={MdStyles.noteTableBarBtn} onMouseDown={keepFocus} onClick={() => setPickingColor((v) => !v)} title="Header colour"><Palette size={14} /> Header</button>
           {pickingColor && (
-            <span className={MdStyles.noteTableSwatches}>
+            <HeaderSwatches onClose={() => setPickingColor(false)}>
               <button type="button" className={MdStyles.noteTableSwatchNone} onMouseDown={keepFocus} onClick={() => pickHeader(undefined)} title="No colour" aria-label="No colour"><X size={13} /></button>
               {COLOR_PALETTE.map((c) => (
                 <button type="button"
@@ -1032,7 +1044,7 @@ export function EditorTableWidget({
                   aria-label={`${c.label} header`}
                 />
               ))}
-            </span>
+            </HeaderSwatches>
           )}
         </span>
         <span className={MdStyles.noteTableBarSpacer} />
