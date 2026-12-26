@@ -92,10 +92,11 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
     const onDown = (e: PointerEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) onClose()
     }
-    window.addEventListener('keydown', onKey)
+    // Capture, so a dialog behind the menu sees the key as taken.
+    window.addEventListener('keydown', onKey, true)
     window.addEventListener('pointerdown', onDown, true)
     return () => {
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('pointerdown', onDown, true)
     }
   }, [onClose])

@@ -19,7 +19,7 @@ export type FileKind = MediaKind | 'document'
 export const DOCUMENT_EXTENSIONS = ['pdf', 'doc', 'docx', 'odt', 'csv', 'xlsx', 'xls']
 
 /** Extensions that become an embed directly, no dialog. */
-const MEDIA_EXTENSIONS: Record<MediaKind, string[]> = {
+export const MEDIA_EXTENSIONS: Record<MediaKind, string[]> = {
   image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'avif'],
   video: ['mp4', 'webm', 'mov', 'avi', 'mkv', 'ogv'],
   // `.ogg` is far more often audio than video, so it lands here; `.ogv` is the

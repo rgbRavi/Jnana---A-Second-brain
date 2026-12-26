@@ -6,7 +6,7 @@
 
 import { useSyncExternalStore } from 'react'
 
-export type HoldKind = 'pane' | 'embed'
+export type HoldKind = 'pane' | 'embed' | 'fill'
 
 // noteId -> (ownerId -> kind). Replaced immutably so snapshots are stable.
 let holds = new Map<string, Map<string, HoldKind>>()

@@ -9,7 +9,7 @@
 
 import type { Note } from '../../types'
 
-export type DisplayMode = 'card' | 'compact' | 'grid' | 'comfortable'
+export type DisplayMode = 'card' | 'compact' | 'grid' | 'comfortable' | 'table'
 export type SortBy = 'updated' | 'created' | 'title' | 'length' | 'links'
 export type SortOrder = 'asc' | 'desc'
 export type DatePreset = 'all' | 'today' | '7d' | '30d' | 'month' | 'custom'

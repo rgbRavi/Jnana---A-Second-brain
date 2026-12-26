@@ -5,8 +5,10 @@
 // and component. Adding a future widget = add a SectionId (types.ts) + an
 // entry here; the page layout never changes.
 import type { ComponentType } from 'react'
+import { getAnswerViews } from '../../../core/templates/answerViews'
+import { getTemplates } from '../../../core/templates/templateStore'
 import { getDashboardCard } from '../../../lib/pluginContributions'
-import { isPluginItem, type DashboardItemId, type SectionId } from './types'
+import { isPluginItem, isViewItem, type DashboardItemId, type SectionId } from './types'
 import type { SectionProps } from './sections'
 import {
   QuickActionsSection,
@@ -39,8 +41,12 @@ export const SECTIONS: Record<SectionId, SectionDef> = {
   activityHeatmap: { title: 'Activity', Component: ActivityHeatmapSection },
 }
 
-/** Display title of a grid item: a built-in section's, a loaded plugin card's, or
- *  `undefined` for a saved plugin entry whose plugin isn't loaded right now. */
+/** Display title of a grid item: a built-in section's, a loaded plugin card's, a
+ *  view's, or `undefined` for a saved entry with nothing to show right now. */
 export function itemTitle(id: DashboardItemId): string | undefined {
+  if (isViewItem(id)) {
+    const view = getAnswerViews().find((v) => `view:${v.id}` === id && v.onHome)
+    return view && getTemplates().some((t) => t.id === view.templateId) ? view.name : undefined
+  }
   return isPluginItem(id) ? getDashboardCard(id)?.title : SECTIONS[id]?.title
 }

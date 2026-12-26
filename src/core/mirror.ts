@@ -18,6 +18,7 @@ import { listVaults } from './vaults'
 import { listFolders } from './folders'
 import { getAllNotes } from './notes'
 import { noteWorkspaceNames, workspaceNamesFor } from './workspaces'
+import { exportFields, getNoteFields, listNoteFields, referencesNotes, type NoteFields } from './templates/noteFields'
 
 /** note id → `/`-separated path written for it, relative to the mirror folder. */
 export type MirrorIndex = Record<string, string>
@@ -243,6 +244,20 @@ async function titleLookup(): Promise<(id: string) => string | undefined> {
   return (id) => map.get(id)
 }
 
+/** exportNoteContent's answers lookup for the given rows. */
+async function fieldsFor(read: () => Promise<NoteFields[]>) {
+  const rows = await read().catch((err): NoteFields[] => {
+    scopedLog('mirror').warn('template answers unreadable; mirroring without them', err)
+    return []
+  })
+  const titleOf = referencesNotes(rows) ? await titleLookup() : () => undefined
+  const byId = new Map(rows.map((r) => [r.noteId, r]))
+  return (id: string) => {
+    const row = byId.get(id)
+    return row && exportFields(row, titleOf)
+  }
+}
+
 // One queue for every mirror write, so two quick saves of the same note
 // (e.g. a rename) can't interleave their write and remove.
 let queue: Promise<unknown> = Promise.resolve()
@@ -316,7 +331,8 @@ async function writeNote(dir: string, note: Note, prevTitle?: string): Promise<b
   const plan = planSave(loadIndex(dir), note, await loadTree(false))
   if (plan.remove && plan.removeFirst) await removeFiles(dir, [plan.remove])
   if (plan.write) {
-    const { content, assets } = exportNoteContent(note, assetDirFor(plan.write), note.kind ? await titleLookup() : undefined, workspacesFor(await currentMembership(), [note]))
+    const fieldsOf = await fieldsFor(async () => [await getNoteFields(note.id)].flatMap((r) => r ?? []))
+    const { content, assets } = exportNoteContent(note, assetDirFor(plan.write), note.kind ? await titleLookup() : undefined, workspacesFor(await currentMembership(), [note]), fieldsOf)
     const refused = await exportFiles(dir, [{ name: plan.write, content }], assets)
     // Keep the index entry (and the old copy, unless a case-only rename
     // already removed it); the next save tries again.
@@ -382,6 +398,7 @@ export function mirrorAll(
     // A full rewrite re-reads membership: the cache is only kept fresh while mirroring is on.
     if (rewrite) membership = null
     const wsOf = workspacesFor(await currentMembership(), notes)
+    const fieldsOf = await fieldsFor(listNoteFields)
     const before = loadIndex(dir)
     let index = before
     const files = [{ name: MIRROR_README, content: README_TEXT }]
@@ -405,7 +422,7 @@ export function mirrorAll(
       if (plan.remove) (plan.removeFirst ? removeFirst.push(plan.remove) : removeAfter.push({ id: n.id, path: plan.remove }))
       const unchanged = plan.write === before[n.id]
       if (!plan.write || (unchanged && !rewrite && !pending.has(n.id))) continue
-      const out = exportNoteContent(n, assetDirFor(plan.write), titleOf, wsOf)
+      const out = exportNoteContent(n, assetDirFor(plan.write), titleOf, wsOf, fieldsOf)
       files.push({ name: plan.write, content: out.content })
       owner.set(plan.write, n.id)
       out.assets.forEach((a) => assets.add(a))

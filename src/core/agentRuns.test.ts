@@ -87,6 +87,16 @@ describe('review folders', () => {
     expect(out).toEqual([a])
   })
 
+  it('createStagedNote passes template answers without announcing them', async () => {
+    const changed = vi.fn()
+    eventBus.on('note:fields-changed', changed)
+    mock.mockResolvedValueOnce(note('a', 'A'))
+    await createStagedNote('f', 't', 'c', [], undefined, { templateId: 'user:1', answers: { course: 'ML' } })
+    expect(mock).toHaveBeenLastCalledWith('create_staged_note', { folderId: 'f', title: 't', content: 'c', tags: [], fields: { templateId: 'user:1', answers: { course: 'ML' } } })
+    expect(changed).not.toHaveBeenCalled()
+    eventBus.off('note:fields-changed', changed)
+  })
+
   it('createReviewFolder / createStagedNote / discards emit and pass args', async () => {
     const seen: string[] = []
     const hs = ['folder:changed', 'folder:deleted', 'review:changed'].map((e) => [e, () => seen.push(e)] as const)

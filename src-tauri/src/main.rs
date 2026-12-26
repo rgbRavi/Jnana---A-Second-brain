@@ -36,6 +36,7 @@ use commands::vaults::*;
 use commands::web::*;
 use commands::web_search::*;
 use commands::workspaces::*;
+use commands::note_templates::*;
 
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::Mutex;
@@ -423,6 +424,14 @@ fn main() {
             remove_workspace_note,
             set_workspace_note_pinned,
             list_note_workspace_ids,
+            list_note_templates,
+            save_note_template,
+            delete_note_template,
+            get_note_fields,
+            list_note_fields,
+            set_note_fields,
+            count_field_answers,
+            remove_field_answers,
             list_folders,
             save_folder,
             delete_folder,

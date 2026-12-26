@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Jnana Project
 
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Plus, PanelRight, PanelBottom, MoreHorizontal, X } from 'lucide-react'
+import { ArrowLeft, Plus, LayoutTemplate, PanelRight, PanelBottom, MoreHorizontal, X } from 'lucide-react'
 import { useNotesContext } from '../../../context/NotesContext'
 import { ContextMenu } from '../../../ui/ContextMenu'
+import { openTemplates } from '../../../ui/templates/templateUiStore'
 import { noteMenuItems } from '../../../ui/noteMenuItems'
 import { useWheelHorizontal } from '../../home/dashboard/useWheelHorizontal'
 import { getNoteType, noteDisplayTitle } from '../../../lib/noteTypes'
@@ -234,6 +235,14 @@ export function TabStrip({
         </button>
         <button
           className={Styles.tabActionBtn}
+          onClick={() => openTemplates({ view: 'pick' })}
+          aria-label="New from template"
+          title="New from template"
+        >
+          <LayoutTemplate size={16} aria-hidden="true" />
+        </button>
+        <button
+          className={Styles.tabActionBtn}
           onClick={() => splitWorkingGroup(group.id, 'row')}
           aria-label="Split right"
           title={`Split right (${formatChord('mod+\\')})`}
@@ -267,6 +276,7 @@ export function TabStrip({
           y={actionsMenu.y}
           items={[
             { label: 'New note', onClick: () => void newNote() },
+            { label: 'New from template', onClick: () => openTemplates({ view: 'pick' }) },
             { label: 'Split right', onClick: () => splitWorkingGroup(group.id, 'row') },
             { label: 'Split down', onClick: () => splitWorkingGroup(group.id, 'col') },
             ...(multiPane ? [{ label: 'Close pane', onClick: () => closeWorkingGroup(group.id) }] : []),

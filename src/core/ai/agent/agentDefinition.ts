@@ -56,10 +56,10 @@ function idList(raw: unknown, notAList: string, tooMany: string, errors: string[
 /** Limits newer than the fingerprint's fixed slots: plugin ones and automatic starts. */
 const isAddedLimit = (id: string) => id.includes('.') || id === 'maxAutoStarts'
 
-/** For definitions a model wrote: only the user adds context, triggers, plugin settings or these limits. */
+/** For definitions a model wrote: only the user adds context, triggers, plugin settings, a template or these limits. */
 export function withoutUserParts(raw: unknown): unknown {
   if (!raw || typeof raw !== 'object') return raw
-  const { context: _c, triggers: _t, extras: _e, ...rest } = raw as Record<string, unknown>
+  const { context: _c, triggers: _t, extras: _e, template: _p, ...rest } = raw as Record<string, unknown>
   if (rest.limits && typeof rest.limits === 'object') rest.limits = Object.fromEntries(Object.entries(rest.limits).filter(([k]) => !isAddedLimit(k)))
   return rest
 }
@@ -113,8 +113,9 @@ export function validateAgentDefinition(raw: unknown): DefinitionResult {
 }
 
 export function exportAgentFile(def: AgentDefinition): string {
-  const { id: _id, source: _source, ...rest } = def
-  return JSON.stringify(rest, null, 2)
+  const { id: _id, source: _source, template, ...rest } = def
+  // A user's own template id means nothing in another library.
+  return JSON.stringify(template?.startsWith('user:') ? rest : { ...rest, template }, null, 2)
 }
 
 export function parseAgentFile(text: string): DefinitionResult {

@@ -71,6 +71,8 @@ export interface Workspace {
   updatedAt: number
   /** When it was archived (ms epoch); null/absent = active. */
   archivedAt?: number | null
+  /** The workspace template it was made from (e.g. 'course'); set on create only. */
+  template?: string | null
 }
 
 /** A note's membership in a workspace, with the per-workspace pin flag. */

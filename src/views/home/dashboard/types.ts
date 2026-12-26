@@ -20,8 +20,11 @@ export type SectionId =
   | 'backgroundTasks'
   | 'activityHeatmap'
 
-/** A grid item: a built-in section, or a plugin card (`plugin:<pluginId>:<cardId>`). */
-export type DashboardItemId = SectionId | DashboardCardKey
+/** A saved view of template answers shown on Home. */
+export type ViewCardKey = `view:${string}`
+/** A grid item: a built-in section, a plugin card (`plugin:<pluginId>:<cardId>`) or a view. */
+export type DashboardItemId = SectionId | DashboardCardKey | ViewCardKey
+export const isViewItem = (id: unknown): id is ViewCardKey => typeof id === 'string' && id.startsWith('view:')
 export const isPluginItem = (id: unknown): id is DashboardCardKey => typeof id === 'string' && id.startsWith('plugin:')
 /** Starting height (rows) of a plugin card the dashboard hasn't placed before. */
 export const PLUGIN_CARD_H = 8

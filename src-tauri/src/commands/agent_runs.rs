@@ -35,6 +35,14 @@ pub fn create_review_folder(
         .map_err(|e| format!("Failed to create review folder: {}", e))
 }
 
+/// The template a staged note was written through, and its answers.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StagedFields {
+    template_id: String,
+    answers: serde_json::Value,
+}
+
 #[command]
 pub fn create_staged_note(
     state: State<'_, DbState>,
@@ -43,12 +51,17 @@ pub fn create_staged_note(
     content: String,
     tags: Vec<String>,
     kind: Option<String>,
+    fields: Option<StagedFields>,
 ) -> Result<Note, String> {
-    let conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
+    let mut conn = state.lock().map_err(|e| format!("DB lock error: {}", e))?;
     let id = uuid::Uuid::new_v4().to_string();
     let tags_json = serde_json::to_string(&tags).unwrap_or_else(|_| "[]".into());
-    queries::create_staged_note(&conn, &id, &folder_id, &title, &content, &tags_json, kind.as_deref(), now_ms())
-        .map(Note::from_row)
+    match fields {
+        // Template notes are always plain markdown, so there is no `kind` to keep.
+        Some(f) => queries::create_staged_note_with_fields(&mut conn, &id, &folder_id, &title, &content, &tags_json, &f.template_id, &f.answers, now_ms()),
+        None => queries::create_staged_note(&conn, &id, &folder_id, &title, &content, &tags_json, kind.as_deref(), now_ms()),
+    }
+    .map(Note::from_row)
 }
 
 /// Non-note agent output (a flashcard deck, a canvas…) held in a review folder.

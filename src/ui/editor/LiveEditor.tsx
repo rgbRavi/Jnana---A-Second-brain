@@ -17,7 +17,7 @@ import type { PointerEvent as ReactPointerEvent } from 'react'
 import { EditorSelection, EditorState, type Text } from '@codemirror/state'
 import { EditorView, keymap, placeholder as placeholderExt } from '@codemirror/view'
 import { search, searchKeymap } from '@codemirror/search'
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
 import { commonmarkLanguage, markdown } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
 import { writeText, readText } from '@tauri-apps/plugin-clipboard-manager'
@@ -43,6 +43,7 @@ import { useComposerOptions } from '../../hooks/useComposerOptions'
 import { SlashMenu } from './SlashMenu'
 import { WikilinkMenu, buildWikilinkItems, type WikilinkItem } from './WikilinkMenu'
 import { detectSlashContext, filterSlashCommands, type SlashCommand } from '../../core/markdown/slashCommands'
+import { openTemplates } from '../templates/templateUiStore'
 import { detectWikilinkContext, parseWikilink } from '../../core/markdown/wikilinks'
 import { liveDecorations, tableDecorationsField, forceRebuildMediaLayout, forceRebuildTables, type LiveContext } from './LiveEditor.decorations'
 import styles from './LiveEditor.module.css'
@@ -135,6 +136,10 @@ interface Props {
    *  second `useComposer` instance whose inserts route to the click position
    *  instead of appending. Omitted hides that submenu. */
   importHandlers?: Pick<ComposerToolbarProps, 'onImageUpload' | 'onFileUpload' | 'onVideoUpload' | 'onAudioUpload' | 'onDocumentUpload' | 'onDocumentPaste' | 'onDroppedPath'>
+  /** Names the text box for screen readers. */
+  ariaLabel?: string
+  /** Slash command ids to leave out; 'table' also removes "Add table" from the right-click menu. */
+  hiddenCommands?: readonly string[]
 }
 
 /** Find the document offset of the `![alt](url)` token whose media_key
@@ -220,9 +225,14 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     allowNavigate = false,
     lazy = true,
     importHandlers,
+    ariaLabel,
+    hiddenCommands,
   },
   ref,
 ) {
+  const hiddenRef = useRef(hiddenCommands)
+  hiddenRef.current = hiddenCommands
+  const slashItems = (query: string) => filterSlashCommands(query, hiddenRef.current)
   const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
@@ -514,7 +524,7 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     const onKey = (e: KeyboardEvent) => {
       const s = slashRef.current
       if (!s) return
-      const items = filterSlashCommands(s.query)
+      const items = slashItems(s.query)
       if (items.length === 0) return
       switch (e.key) {
         case 'ArrowDown':
@@ -725,11 +735,11 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     }
     const ctx = detectSlashContext(state.doc.toString(), head)
     const coords = ctx ? view.coordsAtPos(ctx.from) : null
-    if (!ctx || !coords || filterSlashCommands(ctx.query).length === 0) {
+    if (!ctx || !coords || slashItems(ctx.query).length === 0) {
       setSlash((prev) => (prev ? null : prev))
       return
     }
-    const filteredLen = filterSlashCommands(ctx.query).length
+    const filteredLen = slashItems(ctx.query).length
     setSlash((prev) => ({
       from: ctx.from,
       query: ctx.query,
@@ -771,6 +781,21 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
       else applyColorAtSelection(action.color)
     } else if (action.kind === 'table') {
       setTableOpen(true)
+    } else if (action.kind === 'template') {
+      openTemplates({
+        view: 'pick',
+        insert: (body, caret) => {
+          // The editor may have unmounted (or been rebuilt) while the form was open.
+          if (viewRef.current !== view) return
+          const { from, to } = view.state.selection.main
+          view.dispatch({
+            changes: { from, to, insert: body },
+            selection: { anchor: from + (caret ?? body.length) },
+            annotations: isolateHistory.of('full'), // one undo removes it
+          })
+          view.focus()
+        },
+      })
     } else {
       switch (action.which) {
         case 'image': imageInputRef.current?.click(); break
@@ -981,8 +1006,8 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
       { label: 'Copy', disabled: !hasSelection, onClick: () => void doCopy() },
       { label: 'Paste', onClick: () => void doPaste(false) },
       { label: 'Paste as plain text', onClick: () => void doPaste(true) },
-      { label: 'Add table', separator: true, onClick: () => setTableOpen(true) },
     )
+    if (!hiddenCommands?.includes('table')) items.push({ label: 'Add table', separator: true, onClick: () => setTableOpen(true) })
     return items
   }
 
@@ -1042,6 +1067,7 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
         }),
         markdown({ base: commonmarkLanguage, extensions: [GFM, lezerJnana], completeHTMLTags: false }),
         EditorView.lineWrapping,
+        ariaLabel ? EditorView.contentAttributes.of({ 'aria-label': ariaLabel }) : [],
         placeholder ? placeholderExt(placeholder) : [],
         liveDecorations(contextRef),
         tableDecorationsField(contextRef),
@@ -1180,7 +1206,7 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
       />
       {slash && (
         <SlashMenu
-          items={filterSlashCommands(slash.query)}
+          items={slashItems(slash.query)}
           activeIndex={slash.index}
           coords={slash.coords}
           onPick={(item) => runSlashCommand(item)}
