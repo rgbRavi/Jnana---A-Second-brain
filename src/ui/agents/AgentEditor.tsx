@@ -13,6 +13,7 @@ import '../../core/ai/agent/builtinContext'
 import { listTriggers } from '../../core/ai/agent/triggerRegistry'
 import { listEditorSections, sectionValues, type EditorSection } from '../../core/ai/agent/editorSections'
 import { getAgents, saveUserAgent } from '../../core/ai/agent/agentStore'
+import { getTemplates, subscribeTemplates } from '../../core/templates/templateStore'
 import { permissionFingerprint, permissionRows, RUN_WITHOUT_ASKING, setPermissionRows, type PermissionRow } from '../../core/ai/agent/agentPermissions'
 import { listPermissions } from '../../core/ai/agent/permissions'
 import { pickApp, pickFolder } from '../../core/apps'
@@ -42,6 +43,8 @@ interface Form {
   triggers: string[]
   /** plugins' editor sections, keyed by plugin id; only fields the user changed are added */
   extras: AgentDefinition['extras']
+  /** template id; '' = none */
+  template: string
 }
 
 const toForm = (d?: AgentDefinition): Form => ({
@@ -56,6 +59,7 @@ const toForm = (d?: AgentDefinition): Form => ({
   context: d?.context ?? [],
   triggers: d?.triggers ?? [],
   extras: d?.extras,
+  template: d?.template ?? '',
 })
 
 type Choice = 'ask' | 'allow'
@@ -261,6 +265,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
           context: f.context,
           triggers: f.triggers,
           extras: f.extras,
+          template: f.template,
         }))
         if (r.def.tools.some((k) => !coreKeys().has(k))) setMoreOpen(true)
         setDescribe('')
@@ -291,6 +296,7 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
       context: form.context,
       triggers: form.triggers,
       extras: form.extras,
+      template: form.template,
     })
     if (!r.ok) return setErrors(r.errors)
     setErrors([])
@@ -334,6 +340,13 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
   const outputLabels = [...listOutputs().filter((o) => hasOutput(form, o.id)).map((o) => o.label), ...unknownOutputs]
   const toggleTool = (name: string, on: boolean) =>
     set('tools', on ? [...form.tools, name] : form.tools.filter((t) => t !== name))
+  const templates = useSyncExternalStore(subscribeTemplates, getTemplates)
+  const templateOptions = [
+    { value: '', label: 'No template' },
+    ...[...templates].sort((a, b) => a.name.localeCompare(b.name)).map((t) => ({ value: t.id, label: t.name })),
+    // Kept on save: it may just not be loaded here.
+    ...(form.template && !templates.some((t) => t.id === form.template) ? [{ value: form.template, label: 'Not available' }] : []),
+  ]
   const aiOff = !config?.enabled
   const limits = limitsFor(form)
   const limitSummary = limits.map((l) => l.format(limitValue(form.limits, l.id))).join(' · ')
@@ -406,6 +419,12 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
                     <SettingToggle checked={on} disabled={missing && !on} onChange={(v) => toggleOutput(o, v)} label={<>{o.label}{lockFor(o.tool)}{pluginBadge(o.id, o.source)}</>} />
                     <span className={styles.toolDesc}>{o.summary}</span>
                     {missing && <span className={styles.toolDesc}>{missingHint(o.id)}</span>}
+                    {o.id === 'jnana.note' && on && (
+                      <div className={styles.field}>
+                        <span className={styles.label}>Write notes with</span>
+                        <SettingSelect ariaLabel="Write notes with" value={form.template} onChange={(v) => set('template', v)} options={templateOptions} />
+                      </div>
+                    )}
                   </div>
                 )
               })}

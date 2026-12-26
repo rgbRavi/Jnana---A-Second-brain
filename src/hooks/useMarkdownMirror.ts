@@ -4,6 +4,8 @@
 import { useEffect, useRef } from 'react'
 import type { Note } from '../types'
 import { eventBus } from '../lib/eventBus'
+import { getNote } from '../core/notes'
+import { log } from '../lib/logger'
 import { mirrorNote, unmirrorNote, remirror, startupMirror, mirrorMembership } from '../core/mirror'
 import { useGeneralSettings } from './useGeneralSettings'
 
@@ -43,6 +45,12 @@ export function useMarkdownMirror(): void {
       window.clearTimeout(wsTimer)
       wsTimer = window.setTimeout(() => void mirrorMembership(mirrorDir), TREE_DEBOUNCE_MS)
     }
+    // A new note is mirrored on save, before its template answers exist: write it again.
+    const onFields = ({ noteId }: { noteId: string }) =>
+      void getNote(noteId)
+        .then((note) => mirrorNote(mirrorDir, note))
+        .catch((err) => log.warn('[mirror] could not read a note after its answers changed', err))
+    eventBus.on('note:fields-changed', onFields)
     eventBus.on('workspace:changed', onWorkspaces)
     eventBus.on('note:saved', onSaved)
     eventBus.on('note:deleted', onDeleted)
@@ -50,6 +58,7 @@ export function useMarkdownMirror(): void {
     return () => {
       window.clearTimeout(timer)
       window.clearTimeout(wsTimer)
+      eventBus.off('note:fields-changed', onFields)
       eventBus.off('workspace:changed', onWorkspaces)
       eventBus.off('note:saved', onSaved)
       eventBus.off('note:deleted', onDeleted)

@@ -119,10 +119,19 @@ theme's colours, so switching themes re-colours it; *Aurora* uses its own. It mu
 sit behind everything — clicks still land, nothing is covered. With "Reduce
 motion" on in your OS it should be still, not slow.
 
-### 6. Teardown
+### 6. Note template and placeholder
+
+- **New from template** lists **Testbed note**, marked *From Plugin Testbed*. Its menu
+  has Duplicate and Export but no Edit. Make a note from it.
+- In a template of your own, write `{{testbed_echo:hello}}`. The editor lists the
+  placeholder under *From plugins*, and a note made from the template says `hello`.
+- Disable the plugin with the note open: the template goes, the note keeps its text
+  and its answers. A new note from your own template keeps `{{testbed_echo:hello}}` as written.
+
+### 7. Teardown
 
 Disable the plugin. Both rail panels, the fence renderer, both commands and their
-shortcuts, the two theme cards and the backdrop must all disappear together; the
+shortcuts, the two theme cards, the template, the placeholder and the backdrop must all disappear together; the
 plug icon leaves the rail. Re-enable and they all come back.
 
 ## Test

@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Jnana Project
 
 import { describe, it, expect } from 'vitest'
-import { validateAgentDefinition, parseAgentFile, exportAgentFile, agentFingerprint } from './agentDefinition'
+import { validateAgentDefinition, parseAgentFile, exportAgentFile, agentFingerprint, withoutUserParts } from './agentDefinition'
+import { BUILTIN_TEMPLATES } from '../../templates/builtins'
 import { agentToolCatalogue } from './toolRegistry'
 import { KNOWLEDGE_BASE_CREATOR, agentById } from './agents'
 import { registerLimit } from './limits'
@@ -283,5 +284,20 @@ describe('context, triggers and extras', () => {
     expect(fp({ extras: { b: { y: 1, x: 2 }, a: { z: 3 } } })).toBe(fp({ extras: { a: { z: 3 }, b: { x: 2, y: 1 } } }))
     expect(fp({ context: [], triggers: [], extras: {} })).toBe(agentFingerprint(plain))
     expect(fp({ context: ['c'], triggers: ['t'] }).endsWith('{"context":["c"],"triggers":["t"]}]')).toBe(true)
+  })
+})
+
+describe('templates on an agent', () => {
+  const def = { ...KNOWLEDGE_BASE_CREATOR, template: 'user:1' }
+  it('is never chosen by a model', () => expect(withoutUserParts({ ...base, template: 'builtin:concept' })).not.toHaveProperty('template'))
+  it("leaves a user's template out of an export and keeps a built-in one", () => {
+    expect(exportAgentFile(def)).not.toContain('"template"')
+    expect(exportAgentFile({ ...def, template: 'builtin:concept' })).toContain('"template": "builtin:concept"')
+  })
+  it('grants nothing, so the fingerprint ignores it', () =>
+    expect(agentFingerprint(def)).toBe(agentFingerprint({ ...def, template: undefined })))
+  it('gives the Knowledge base creator the Concept template', () => {
+    expect(KNOWLEDGE_BASE_CREATOR.template).toBe('builtin:concept')
+    expect(BUILTIN_TEMPLATES.some((t) => t.id === KNOWLEDGE_BASE_CREATOR.template)).toBe(true)
   })
 })

@@ -117,6 +117,21 @@ describe('parseClipboard', () => {
     ])
   })
 
+  it('keeps a quoted cell with a line break or tab in one cell', () => {
+    expect(parseClipboard('1\t"two\r\nlines"\t3\r\n4\t"say ""hi""\tnow"\t6\r\n')).toEqual([
+      ['1', 'two\nlines', '3'],
+      ['4', 'say "hi"\tnow', '6'],
+    ])
+  })
+
+  it('leaves quotes that spreadsheets copy as typed', () => {
+    expect(parseClipboard('"hi"\t"yo"\n5" pipe\tsay "x"\n"open\tb')).toEqual([
+      ['"hi"', '"yo"'],
+      ['5" pipe', 'say "x"'],
+      ['"open', 'b'],
+    ])
+  })
+
   it('returns [] for empty input', () => {
     expect(parseClipboard('')).toEqual([])
   })

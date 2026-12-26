@@ -5,6 +5,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { renderHook, act, cleanup } from '@testing-library/react'
 import type { Note } from '../types'
 
+vi.mock('../core/notes', () => ({ getNote: vi.fn(async (id: string) => ({ id, title: 'T', content: '', tags: [] })) }))
 vi.mock('../core/mirror', () => ({
   mirrorNote: vi.fn(() => Promise.resolve()),
   unmirrorNote: vi.fn(() => Promise.resolve()),
@@ -49,6 +50,13 @@ describe('useMarkdownMirror', () => {
     act(() => setGeneralSettings({ mirrorDir: 'D:/m' }))
     eventBus.emit('note:kind-changed', { noteId: 'n1', kind: 'canvas', content: '{}' })
     expect(unmirrorNote).not.toHaveBeenCalled()
+  })
+
+  it('mirrors a note again when its template answers change', async () => {
+    setGeneralSettings({ mirrorDir: 'D:/m' })
+    renderHook(() => useMarkdownMirror())
+    await act(async () => eventBus.emit('note:fields-changed', { noteId: 'n1' }))
+    expect(mirrorNote).toHaveBeenCalledWith('D:/m', expect.objectContaining({ id: 'n1' }))
   })
 
   it('catches up once at startup when mirroring was already on', () => {

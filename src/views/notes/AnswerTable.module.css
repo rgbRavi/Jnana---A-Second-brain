@@ -1,0 +1,127 @@
+.bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-md);
+}
+
+.filter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.filterLabel {
+  font-size: 0.75rem;
+  font-family: var(--font-mono);
+  color: var(--text-2);
+}
+
+/* SettingSelect fills its container. */
+.select {
+  width: 11rem;
+  flex-shrink: 0;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.input,
+.button {
+  height: 2rem;
+  box-sizing: border-box;
+  background: var(--surface-2);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  color: var(--text-1);
+  padding: 0 0.7rem;
+  font-size: 0.8rem;
+  font-family: var(--font-body);
+}
+
+.input {
+  width: 8rem;
+}
+
+.button {
+  cursor: pointer;
+}
+
+.input:hover,
+.button:hover {
+  border-color: var(--border-control-hover);
+}
+
+.iconButton {
+  display: inline-flex;
+  padding: var(--space-xs);
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.iconButton:hover {
+  background: var(--surface-hover);
+  color: var(--text-1);
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  font-family: var(--font-body);
+  color: var(--text-1);
+}
+
+.table th,
+.table td {
+  max-width: 18rem;
+  padding: 0.4rem 0.7rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.table th button,
+.open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  max-width: 100%;
+  padding: 0;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.table th button {
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.open {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+
+.table tbody tr:hover {
+  background: var(--surface-hover);
+}
+
+.table tbody tr.selected {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}

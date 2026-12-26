@@ -4,13 +4,44 @@
 // Plugin cards in the saved dashboard layout: positions survive while the plugin
 // is unloaded, new cards land below everything, and old layouts load unchanged.
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
+import { DEFAULT_SORT } from '../../../core/templates/answerRows'
+import { saveAnswerView } from '../../../core/templates/answerViews'
+import { itemTitle } from './registry'
 import { normalizeLayout, useDashboardPrefs } from './useDashboardPrefs'
 import { isPluginItem, makeDefaultLayout, type DashboardLayout, type GridItem } from './types'
 import { registerDashboardCard, unregisterDashboardCards } from '../../../lib/pluginContributions'
 
 const base = (): DashboardLayout => makeDefaultLayout()
+
+describe('view cards', () => {
+  it('keeps a gone view and appends a new one once', () => {
+    const ghost: GridItem = { i: 'view:gone', x: 6, y: 3, w: 4, h: 5 }
+    const out = normalizeLayout({ ...base(), grid: [...base().grid, ghost] }, ['view:v1'])
+    expect(out.grid).toContainEqual(ghost)
+    expect(normalizeLayout(out, ['view:v1']).grid.filter((g) => g.i === 'view:v1')).toHaveLength(1)
+    expect(out.grid.find((g) => g.i === 'view:v1')).toMatchObject({ w: 6, h: 8 })
+  })
+
+  it('keeps a hidden view card hidden across a reload', async () => {
+    const view = { templateId: 'builtin:lecture', filters: [], sort: DEFAULT_SORT, onHome: true }
+    const key = `view:${saveAnswerView({ ...view, name: 'ML' }).id}` as const
+    const { result } = renderHook(() => useDashboardPrefs())
+    act(() => result.current.toggleHidden(key))
+    vi.resetModules()
+    const again = renderHook(async () => (await import('./useDashboardPrefs')).useDashboardPrefs)
+    const useAgain = await again.result.current
+    expect(renderHook(() => useAgain()).result.current.isHidden(key)).toBe(true)
+  })
+
+  it('has a title only while it is on Home', () => {
+    const view = saveAnswerView({ name: 'Lectures', templateId: 'builtin:lecture', filters: [], sort: DEFAULT_SORT, onHome: true })
+    expect(itemTitle(`view:${view.id}`)).toBe('Lectures')
+    saveAnswerView({ ...view, onHome: false })
+    expect(itemTitle(`view:${view.id}`)).toBeUndefined()
+  })
+})
 
 describe('normalizeLayout with plugin cards', () => {
   it('leaves a layout with no plugin entries unchanged', () => {

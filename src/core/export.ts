@@ -10,6 +10,7 @@ import { getNoteType } from '../lib/noteTypes'
 import { TABLE_BLOCK, parseCsv, tableToGfm, parseTableMeta } from './table'
 import { getAllNotes } from './notes'
 import { noteWorkspaceNames, workspaceNamesFor } from './workspaces'
+import { exportFields, listNoteFields, referencesNotes, type ExportFields, type NoteFields } from './templates/noteFields'
 import { scopedLog } from '../lib/logger'
 
 interface ExportFile {
@@ -67,13 +68,15 @@ function yamlString(s: string): string {
  * that lives outside the note text — PDF highlights, canvas, media layout — is
  * still not exported (see the scope note in the UI/README).
  */
-function buildFrontmatter(n: Note, workspaces: string[]): string {
+function buildFrontmatter(n: Note, workspaces: string[], fields?: ExportFields): string {
   const lines = ['---']
   lines.push(`title: ${yamlString(n.title?.trim() || 'Untitled')}`)
   if (Number.isFinite(n.createdAt)) lines.push(`created: ${new Date(n.createdAt).toISOString()}`)
   if (Number.isFinite(n.updatedAt)) lines.push(`updated: ${new Date(n.updatedAt).toISOString()}`)
   if (n.tags && n.tags.length) lines.push(`tags: [${n.tags.map(yamlString).join(', ')}]`)
   if (workspaces.length) lines.push(`workspaces: [${[...workspaces].sort((a, b) => a.localeCompare(b, 'en')).map(yamlString).join(', ')}]`)
+  if (fields?.template) lines.push(`template: ${yamlString(fields.template)}`)
+  for (const [key, value] of fields?.values ?? []) lines.push(`${key}: ${typeof value === 'number' ? value : yamlString(value)}`)
   lines.push(`id: ${yamlString(n.id)}`)
   lines.push('---')
   return lines.join('\n')
@@ -92,6 +95,7 @@ export function exportNoteContent(
   assetDir = 'assets',
   titleOf?: (id: string) => string | undefined,
   workspacesOf?: (id: string) => string[] | undefined,
+  fieldsOf?: (id: string) => ExportFields | undefined,
 ): { content: string; assets: string[] } {
   // A typed note exports via its note-type's markdown projection (e.g. a deck as a
   // Q/A list); the result still runs through the asset rewriter below. Plain notes
@@ -105,7 +109,7 @@ export function exportNoteContent(
     })
   }
   const { markdown, assets } = toExportMarkdown(source, assetDir)
-  const content = `${buildFrontmatter(n, workspacesOf?.(n.id) ?? [])}\n\n# ${n.title?.trim() || 'Untitled'}\n\n${markdown}\n`
+  const content = `${buildFrontmatter(n, workspacesOf?.(n.id) ?? [], fieldsOf?.(n.id))}\n\n# ${n.title?.trim() || 'Untitled'}\n\n${markdown}\n`
   return { content, assets }
 }
 
@@ -126,12 +130,17 @@ export function safeName(title: string): string {
   return cleaned ? cleaned.replace(RESERVED, '$1_') : 'Untitled'
 }
 
-function buildFiles(notes: Note[], titleOf: (id: string) => string | undefined, workspacesOf: (id: string) => string[]): { files: ExportFile[]; assets: string[] } {
+function buildFiles(
+  notes: Note[],
+  titleOf: (id: string) => string | undefined,
+  workspacesOf: (id: string) => string[],
+  fieldsOf: (id: string) => ExportFields | undefined,
+): { files: ExportFile[]; assets: string[] } {
   const seen = new Map<string, number>()
   const allAssets = new Set<string>()
 
   const files = notes.map((n) => {
-    const { content, assets } = exportNoteContent(n, 'assets', titleOf, workspacesOf)
+    const { content, assets } = exportNoteContent(n, 'assets', titleOf, workspacesOf, fieldsOf)
     assets.forEach((a) => allAssets.add(a))
 
     const base = safeName(n.title)
@@ -167,9 +176,16 @@ export async function exportNotes(notes: Note[]): Promise<ExportResult | null> {
   const dir = await open({ directory: true, multiple: false, title: 'Choose an export folder' })
   if (!dir || typeof dir !== 'string') return null // cancelled
 
-  // Canvas note cards name other notes by id; only fetch titles when a typed note is exported.
+  // Unreadable answers export without them.
+  const rows = await listNoteFields().catch((err): NoteFields[] => {
+    scopedLog('export').warn('template answers unreadable; exporting without them', err)
+    return []
+  })
+  const fieldRows = new Map(rows.map((r) => [r.noteId, r]))
+  // Canvas note cards and note answers name other notes by id; only fetch titles when needed.
   // If titles can't be read, cards export as "(missing note)" rather than failing the export.
-  const all = notes.some((n) => n.kind) ? await getAllNotes().catch(() => []) : []
+  const exported = notes.flatMap((n) => fieldRows.get(n.id) ?? [])
+  const all = notes.some((n) => n.kind) || referencesNotes(exported) ? await getAllNotes().catch(() => []) : []
   const titles = new Map(all.map((n) => [n.id, n.title]))
   // Unreadable membership exports without the workspaces field rather than failing.
   const members = await noteWorkspaceNames().catch((err) => {
@@ -177,7 +193,10 @@ export async function exportNotes(notes: Note[]): Promise<ExportResult | null> {
     return null
   })
   const byId = new Map(notes.map((n) => [n.id, n]))
-  const { files, assets } = buildFiles(notes, (id) => titles.get(id), (id) => (members ? workspaceNamesFor(members, byId.get(id)!) : []))
+  const { files, assets } = buildFiles(notes, (id) => titles.get(id), (id) => (members ? workspaceNamesFor(members, byId.get(id)!) : []), (id) => {
+    const row = fieldRows.get(id)
+    return row && exportFields(row, (target) => titles.get(target))
+  })
   const { written: count, failed } = await invoke<{ written: number; failed: string[] }>('export_notes', { dir, files, assets })
   if (failed.length) toast.error(`Couldn't write ${failed.length === 1 ? 'one file' : `${failed.length} files`}: ${failed.join(', ')}`)
   // Mirrors the guard in the Rust command, which skips names it won't write.

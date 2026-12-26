@@ -25,6 +25,8 @@ export type SlashAction =
   | { kind: 'color'; variant: 'color' | 'highlight'; color: string }
   // Open the grid editor and insert a new ```table block on save.
   | { kind: 'table' }
+  // Open the template picker; the chosen template's body goes in at the caret.
+  | { kind: 'template' }
 
 export interface SlashCommand {
   id: string
@@ -53,6 +55,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { id: 'wikilink', label: 'Link to note', icon: '🔗', keywords: ['link', 'wikilink', 'note', 'connect', 'reference'], group: 'Insert', action: { kind: 'wikilink' } },
   { id: 'embed-note', label: 'Embed note', icon: '🧩', keywords: ['embed', 'transclude', 'note'], group: 'Insert', action: { kind: 'embed-note' } },
   { id: 'divider', label: 'Divider', icon: '―', keywords: ['divider', 'rule', 'separator', 'hr'], group: 'Insert', action: { kind: 'insert', markdown: '\n\n---\n\n' } },
+  { id: 'template', label: 'Template', icon: '📋', keywords: ['template', 'form', 'lecture', 'meeting'], group: 'Insert', action: { kind: 'template' } },
   { id: 'table', label: 'Table', icon: '▦', keywords: ['table', 'grid', 'csv', 'spreadsheet', 'row', 'column'], group: 'Insert', action: { kind: 'table' } },
   { id: 'image', label: 'Image', icon: '📷', keywords: ['image', 'picture', 'photo'], group: 'Insert', action: { kind: 'import', which: 'image' } },
   { id: 'video', label: 'Video', icon: '🎬', keywords: ['video', 'movie', 'clip'], group: 'Insert', action: { kind: 'import', which: 'video' } },
@@ -104,11 +107,13 @@ export function detectSlashContext(doc: string, cursor: number): { from: number;
 /**
  * Filter the registry by a case-insensitive match over label + keywords,
  * preserving the registry's group/definition order. An empty query returns all.
+ * `hidden`: command ids this editor doesn't offer.
  */
-export function filterSlashCommands(query: string): SlashCommand[] {
+export function filterSlashCommands(query: string, hidden: readonly string[] = []): SlashCommand[] {
   const q = query.trim().toLowerCase()
-  if (!q) return SLASH_COMMANDS
-  return SLASH_COMMANDS.filter(
+  const offered = hidden.length ? SLASH_COMMANDS.filter((c) => !hidden.includes(c.id)) : SLASH_COMMANDS
+  if (!q) return offered
+  return offered.filter(
     (c) => c.label.toLowerCase().includes(q) || c.keywords.some((k) => k.toLowerCase().includes(q)),
   )
 }

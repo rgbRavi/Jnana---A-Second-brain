@@ -4,15 +4,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../agentRuns', async (orig) => ({ ...(await orig<object>()), createStagedItem: vi.fn(async () => ({})) }))
+vi.mock('../../notes', async (orig) => ({ ...(await orig<object>()), getAllNotes: vi.fn(), saveNote: vi.fn() }))
+vi.mock('../../tags', async (orig) => ({ ...(await orig<object>()), inferTags: vi.fn(async () => []) }))
 vi.mock('../../../lib/dialog', () => ({ showConfirmDialog: vi.fn(async () => true) }))
 
 import { createStagedItem, reviewSummary } from '../../agentRuns'
 import { showConfirmDialog } from '../../../lib/dialog'
+import { setEditHold } from '../../../lib/noteEditHolds'
+import { getAllNotes, saveNote } from '../../notes'
 import { confirmAgentLaunch } from '../../../ui/agents/confirmLaunch'
 import type { Note } from '../../../types'
 import { agentFingerprint } from './agentDefinition'
 import { KNOWLEDGE_BASE_CREATOR } from './agents'
-import { CHANGE_KIND, readChange } from './changeOutput'
+import { CHANGE_KIND, readChange, rewriteNote } from './changeOutput'
 import { findOutput } from './outputRegistry'
 import { stepLabel } from './stepLabel'
 import { buildTools, type ToolEnv } from './toolRegistry'
@@ -126,4 +130,14 @@ describe('changes output', () => {
     expect(set(5)).not.toBe(agentFingerprint(def))
     expect(agentFingerprint({ ...def, limits: { ...def.limits, maxChanges: undefined } })).toBe(agentFingerprint(def))
   })
+})
+
+it("a rewrite waits for a fill, except the fill's own", async () => {
+  vi.mocked(getAllNotes).mockResolvedValue([{ ...note('n9', 'Filled', 'a'), tags: [] }])
+  setEditHold('n9', 'template-fill', 'fill', true)
+  expect(await rewriteNote('n9', () => 'b')).toBe('held')
+  expect(saveNote).not.toHaveBeenCalled()
+  expect(await rewriteNote('n9', () => 'b', 'template-fill')).toBeNull()
+  expect(saveNote).toHaveBeenCalledWith(expect.objectContaining({ content: 'b' }))
+  setEditHold('n9', 'template-fill', 'fill', false)
 })

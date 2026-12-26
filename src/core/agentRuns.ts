@@ -7,6 +7,7 @@
 import { invoke } from './ipc'
 import { DEFAULT_VAULT_ID, type Folder, type Note } from '../types'
 import type { AgentRun } from './ai/agent/agents'
+import type { Answers } from './templates/template'
 import { eventBus } from '../lib/eventBus'
 import { toast } from '../lib/toast'
 import { log } from '../lib/logger'
@@ -23,8 +24,10 @@ export async function createReviewFolder(vaultId: string, name: string, runId: s
   return f
 }
 
-export async function createStagedNote(folderId: string, title: string, content: string, tags: string[], kind?: string): Promise<Note> {
-  const n = await invoke<Note>('create_staged_note', { folderId, title, content, tags, kind })
+/** `fields`: the template answers kept with the note. No `note:fields-changed`: it isn't live,
+ *  and the mirror must not write it (approval's `note:saved` does). */
+export async function createStagedNote(folderId: string, title: string, content: string, tags: string[], kind?: string, fields?: { templateId: string; answers: Answers }): Promise<Note> {
+  const n = await invoke<Note>('create_staged_note', { folderId, title, content, tags, kind, fields })
   eventBus.emit('review:changed', { folderId })
   return n
 }

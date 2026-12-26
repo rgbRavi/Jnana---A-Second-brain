@@ -99,6 +99,12 @@ export async function attachmentFromPath(path: string): Promise<ChatAttachment> 
   return { id: filename, filename, name: baseOf(path), ext, mime: mimeFor(ext), kind: kindFor(ext) }
 }
 
+/** A file that is already in the assets folder. Copies nothing. */
+export function attachmentFromAsset(filename: string, name: string): ChatAttachment {
+  const ext = extOf(filename)
+  return { id: filename, filename, name, ext, mime: mimeFor(ext), kind: kindFor(ext) }
+}
+
 /** A pasted file (e.g. a clipboard screenshot) → uploaded into assets as an
  *  attachment. Bytes go over the raw IPC body (uploadAsset), never as JSON. */
 export async function attachmentFromFile(file: File): Promise<ChatAttachment> {

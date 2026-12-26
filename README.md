@@ -92,6 +92,27 @@ Repository: https://github.com/rgbRavi/Jnana---A-Second-brain
   it, **Delete forever**, or **Empty Trash** from the Trash view, with a configurable auto-purge retention
   (Settings → General)
 
+### Note templates
+- **New from template** (command palette, composer, Desk): pick a template, answer a short form, and the
+  note is made with its title and headings filled in. `/template` inserts one into the note you're writing
+- **Formatting, long text and tables** — write a template's body with the note editor's toolbar (bold, lists, colour,
+  tables), and ask for **Long text** (formatted paragraphs and lists) or a **Table** with set columns that you add rows to.
+  Answers placed in a table stay in their own cells
+- A built-in student pack (Lecture, Assignment, Exam review, Paper, Lab report, Meeting, Draft, Daily, Weekly, Monthly, Concept);
+  a workspace made from a workspace template lists its matching templates first
+- **AI sections** — write `<<ai: what to write>>` in a template and your AI fills it in when the note is made, from your
+  answers and any attached file. The text appears live, with a Stop button; with AI off the section is left marked
+- **Agents can write through a template** — pick one in an agent's settings and every note it drafts has that shape
+- Create, edit, duplicate, import and export your own (`.template.json`; templates hold no code), turn a
+  note into one, or have AI draft it from a description or a few notes. AI never saves on its own
+- **Table view** — in Notes, choose View → Table to see every note made from a template with its answers as columns. Sort and
+  filter by any answer, list every row of a table answer, save the view, show it on Home, or start a quiz from its notes
+- **Today's, this week's and this month's note** — one command (or the button on Home) opens the note, making it from your
+  template the first time. Choose the templates in Settings → General
+- **Plugins** can add templates and their own `{{placeholders}}`
+- Answers are kept with the note as data: edit them later in the Note tools panel, and they're written
+  into the YAML frontmatter on export and in the Markdown mirror
+
 ### Knowledge graph
 - Interactive force-directed graph of your notes and their links
 - Focus a node to see just its neighbourhood; search and jump to any node
@@ -232,7 +253,7 @@ through Rust to only the host you configured.
 
 ### Export
 - Export a single note or **all notes** to Markdown; each file carries YAML frontmatter (title, tags,
-  workspaces, created/updated), media references are rewritten to a relative `assets/` folder (copied alongside),
+  workspaces, template answers, created/updated), media references are rewritten to a relative `assets/` folder (copied alongside),
   and tables/embeds export portably (Obsidian/VS Code friendly).
 - Markdown export is intentionally scoped to the note text + media. Presentation/metadata that lives
   outside the note — PDF highlights, canvas, media layout — is **not** in the

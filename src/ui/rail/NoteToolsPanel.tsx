@@ -13,6 +13,7 @@ import { ComposerToolbar } from '../editor/ComposerToolbar'
 import { AlignToolbar, FormatToolbar } from '../editor/FormatToolbar'
 import { isAutoTag } from '../../core/tags'
 import { Section } from './TableToolPanel'
+import { TemplateAnswers } from './TemplateAnswers'
 import styles from './RightRail.module.css'
 
 export function NoteToolsPanel() {
@@ -28,6 +29,8 @@ export function NoteToolsPanel() {
         <div className={styles.sectionTitle}>Tags</div>
         <TagEditor tags={note.tags} onChange={setUserTags} />
       </div>
+
+      <TemplateAnswers key={note.id} noteId={note.id} notes={allNotes} />
 
       {/* AI-only: drop the whole section (heading too) while AI is off. */}
       {!typed && aiEnabled && (

@@ -1,4 +1,5 @@
 .toolbar {
+  position: relative;
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
@@ -121,4 +122,17 @@
 .customSwatch::-webkit-color-swatch {
   border: none;
   border-radius: 50%;
+}
+
+/* For a toolbar at the top of a scrolling box, which would cut an upward menu off.
+   Placed against the toolbar, not the button: a button near the right edge would push it out of the box. */
+.colorWrapBelow {
+  position: static;
+}
+
+.paletteBelow {
+  top: calc(100% + 4px);
+  bottom: auto;
+  left: auto;
+  right: 0;
 }

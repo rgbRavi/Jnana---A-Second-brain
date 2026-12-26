@@ -6,6 +6,7 @@
 // pattern as useComposerOptions.
 
 import { useSyncExternalStore } from 'react'
+import type { Period } from '../core/templates/periodic'
 
 export type StartupView = 'last' | '/' | '/notes' | '/ai' | '/graph' | '/workspaces'
 export type DateFormat = 'locale' | 'iso' | 'us' | 'eu'
@@ -29,6 +30,8 @@ export interface GeneralOptions {
   autoHideWidgetButton: boolean
   /** Reveal developer-only surfaces in Settings (Developer tab, AI metrics, unfinished strategies). */
   showDeveloperOptions: boolean
+  /** The template each periodic note is made from. */
+  periodTemplates: Record<Period, string>
 }
 
 const STORAGE_KEY = 'jnana.general.options'
@@ -42,6 +45,7 @@ const DEFAULTS: GeneralOptions = {
   showWidgetButton: true,
   autoHideWidgetButton: false,
   showDeveloperOptions: false,
+  periodTemplates: { day: 'builtin:daily', week: 'builtin:weekly', month: 'builtin:monthly' },
 }
 
 function load(): GeneralOptions {
@@ -49,6 +53,7 @@ function load(): GeneralOptions {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return DEFAULTS
     const opts = { ...DEFAULTS, ...(JSON.parse(raw) as Partial<GeneralOptions>) }
+    opts.periodTemplates = { ...DEFAULTS.periodTemplates, ...opts.periodTemplates }
     // The Search page became the command palette; a stored '/search' start falls back.
     if ((opts.startupView as string) === '/search') opts.startupView = 'last'
     return opts

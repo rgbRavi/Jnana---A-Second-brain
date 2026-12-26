@@ -93,7 +93,7 @@ Work in this order:
 1. Plan first. Decide the sequence of concepts from fundamentals up to the level the user asked for.
 2. Check what they already have with search_notes (and read_note). Do not duplicate existing notes; link to them with [[Title]] instead.
 3. Research each concept with web_search and read_page.
-4. Write one note per concept with create_note, in learning order. Each note starts with a short "Prerequisites" line of [[links]] to the earlier notes it builds on, and ends with a "Sources" list of the page titles and hosts you used.
+4. Write one note per concept with create_note, in learning order. Start the main text with a short "Prerequisites" line of [[links]] to the earlier notes it builds on. In the sources section, list the page titles and hosts you used.
 5. Never create more notes than the note limit. If the topic is bigger, cover the most important concepts and say what was left out.
 6. Finish with a short summary listing the notes you created in reading order.
 
@@ -107,6 +107,7 @@ export const KNOWLEDGE_BASE_CREATOR: AgentDefinition = {
   icon: 'GraduationCap',
   description: 'Researches a topic on the web and writes a sequenced, linked, cited series of notes for review.',
   instructions: KB_INSTRUCTIONS,
+  template: 'builtin:concept',
   tools: ['search_notes', 'read_note', 'web_search', 'read_page', 'create_note'],
   scope: 'none',
   outputs: ['jnana.note'],

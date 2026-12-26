@@ -18,6 +18,8 @@ import type { AiProviderKind } from '../../../types'
 import { loadAiConfig } from '../config'
 import { agentById, type AgentDefinition, type AgentRun, type AppliedChange, type AskRequest } from './agents'
 import { EDITING, NOTE_GONE, rewriteNote } from './changeOutput'
+import type { StagedNoteTarget } from './stagedNoteTool'
+import { getTemplates, loadTemplates } from '../../templates/templateStore'
 import { undoEdit } from './changeText'
 import { deleteFileBackups, undoSavedFile, type SavedFile } from '../../apps'
 import { decide, permissionFingerprint, permissionRows, RUN_WITHOUT_ASKING, setPermissionRows } from './agentPermissions'
@@ -429,6 +431,17 @@ async function execute(id: string): Promise<void> {
     }
     const config = await loadAiConfig()
     if (!config.enabled) throw new Error('AI is turned off. Turn it on in Settings → AI.')
+    let template: StagedNoteTarget['template']
+    if (def.template && def.tools.includes('create_note')) {
+      const lookup = () => getTemplates().find((t) => t.id === def.template)
+      // A resumed run can start before the templates are loaded.
+      if (!lookup()) await loadTemplates()
+      const at = lookup()
+      if (!at) throw new Error("The template this agent uses was deleted. Pick another one in the agent's settings.")
+      const was = JSON.stringify(at)
+      // Reloading the list makes new objects; only different content is a change.
+      template = { at, get: () => { const now = lookup(); return now && JSON.stringify(now) === was ? at : now } }
+    }
     const run = find(id)!
     // A resumed run's folder may have been approved, discarded or emptied since: start a new one then.
     if (run.reviewFolderId) {
@@ -457,6 +470,7 @@ async function execute(id: string): Promise<void> {
       {
         folder,
         maxNotes: def.limits.maxNotes ?? 12,
+        template,
         written: () => find(id)?.noteCount ?? 0,
         onCreated: (n) => { noteIds.push(n.id); patch(id, { noteCount: (find(id)?.noteCount ?? 0) + 1 }) },
       },

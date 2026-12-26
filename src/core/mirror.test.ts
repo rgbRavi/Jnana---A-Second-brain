@@ -59,6 +59,7 @@ const T = buildTree(vaults, [folder('f', 'Physics'), folder('g', 'Waves', 'f'), 
 // Fake Rust: export_notes reports `failNames` it was asked to write as failed;
 // remove_export_files reports `removeFail` names it was asked to delete.
 let allNotes: Note[] = []
+let noteFields: { noteId: string; templateId: string; answers: Record<string, unknown> }[] = []
 let failNames: string[] = []
 let removeFail: string[] = []
 const fakeRust = async (cmd: string, args?: unknown) => {
@@ -69,6 +70,8 @@ const fakeRust = async (cmd: string, args?: unknown) => {
   }
   if (cmd === 'remove_export_files') return removeFail.filter((f) => a.names!.includes(f))
   if (cmd === 'get_all_notes') return allNotes
+  if (cmd === 'get_note_fields') return noteFields.find((f) => f.noteId === (args as { noteId: string }).noteId) ?? null
+  if (cmd === 'list_note_fields') return noteFields
   return 0
 }
 
@@ -76,6 +79,7 @@ beforeEach(() => {
   localStorage.clear()
   folders = []
   allNotes = []
+  noteFields = []
   failNames = []
   removeFail = []
   members = new Map()
@@ -83,6 +87,23 @@ beforeEach(() => {
   resetMembershipCache()
   vi.mocked(invoke).mockReset().mockImplementation(fakeRust as never)
   vi.mocked(toast.error).mockClear()
+})
+
+describe('template answers', () => {
+  const written = () => vi.mocked(invoke).mock.calls
+    .filter((c) => c[0] === 'export_notes')
+    .flatMap((c) => (c[1] as { files: { name: string; content: string }[] }).files)
+    .filter((f) => f.name !== MIRROR_README)
+
+  it('are in the mirrored frontmatter, for one save and a full pass', async () => {
+    noteFields = [{ noteId: 'n1', templateId: 'gone', answers: { course: 'ML', see: { noteId: 'n2', title: 'Old' } } }]
+    allNotes = [note('n1', 'A'), note('n2', 'Renamed')]
+    await mirrorNote('D:/m', allNotes[0])
+    await mirrorAll('D:/m', allNotes)
+    const files = written().filter((f) => f.name === 'V/A.md')
+    expect(files).toHaveLength(2)
+    for (const f of files) expect(f.content).toContain('course: "ML"\nsee: "[[Renamed]]"\nid: "n1"')
+  })
 })
 
 describe('planSave', () => {
@@ -175,7 +196,19 @@ describe('asset links', () => {
   })
 })
 
-const calls = () => vi.mocked(invoke).mock.calls.map(([cmd, args]) => [cmd, args] as [string, Record<string, unknown>])
+/** Rust calls that touch the folder; reading template answers is left out. */
+const calls = () => vi.mocked(invoke).mock.calls
+  .filter(([cmd]) => cmd !== 'get_note_fields' && cmd !== 'list_note_fields')
+  .map(([cmd, args]) => [cmd, args] as [string, Record<string, unknown>])
+/** The next write to the folder fails. */
+function failNextExport(message: string) {
+  let failed = false
+  vi.mocked(invoke).mockImplementation(((cmd: string, args?: unknown) => {
+    if (failed || cmd !== 'export_notes') return fakeRust(cmd, args)
+    failed = true
+    return Promise.reject(message)
+  }) as never)
+}
 const exports = () => calls().filter(([cmd]) => cmd === 'export_notes').map(([, a]) => a.files as { name: string; content: string }[])
 const removes = () => calls().filter(([cmd]) => cmd === 'remove_export_files').map(([, a]) => a.names as string[])
 
@@ -319,7 +352,7 @@ describe('reviewer findings', () => {
   const getAllCalls = () => calls().filter(([cmd]) => cmd === 'get_all_notes').length
 
   it('a deleted note that was waiting on a catch-up stops triggering re-mirrors', async () => {
-    vi.mocked(invoke).mockRejectedValueOnce('Not a directory: D:/m')
+    failNextExport('Not a directory: D:/m')
     await mirrorNote('D:/m', note('x', 'X'))
     await unmirrorNote('D:/m', 'x')
     await vi.waitFor(() => expect(getAllCalls()).toBe(1))
@@ -410,7 +443,7 @@ describe('reviewer findings', () => {
 
 describe('outage', () => {
   it('catches up notes edited while the folder was unreachable', async () => {
-    vi.mocked(invoke).mockRejectedValueOnce('Not a directory: D:/m')
+    failNextExport('Not a directory: D:/m')
     await mirrorNote('D:/m', note('a', 'A'))
     expect(loadIndex('D:/m')).toEqual({})
     allNotes = [note('a', 'A'), note('b', 'B')]

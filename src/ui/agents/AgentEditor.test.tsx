@@ -819,3 +819,65 @@ describe('AgentEditor: context, triggers and plugin settings', () => {
     for (const k of ['context', 'triggers', 'extras']) expect(d).not.toHaveProperty(k)
   })
 })
+
+describe('AgentEditor template', () => {
+  const agent = { id: 'user:1', version: 1, source: 'user', name: 'Mine', icon: 'Bot', description: '', instructions: 'Do it.', tools: ['create_note'], scope: 'optional', outputs: ['jnana.note'], runs: ['chat'], limits: { maxSteps: 10 } }
+  const open = async (more: object = {}) => {
+    render(<AgentEditorHost />)
+    act(() => openAgentEditor({ ...agent, ...more } as never))
+    await screen.findByRole('dialog')
+  }
+  const select = () => screen.queryByRole('combobox', { name: /^Write notes with/ })
+  const pick = (option: string) => {
+    fireEvent.click(select()!)
+    fireEvent.pointerDown(screen.getByRole('option', { name: option }))
+  }
+  const saved = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saveUserAgent).toHaveBeenCalled())
+    return saveUserAgent.mock.calls[0][0] as { template?: string }
+  }
+
+  beforeEach(() => {
+    saveUserAgent.mockReset().mockImplementation(async (d) => d)
+    draftAgent.mockReset()
+    aiConfig = { enabled: true }
+    act(() => closeAgentEditor())
+  })
+  afterEach(cleanup)
+
+  it('saves the chosen template, and No template clears it', async () => {
+    await open({ template: 'builtin:lecture' })
+    pick('No template')
+    pick('Concept')
+    expect((await saved()).template).toBe('builtin:concept')
+  })
+
+  it('saves no template when none is chosen', async () => {
+    await open({ template: 'builtin:lecture' })
+    pick('No template')
+    expect((await saved()).template).toBeUndefined()
+  })
+
+  it('hides the select while Notes is off', async () => {
+    await open()
+    fireEvent.click(screen.getByRole('switch', { name: /^Notes/ }))
+    expect(select()).toBeNull()
+  })
+
+  it('keeps a template that is not here', async () => {
+    await open({ template: 'user:gone' })
+    expect(select()!.textContent).toContain('Not available')
+    expect((await saved()).template).toBe('user:gone')
+  })
+
+  it("keeps the user's choice through a draft", async () => {
+    draftAgent.mockResolvedValue({ ok: true, def: { ...agent, instructions: 'New.' } })
+    await open({ template: 'builtin:lecture' })
+    fireEvent.change(screen.getByLabelText(/with AI$/), { target: { value: 'tidy' } })
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Revise' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: 'Revise' }))
+    await waitFor(() => expect((screen.getByLabelText('Instructions') as HTMLTextAreaElement).value).toBe('New.'))
+    expect((await saved()).template).toBe('builtin:lecture')
+  })
+})

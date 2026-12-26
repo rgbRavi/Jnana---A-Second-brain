@@ -4,6 +4,12 @@
 import { describe, it, expect } from 'vitest'
 import { detectSlashContext, filterSlashCommands, SLASH_COMMANDS } from './slashCommands'
 
+describe('template command', () => {
+  it('is found by "template"', () => {
+    expect(filterSlashCommands('template').map((c) => c.id)).toContain('template')
+  })
+})
+
 describe('embed-note command', () => {
   it('is found by "embed"', () => {
     expect(filterSlashCommands('embed').map((c) => c.id)).toContain('embed-note')
@@ -48,6 +54,11 @@ describe('detectSlashContext', () => {
 })
 
 describe('filterSlashCommands', () => {
+  it('leaves out hidden commands', () => {
+    expect(filterSlashCommands('templ', ['template'])).toEqual([])
+    expect(filterSlashCommands('', ['template'])).toHaveLength(SLASH_COMMANDS.length - 1)
+  })
+
   it('returns the full registry for an empty query', () => {
     expect(filterSlashCommands('')).toHaveLength(SLASH_COMMANDS.length)
     expect(filterSlashCommands('   ')).toHaveLength(SLASH_COMMANDS.length)

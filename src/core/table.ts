@@ -292,12 +292,20 @@ export function serializeCsv(rows: TableData): string {
 /**
  * Parse clipboard text pasted from a spreadsheet (TSV: tab-separated cells,
  * newline-separated rows) into a rectangular grid. Used by the grid editor's
- * paste handler — the "paste from Excel/Sheets" win.
+ * paste handler — the "paste from Excel/Sheets" win. Spreadsheets quote only a
+ * cell that holds a line break or a tab; any other quote was typed by the user.
  */
 export function parseClipboard(text: string): TableData {
   const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n$/, '')
   if (normalized === '') return []
-  return padRows(normalized.split('\n').map((line) => line.split('\t')))
+  const rows: TableData = [[]]
+  // A quoted cell, or everything up to the next tab or line break; then what ends it.
+  for (const [, quoted, plain, end] of normalized.matchAll(/(?:"((?:[^"]|"")*)"(?=[\t\n]|$)|([^\t\n]*))(\t|\n|$)/g)) {
+    rows[rows.length - 1].push(quoted === undefined ? plain : /[\t\n]/.test(quoted) ? quoted.replace(/""/g, '"') : `"${quoted}"`)
+    if (end === '') break // the pattern also matches the empty string at the end
+    if (end === '\n') rows.push([])
+  }
+  return padRows(rows)
 }
 
 /**
