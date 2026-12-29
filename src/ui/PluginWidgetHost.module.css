@@ -26,7 +26,7 @@
   cursor: pointer;
   box-shadow: var(--shadow-lg);
 }
-.launcher:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.launcher:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); --fx-fill: color-mix(in srgb, var(--accent) 14%, transparent); }
 
 .count {
   position: absolute;

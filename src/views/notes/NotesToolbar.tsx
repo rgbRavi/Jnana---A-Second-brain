@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassFloat } from '../../lib/glass/glass'
 import { useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, ChevronDown, Pencil, Search, X } from 'lucide-react'
 import { ContextMenu, type MenuItem } from '../../ui/ContextMenu'
@@ -23,6 +24,9 @@ const SORT_OPTIONS: [SortBy, string][] = [
   ['length', 'Length'],
   ['links', 'Links'],
 ]
+
+/** SettingSelect owns its button, so the glass is registered through the wrapper. */
+const glassTrigger = (wrap: HTMLElement | null) => glassFloat(wrap?.querySelector('button') ?? null)
 
 const MODES: [DisplayMode, string][] = [
   ['card', 'Cards'],
@@ -75,7 +79,7 @@ export function NotesToolbar({
     <div className={Styles.toolbar}>
       <div className={Styles.searchWrap}>
         <span className={Styles.searchIcon} aria-hidden="true"><Search size={15} /></span>
-        <input
+        <input ref={glassFloat}
           className={Styles.search}
           type="search"
           placeholder="Search notes…"
@@ -96,7 +100,7 @@ export function NotesToolbar({
       </div>
 
       <div className={Styles.filterGroupBtns}>
-        <button
+        <button ref={glassFloat}
           className={`${Styles.toolBtn} ${filtersOpen ? Styles.toolBtnActive : ''}`}
           onClick={onToggleFilters}
           aria-expanded={filtersOpen}
@@ -119,7 +123,7 @@ export function NotesToolbar({
       {!tableShown && (
         <div className={Styles.sort}>
           <label className={Styles.fieldLabel} htmlFor={`${prefsKey}-sort`}>Sort</label>
-          <div className={Styles.selectWrap}>
+          <div ref={glassTrigger} className={Styles.selectWrap}>
             <SettingSelect
               value={prefs.sortBy}
               onChange={(v) => setNotesViewPrefs(prefsKey, { sortBy: v as SortBy })}
@@ -127,7 +131,7 @@ export function NotesToolbar({
               id={`${prefsKey}-sort`}
             />
           </div>
-          <button
+          <button ref={glassFloat}
             className={`${Styles.toolBtn} ${Styles.iconBtn}`}
             onClick={() => setNotesViewPrefs(prefsKey, { sortOrder: descending ? 'asc' : 'desc' })}
             title={orderLabel}
@@ -140,7 +144,7 @@ export function NotesToolbar({
 
       <div className={Styles.sort}>
         <label className={Styles.fieldLabel} htmlFor={`${prefsKey}-view`}>View</label>
-        <div className={Styles.selectWrap}>
+        <div ref={glassTrigger} className={Styles.selectWrap}>
           <SettingSelect
             value={prefs.displayMode}
             onChange={(v) => setNotesViewPrefs(prefsKey, { displayMode: v as DisplayMode })}

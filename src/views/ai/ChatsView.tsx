@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassRow } from '../../lib/glass/glass'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Bot, LogIn, MessageSquare, Search, Trash2 } from 'lucide-react'
 import { listConversations } from '../../core/chat'
@@ -221,7 +222,7 @@ export function ChatsView() {
           const project = projectName(c.projectId)
           const isSelected = selected.has(c.id)
           return (
-            <div
+            <div ref={glassRow}
               key={c.id}
               onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, c }) }}
               className={`${styles.row}${isSelected ? ` ${styles.selected}` : ''}`}

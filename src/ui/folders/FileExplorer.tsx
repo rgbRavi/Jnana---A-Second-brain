@@ -7,6 +7,7 @@
 // (persisted, like useSidebarPrefs). Vault + folder + note names are all edited
 // inline — no dialogs (except the destructive delete confirmations).
 
+import { glassFloat } from '../../lib/glass/glass'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useVaults, useActiveVaultId, setActiveVaultId } from '../../hooks/useVaults'
 import { createVault, saveVault, deleteVault } from '../../core/vaults'
@@ -159,7 +160,7 @@ export function FileExplorer() {
 
   if (isCollapsed && !autoHide) {
     return (
-      <div className={styles.rail}>
+      <div ref={glassFloat} className={styles.rail}>
         <button
           type="button"
           className={styles.railBtn}
@@ -174,7 +175,7 @@ export function FileExplorer() {
   }
 
   const panel = (
-    <aside className={styles.panel}>
+    <aside ref={glassFloat} className={styles.panel}>
       <div className={styles.vaultBar}>
         {renamingVault ? (
           <input

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { useGlass } from '../../lib/glass/glass'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { AiLayer } from '../../core/ai/aiLayers'
@@ -17,6 +18,7 @@ export function WhatAiSees({ layers, onOpen }: { layers: AiLayer[]; /** Refresh 
   const [pos, setPos] = useState<{ left: number; bottom: number } | null>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const pop = useRef<HTMLDivElement>(null)
+  useGlass(pop, 'float', open && !!pos)
 
   useEscapeKey(() => setOpen(false))
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { useGlass } from '../../../lib/glass/glass'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { ArrowDown, ArrowUp, X } from 'lucide-react'
 import styles from './Dashboard.module.css'
@@ -23,6 +24,7 @@ export function CustomizePanel({ onClose }: { onClose: () => void }) {
   const [live, setLive] = useState('')
 
   const panelRef = useRef<HTMLDivElement>(null)
+  useGlass(panelRef, 'float')
   useEscapeKey(onClose)
 
   // Focus the dialog on open; hand focus back to the opener on close.
@@ -114,7 +116,7 @@ export function CustomizePanel({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div
+    <div data-fx-overlay
       className={styles.customizeOverlay}
       role="presentation"
       onMouseDown={(e) => {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { useGlass } from '../lib/glass/glass'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { subscribeDialog, getDialog, resolveDialog, type ActiveDialog } from '../lib/dialog'
@@ -10,6 +11,7 @@ import styles from './DialogHost.module.css'
 export function DialogHost() {
   const dialog = useSyncExternalStore(subscribeDialog, getDialog, getDialog)
   const dialogRef = useRef<HTMLDivElement>(null)
+  useGlass(dialogRef, 'float', !!dialog)
 
   useEffect(() => {
     if (!dialog) return
@@ -57,7 +59,7 @@ export function DialogHost() {
   if (!dialog) return null
 
   return (
-    <div
+    <div data-fx-overlay
       className={styles.overlay}
       role="presentation"
       onMouseDown={(e) => {

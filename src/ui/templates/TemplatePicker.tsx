@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassCard } from '../../lib/glass/glass'
 import { useRef, useState } from 'react'
 import { MoreHorizontal } from 'lucide-react'
 import { orderFor } from '../../core/templates/builtins'
@@ -58,7 +59,7 @@ export function TemplatePicker({ onChoose, onClose }: { onChoose: (t: NoteTempla
         <ul className={styles.list} aria-label="Templates">
           {shown.map((t) => (
             <li key={t.id} className={styles.cardRow}>
-              <button
+              <button ref={glassCard}
                 type="button"
                 className={styles.card}
                 onClick={() => onChoose(t)}

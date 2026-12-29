@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { useEffect, useState } from 'react'
+import { useGlass } from '../lib/glass/glass'
+import { useEffect, useState, useRef } from 'react'
 import { ExternalLink, X } from 'lucide-react'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { fetchLinkPreview, domainOf, type LinkPreview } from '../core/linkPreview'
@@ -46,6 +47,9 @@ export function WebEmbed({ url, compact = false, lazy = false, previewCard = fal
   // Every `![webpage]` fires a Rust preview fetch (network on cache-miss); on a
   // Notes page full of embeds that's a fetch storm on load. Defer until visible.
   const [ref, inView] = useInView<HTMLDivElement>(lazy)
+  // `compact` is a canvas item, which never gets glass.
+  const noGlass = useRef(null)
+  useGlass(compact ? noGlass : ref, 'card', !live)
 
   useEffect(() => {
     if (!inView) return

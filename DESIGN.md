@@ -225,6 +225,8 @@ The system is **flat and tonal by default.** Depth comes from stacking four neut
 - **`--shadow-2xl`** (`0 24px 70px rgba(0,0,0,0.55)`): The heaviest overlays (fullscreen viewers).
 
 ### Named Rules
+**The Glass Exception.** Glass is an opt-in theme level (Off, Floating, Blurlass, Overklass) and Off is the default. When it is on, registered surfaces get a tint (`--glass-tint`), a lit rim and a soft shadow, cards included, and are exempt from the contrast rule. Register a surface with `lib/glass`; never write a `backdrop-filter` by hand.
+
 **The Flat-By-Default Rule.** Surfaces are flat at rest; a shadow appears only because something is floating (a menu, a modal) or responding to state (a hover lift). If a static card has a drop shadow just to look "designed," remove it — tonal layering plus a hairline border is the house style. Never hand-roll a bespoke `rgba(0,0,0,·)` shadow; pick a `--shadow-*` step so every floating surface shares one depth language.
 
 ## 5. Components

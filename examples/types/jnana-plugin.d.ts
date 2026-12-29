@@ -175,6 +175,8 @@ declare namespace Jnana {
       '--motion-duration-base'?: string
       '--motion-duration-slow'?: string
       '--motion-ease'?: string
+      /** `0.2` to `1`: how much of the surface colour glass keeps. */
+      '--glass-tint'?: string
     }
   }
 

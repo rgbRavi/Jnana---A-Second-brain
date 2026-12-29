@@ -21,6 +21,7 @@
 
 .searchIcon {
   position: absolute;
+  z-index: 1; /* on glass the input is a stacking context and would paint over it */
   left: 0.6rem;
   display: flex;
   color: var(--text-3);
@@ -103,12 +104,14 @@
   color: var(--text-1);
   border-color: var(--border-control-hover);
   background: var(--surface-hover-strong);
+  --fx-fill: color-mix(in srgb, var(--surface-hover) calc(var(--glass-tint) * 100% + 25%), transparent);
 }
 
 .toolBtnActive {
   color: var(--text-1);
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 16%, transparent);
+  --fx-fill: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
 .iconBtn {

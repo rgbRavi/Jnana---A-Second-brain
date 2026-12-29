@@ -172,6 +172,7 @@ export function PresetManager({ onClose, onChanged }: { onClose: () => void; onC
 
   return (
     <div
+      data-fx-overlay
       onClick={dismiss}
       style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'var(--scrim)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
     >

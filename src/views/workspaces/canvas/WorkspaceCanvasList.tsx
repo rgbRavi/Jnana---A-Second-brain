@@ -6,6 +6,7 @@
 // workspace's members with that kind + a "New canvas" action; opening one routes
 // through note:navigate into the Desk (same as any note).
 
+import { glassCard } from '../../../lib/glass/glass'
 import { useMemo } from 'react'
 import { Plus } from 'lucide-react'
 import { useNotesContext } from '../../../context/NotesContext'
@@ -50,7 +51,7 @@ export function WorkspaceCanvasList({ workspaceId }: { workspaceId: string }) {
       ) : (
         <div className={styles.grid}>
           {canvases.map((note) => (
-            <button key={note.id} className={styles.canvasCard} onClick={() => open(note)}>
+            <button ref={glassCard} key={note.id} className={styles.canvasCard} onClick={() => open(note)}>
               <CanvasStatic content={note.content} allNotes={allNotes} height={150} />
               <span className={styles.cardName}>{note.title || 'Untitled'}</span>
             </button>

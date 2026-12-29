@@ -125,4 +125,5 @@
 .newChat:hover,
 .newChat:focus-visible {
   background: var(--surface-hover);
+  --fx-fill: color-mix(in srgb, var(--surface-hover) calc(var(--glass-tint) * 100% + 25%), transparent);
 }

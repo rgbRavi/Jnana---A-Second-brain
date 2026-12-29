@@ -6,7 +6,8 @@
 .layer {
   position: fixed;
   inset: 0;
-  z-index: 0;
+  /* Below the shell's unpositioned content (.appShell is fixed, so contains this). */
+  z-index: -1;
   pointer-events: none;
   background-repeat: no-repeat;
 }
@@ -16,7 +17,7 @@
 .scrim {
   position: fixed;
   inset: 0;
-  z-index: 0;
+  z-index: -1;
   pointer-events: none;
   background: var(--bg);
 }

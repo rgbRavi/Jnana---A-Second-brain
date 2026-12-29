@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassCard } from '../../../lib/glass/glass'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
@@ -183,7 +184,7 @@ export function BrowsePlugins() {
             const have = installedMap[entry.id]?.version
             const upgradable = have && isNewerVersion(entry.version, have)
             return (
-              <div key={`${entry.id}#${i}`} className={Styles.card}>
+              <div ref={glassCard} key={`${entry.id}#${i}`} className={Styles.card}>
                 <div className={Styles.cardMain}>
                   <div className={Styles.cardHead}>
                     <span className={Styles.cardName}>{entry.name}</span>

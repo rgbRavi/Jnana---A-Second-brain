@@ -23,6 +23,7 @@ import {
   subscribePluginThemes,
 } from '../lib/pluginThemes'
 import { useTheme } from '../hooks/useTheme'
+import { glassLevel } from '../core/themes/glass'
 import { assetUrl } from '../core/notes'
 import styles from './AppBackdrop.module.css'
 
@@ -91,7 +92,11 @@ export function AppBackdrop() {
   }
 
   const bg = getPluginBackground()
-  if (!bg) return null
+  if (!bg) {
+    // Glass needs something behind it to show; without any it gets the accent gradient.
+    if (glassLevel(theme) === 'off') return null
+    return <div aria-hidden="true" data-testid="glass-backdrop" className={styles.layer} style={{ background: 'var(--fx-backdrop)' }} />
+  }
 
   if (bg.kind === 'image') {
     // No `src` yet (or the read failed): render nothing rather than a broken box.

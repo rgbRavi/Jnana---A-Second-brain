@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { useGlass } from '../../lib/glass/glass'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, ChevronRight, X } from 'lucide-react'
@@ -203,6 +204,7 @@ export function ModelField({
   const shown = showAll || !q ? history : history.filter((m) => m.toLowerCase().includes(q))
   const visible = open && shown.length > 0
   const rect = useAnchoredMenu(visible, () => setOpen(false), wrapRef, menuRef)
+  useGlass(menuRef, 'float', visible && !!rect)
   const activeRow = active < shown.length ? active : -1
 
   useEffect(() => {

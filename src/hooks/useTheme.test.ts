@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn().mockResolvedValue(null) }))
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: vi.fn() }))
 
-import { renderHook, act } from '@testing-library/react'
+import { renderHook, act, waitFor } from '@testing-library/react'
 import { useTheme } from './useTheme'
 import { getToasts } from '../lib/toast'
 
@@ -59,5 +59,26 @@ describe('switchThemeWithUndo', () => {
     act(() => result.current.setToken('--accent', '#111111'))
     act(() => u.action!.onClick())
     expect(result.current.theme.tokens['--accent']).toBe('#111111')
+  })
+})
+
+describe('hydrate', () => {
+  it('reads an old glass switch from SQLite as Overklass, and keeps it across presets', async () => {
+    const { themeFromPreset } = await import('../core/themes/presets')
+    vi.resetModules()
+    vi.doMock('../core/themes', () => ({
+      listThemes: vi.fn().mockResolvedValue([]),
+      saveTheme: vi.fn().mockResolvedValue(undefined),
+      setActiveTheme: vi.fn().mockResolvedValue(undefined),
+      getActiveTheme: vi.fn().mockResolvedValue({ ...themeFromPreset('dark'), glassEffects: true }),
+      deleteTheme: vi.fn(),
+    }))
+    const { useTheme: freshUseTheme } = await import('./useTheme')
+    const { result } = renderHook(() => freshUseTheme())
+    await waitFor(() => expect(document.documentElement.dataset.glass).toBe('overklass'))
+    expect(result.current.theme.glass).toBe('overklass')
+    act(() => result.current.pickPreset('light'))
+    expect(result.current.theme.glass).toBe('overklass')
+    vi.doUnmock('../core/themes')
   })
 })

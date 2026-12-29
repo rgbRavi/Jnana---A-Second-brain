@@ -462,7 +462,7 @@ export function AgentsPanel() {
         )}
       </Section>
       {drag.ghost && (
-        <div className={styles.ghost} style={{ left: drag.ghost.x + 12, top: drag.ghost.y + 8 }} aria-hidden>
+        <div data-fx-escape className={styles.ghost} style={{ left: drag.ghost.x + 12, top: drag.ghost.y + 8 }} aria-hidden>
           @{drag.ghost.def.name}
         </div>
       )}

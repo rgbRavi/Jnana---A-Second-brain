@@ -36,6 +36,7 @@
   --radius-md:    10px;
   --radius-lg:    14px;
   --radius-xl:    16px; /* hero/section cards — the tier above --radius-lg */
+  --glass-tint:   0.38; /* for stored themes that predate the token */
 
   /* Elevation scale — menus, popovers, cards and modals share these instead of
      each hand-rolling a bespoke rgba() shadow. */
@@ -117,12 +118,13 @@
   --space-2xl: calc(32px * var(--density));
 }
 
-/* Optional glass effects (Theme Studio → Design → "Glass & gradient effects").
+/* Optional glass effects (Theme Studio → Design → Glass).
    applyVars stamps data-glass on <html>. Components read these instead of
    hardcoding either look, so one switch flips every surface — inline styles
    included. Off (default) = solid, calm surfaces. */
 :root {
   --fx-view-bg: var(--bg);
+  --fx-panel-bg: color-mix(in srgb, var(--surface) var(--fx-alpha-light), transparent);
   --fx-blur: none;
   --fx-blur-strong: none;
   --fx-alpha-glass: 100%;  /* composer, "start chat" */
@@ -133,14 +135,17 @@
   --fx-composer-border: var(--border-strong);
   --fx-composer-shadow: var(--shadow-sm);
 }
-:root[data-glass='on'] {
-  --fx-view-bg:
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) {
+  --fx-view-bg: transparent;
+  --fx-panel-bg: transparent;
+  --fx-backdrop:
     radial-gradient(circle at 15% 50%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 50%),
     radial-gradient(circle at 85% 30%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 50%),
     radial-gradient(circle at 50% 100%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 60%),
     var(--bg);
-  --fx-blur: blur(8px);
-  --fx-blur-strong: blur(24px) saturate(150%);
+  /* The surfaces that used these are glass now; a second blur would sit inside it. */
+  --fx-blur: none;
+  --fx-blur-strong: none;
   --fx-alpha-glass: 35%;
   --fx-alpha-soft: 70%;
   --fx-alpha-light: 90%;
@@ -148,6 +153,66 @@
   --fx-composer-radius: 28px;
   --fx-composer-border: color-mix(in srgb, var(--text-1) 12%, transparent);
   --fx-composer-shadow: 0 12px 36px rgba(0, 0, 0, 0.3), inset 0 1px 1px color-mix(in srgb, var(--text-1) 15%, transparent);
+  --fx-rim: inset 0 1px 0 rgba(var(--wash-rgb), 0.22), inset 0 -1px 0 rgba(var(--wash-rgb), 0.06);
+  --fx-depth: var(--shadow-md);
+}
+/* Cards are solid in Floating, so the old translucent AI fills would have no blur behind them. */
+:root[data-glass='floating'] {
+  --fx-alpha-glass: 100%;
+  --fx-alpha-soft: 100%;
+}
+/* A dark wash would read as a border on light themes, so their rim is surface-coloured. */
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass'])[data-base='light'] {
+  --fx-rim: inset 0 1px 0 color-mix(in srgb, var(--surface) 90%, transparent), inset 0 -1px 0 color-mix(in srgb, var(--surface) 40%, transparent);
+}
+
+/* Glass surfaces. lib/glass sets data-fx on them and, in Chromium, --fx-bend.
+   A component draws its selection or focus ring here through --fx-ring, and a
+   hover or selected fill through --fx-fill. */
+@property --fx-bend { syntax: '*'; inherits: false; }
+@property --fx-ring { syntax: '*'; inherits: false; }
+@property --fx-fill { syntax: '*'; inherits: false; }
+
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) [data-fx='float'],
+:root:is([data-glass='blurlass'], [data-glass='overklass']) :is([data-fx='card'], [data-fx='row']) {
+  background: var(--fx-fill, color-mix(in srgb, var(--surface) calc(var(--glass-tint) * 100%), transparent));
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
+  backdrop-filter: var(--fx-bend, blur(10px) saturate(150%));
+  box-shadow: var(--fx-ring, 0 0 transparent), var(--fx-rim), var(--fx-depth);
+}
+/* Blurlass rows are many and small: tint and rim only. */
+:root[data-glass='blurlass'] [data-fx='row'] {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* Glass inside glass: no second blur or bend. The tint is high because a menu
+   inside a panel can hang over page content. */
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) [data-fx='float'] [data-fx='float'],
+:root:is([data-glass='blurlass'], [data-glass='overklass']) [data-fx] [data-fx] {
+  background: var(--fx-fill, color-mix(in srgb, var(--surface) 96%, transparent));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* A blurred or still-fading overlay would cut its dialog off from the page.
+   !important because an overlay may animate its blur. */
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) [data-fx-overlay] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  animation-fill-mode: backwards;
+}
+/* backdrop-filter makes a surface the containing block for position:fixed children.
+   While it holds a dialog, or anything placed by window coordinates, it drops the filter. */
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) [data-fx]:has([data-fx-overlay], [data-fx-escape]) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) :is([data-fx='float'], [data-fx='card'], [data-fx='row']) {
+    /* The fill is layered over the solid surface, so hover and selection still show. */
+    background: linear-gradient(var(--fx-fill, transparent) 0 0), var(--surface) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
 }
 
 /* Light-based themes flip the elevation wash to dark-on-light and lighten the

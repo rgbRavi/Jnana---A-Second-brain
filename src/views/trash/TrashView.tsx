@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassRow } from '../../lib/glass/glass'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowLeft, Eye } from 'lucide-react'
@@ -267,7 +268,7 @@ export default function TrashView() {
       ) : (
         <div className={styles.list}>
           {items.map((t) => (
-            <div
+            <div ref={glassRow}
               key={t.id}
               className={`${styles.row} ${selected.has(t.id) ? styles.rowSelected : ''}`}
               onContextMenu={(e) => {

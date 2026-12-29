@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassFloat } from '../../lib/glass/glass'
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronsLeft, ChevronsRight, Plus, FolderKanban, ChevronDown, MessageSquare, PanelLeftDashed, X } from 'lucide-react'
 import { eventBus } from '../../lib/eventBus'
@@ -390,7 +391,7 @@ export function ChatHistory({ mode }: { mode: string }) {
       className={styles.historyEdge}
       {...reveal.bind}
     >
-      <div className={`${styles.historyFloat} ${reveal.show ? styles.historyFloatOpen : ''}`}>{panel}</div>
+      <div ref={glassFloat} className={`${styles.historyFloat} ${reveal.show ? styles.historyFloatOpen : ''}`}>{panel}</div>
     </div>
   )
 }

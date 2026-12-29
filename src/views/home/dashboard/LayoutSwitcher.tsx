@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassFloat } from '../../../lib/glass/glass'
 import { useEffect, useRef, useState } from 'react'
 import { useEscapeKey } from '../../../hooks/useEscapeKey'
 import { Check, ChevronDown, Pencil, Plus, X } from 'lucide-react'
@@ -69,7 +70,7 @@ export function LayoutSwitcher() {
       </button>
 
       {open && (
-        <div className={styles.layoutMenu} role="group" aria-label="Layouts">
+        <div ref={glassFloat} className={styles.layoutMenu} role="group" aria-label="Layouts">
           {prefs.layouts.map((l) => (
             <div key={l.id} className={`${styles.layoutItem} ${l.id === prefs.activeId ? styles.layoutItemActive : ''}`}>
               <button

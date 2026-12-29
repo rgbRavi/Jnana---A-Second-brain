@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { useGlass } from '../lib/glass/glass'
 import { useState, useRef, useEffect, useId } from 'react'
 import { Maximize2, Minimize2, MoreVertical, SquarePen, X } from 'lucide-react'
 import { ContextMenu, type MenuItem } from './ContextMenu'
@@ -63,6 +64,7 @@ export function NoteModal({ note, isOpen, onClose, onUpdate, onUpdateTags, trash
   const menuOpen = !!menuAt
   const titleId = useId()
   const dialogRef = useRef<HTMLDivElement>(null)
+  useGlass(dialogRef, 'float', isOpen)
   const bodyRef = useRef<HTMLDivElement>(null)
   const maxProgressRef = useRef(0)
   // Guards click-to-close: only close when the press *started* on the backdrop
@@ -205,7 +207,7 @@ export function NoteModal({ note, isOpen, onClose, onUpdate, onUpdateTags, trash
   if (!isOpen) return null
 
   return (
-    <div
+    <div data-fx-overlay
       className={NoteModalStyles.noteModalOverlay}
       onMouseDown={(e) => { overlayPressRef.current = e.target === e.currentTarget }}
       onClick={(e) => {

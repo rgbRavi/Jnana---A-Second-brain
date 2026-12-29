@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassFloat } from '../../lib/glass/glass'
 import { useState } from 'react'
 import { MoreHorizontal } from 'lucide-react'
 import { ContextMenu, type MenuItem } from '../ContextMenu'
@@ -92,7 +93,7 @@ export function GraphMoreMenu({ className, spotlight, onSpotlight, onExport, tim
 
   return (
     <>
-      <button
+      <button ref={glassFloat}
         type="button"
         className={className}
         title="More graph actions"

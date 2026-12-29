@@ -3,6 +3,7 @@
 
 // The form for a tool made without code: call a web service, or run a program.
 
+import { glassFloat } from '../../lib/glass/glass'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Sparkles, X } from 'lucide-react'
 import {
@@ -276,8 +277,8 @@ function ToolEditor({ tool }: { tool?: UserTool }) {
   )
 
   return (
-    <div className={styles.overlay} role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) void requestClose() }}>
-      <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`}>
+    <div data-fx-overlay className={styles.overlay} role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) void requestClose() }}>
+      <div ref={glassFloat} className={styles.modal} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`}>
         <div className={styles.header}>
           <h2 id={`${id}-title`} className={styles.title}>{tool?.id ? 'Edit tool' : 'New tool'}</h2>
         </div>

@@ -9,6 +9,7 @@
 // Objective questions are graded locally by quizGrade; only descriptive answers
 // cost a model call.
 
+import { glassCard } from '../../lib/glass/glass'
 import { useId, useRef, useState } from 'react'
 import type { AiConfig, QuizAttempt, QuizEmptyReason, QuizQuestion, QuizSettings } from '../../types'
 import {
@@ -106,7 +107,7 @@ export function QuizRunner({ attempt, settings: current, config, reason, onChang
 
   if (attempt.questions.length === 0) {
     return (
-      <div className={styles.analysisCard}>
+      <div ref={glassCard} className={styles.analysisCard}>
         {reason === 'empty-index' ? (
           <>
             <p className={styles.hint}>
@@ -324,7 +325,7 @@ export function QuizRunner({ attempt, settings: current, config, reason, onChang
   const canSave = Boolean(onSave && !grading && gradingIndex === null && (done || settings.feedback === 'immediate'))
 
   return (
-    <div className={styles.analysisCard}>
+    <div ref={glassCard} className={styles.analysisCard}>
       <div className={styles.quizScore}>
         <span className={styles.sectionTitle}>Quiz · {plural(attempt.questions.length, 'question')}</span>
         <span className={styles.quizScoreValue}>

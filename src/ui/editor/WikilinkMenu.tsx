@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { useGlass } from '../../lib/glass/glass'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Hash, Link2, Pilcrow, Plus } from 'lucide-react'
 import { createPortal } from 'react-dom'
@@ -74,6 +75,7 @@ export function WikilinkMenu({ items, activeIndex, coords, onPick, onHover, onCl
   const ref = useRef<HTMLDivElement>(null)
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([])
   const [pos, setPos] = useState({ left: coords.x, top: coords.y })
+  useGlass(ref, 'float', items.length > 0)
 
   useLayoutEffect(() => {
     const el = ref.current

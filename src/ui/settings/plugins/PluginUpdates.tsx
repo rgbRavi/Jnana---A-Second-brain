@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassCard } from '../../../lib/glass/glass'
 import { useCallback, useEffect, useState } from 'react'
 import { CheckCircle2, PackageSearch, RefreshCw, ArrowUpCircle } from 'lucide-react'
 import { listInstalledPlugins, type InstalledPlugin } from '../../../core/plugins/loader'
@@ -132,7 +133,7 @@ export function PluginUpdates() {
         </SettingButton>
       </div>
       {upgrades.map((u) => (
-        <div key={u.installed.id} className={Styles.card}>
+        <div ref={glassCard} key={u.installed.id} className={Styles.card}>
           <div className={Styles.cardMain}>
             <div className={Styles.cardHead}>
               <h4 className={Styles.cardName}>{u.installed.name}</h4>

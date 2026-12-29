@@ -49,6 +49,7 @@
 
 .wsRow:hover {
   background: var(--surface-hover);
+  --fx-fill: color-mix(in srgb, var(--surface-hover) calc(var(--glass-tint) * 100% + 25%), transparent);
 }
 
 .rowMain {
@@ -152,6 +153,7 @@
 .canvasCard:hover {
   background: var(--surface-hover);
   border-color: var(--border-hover);
+  --fx-fill: color-mix(in srgb, var(--surface-hover) calc(var(--glass-tint) * 100% + 25%), transparent);
 }
 
 .canvasCard .cardName {

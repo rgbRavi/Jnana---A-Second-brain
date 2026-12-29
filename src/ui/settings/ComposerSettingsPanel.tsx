@@ -34,7 +34,7 @@ export function ComposerSettingsPanel() {
         />
       </SettingField>
 
-      {/* Composer-only: the app-wide glass effects toggle is Appearance → Design. */}
+      {/* Composer-only: the app-wide Glass level is Appearance → Design. */}
       <SettingToggle
         checked={opts.glass}
         onChange={(glass) => setOpts({ glass })}

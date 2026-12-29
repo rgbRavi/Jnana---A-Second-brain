@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassFloat, useGlass } from '../../../lib/glass/glass'
 import { useEffect, useRef, useState } from 'react'
 import {
   ChevronDown,
@@ -92,6 +93,7 @@ export function CanvasToolbar({
 
   // Add menu: arrows move focus between items, Enter/Space activates (native button); focus lands on item 1 on open.
   const addMenuRef = useRef<HTMLDivElement>(null)
+  useGlass(addMenuRef, 'float', openPopover === 'add')
   useEffect(() => {
     if (openPopover === 'add') addMenuRef.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus()
   }, [openPopover])
@@ -107,7 +109,7 @@ export function CanvasToolbar({
   const togglePopover = (key: PopoverKey) => setOpenPopover((cur) => (cur === key ? null : key))
 
   return (
-    <div className={styles.toolbar}>
+    <div ref={glassFloat} className={styles.toolbar}>
       <button className={styles.toolBtn} onClick={onUndo} disabled={!canUndo} title={`Undo (${formatChord('mod+z')})`} aria-label="Undo"><Undo2 size={16} /></button>
       <button className={styles.toolBtn} onClick={onRedo} disabled={!canRedo} title={`Redo (${formatChord('mod+shift+z')})`} aria-label="Redo"><Redo2 size={16} /></button>
 
@@ -168,7 +170,7 @@ export function CanvasToolbar({
                   <span className={styles.colorSwatchBtn} style={{ background: color }} />
                 </button>
                 {openPopover === 'color' && (
-                  <div className={styles.popover} data-popover>
+                  <div ref={glassFloat} className={styles.popover} data-popover>
                     <div className={styles.swatchGrid}>
                       {CANVAS_PALETTE.map((c) => (
                         <button
@@ -195,7 +197,7 @@ export function CanvasToolbar({
                   {penSize}px <ChevronDown size={13} />
                 </button>
                 {openPopover === 'size' && (
-                  <div className={styles.popover} data-popover>
+                  <div ref={glassFloat} className={styles.popover} data-popover>
                     <div className={styles.popoverRow}>
                       <SettingSlider value={penSize} min={2} max={200} onChange={onPenSize} ariaLabel="Pen size" formatValue={(v) => `${v}px`} />
                     </div>
@@ -211,7 +213,7 @@ export function CanvasToolbar({
                 {eraserMode === 'touch' ? 'Touch' : 'Stroke'} · {eraserSize}px <ChevronDown size={13} />
               </button>
               {openPopover === 'eraser' && (
-                <div className={styles.popover} data-popover>
+                <div ref={glassFloat} className={styles.popover} data-popover>
                   <label className={styles.popoverRow}>
                     <input
                       type="radio"
@@ -276,7 +278,7 @@ export function CanvasToolbar({
       <div className={styles.popoverWrap} data-popover>
         <button className={styles.toolBtn} onClick={() => togglePopover('more')} title="More options" aria-label="More options" aria-haspopup="true" aria-expanded={openPopover === 'more'}><MoreHorizontal size={16} /></button>
         {openPopover === 'more' && (
-          <div className={styles.popover} data-popover>
+          <div ref={glassFloat} className={styles.popover} data-popover>
             <button className={styles.popoverBtn} onClick={() => { setOpenPopover(null); onExport() }}><Download size={15} /> Export as PNG</button>
             <div className={styles.popoverSep} />
             <SettingToggle checked={interactWhileDrawing} onChange={onInteractWhileDrawing} label="Move & resize while drawing" />
