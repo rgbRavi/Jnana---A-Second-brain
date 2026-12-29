@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassFloat } from '../../lib/glass/glass'
 import { useState, type ReactNode } from 'react'
 import { Star } from 'lucide-react'
 import { useNotesViewPrefs, setNotesFilter, resetNotesFilter, activeFilterCount, NOTES_PREFS_KEY } from './useNotesViewPrefs'
@@ -86,7 +87,7 @@ export function NotesFilterBar({ allTags: offeredTags, prefsKey = NOTES_PREFS_KE
   }
 
   return (
-    <div className={Styles.filterBar}>
+    <div ref={glassFloat} className={Styles.filterBar}>
       <div className={Styles.filterGroup}>
         <span className={Styles.filterLabel}>Date</span>
         <div className={Styles.chips}>

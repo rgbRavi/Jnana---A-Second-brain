@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { useGlass } from '../../lib/glass/glass'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import styles from './Suggestions.module.css'
@@ -42,6 +43,7 @@ export function SuggestionMenu<T>({
   const [pos, setPos] = useState({ left: 0, top: 0, width: 240 })
   const btnRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  useGlass(menuRef, 'float', open)
 
   // Close on outside press / Escape — the button and the portaled menu both
   // count as "inside" (capture phase, like the editor's colour dropdown).

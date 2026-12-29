@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassFloat } from '../../lib/glass/glass'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { FileText, Film, Globe, Image, Mic, MonitorPlay, Music, Table } from 'lucide-react'
 import { VoiceRecorder, type VoiceRecorderHandle } from './VoiceRecorder'
@@ -156,7 +157,7 @@ export function AddContentMenu({
       </button>
 
       {open && (
-        <div className={styles.menu} role="menu">
+        <div ref={glassFloat} className={styles.menu} role="menu">
           {items.map((item) => (
             <button
               key={item.label}

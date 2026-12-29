@@ -185,7 +185,8 @@ export const glassCard = (el: HTMLElement | null) => (el ? register(el, 'card') 
 /** Ref callback for a small dense surface, such as a list row. */
 export const glassRow = (el: HTMLElement | null) => (el ? register(el, 'row') : undefined)
 
-/** For an element that already has a ref. `open` re-registers one that mounts later. */
-export function useGlass(ref: RefObject<HTMLElement | null>, kind: Kind, open?: boolean): void {
+/** For an element that already has a ref. For one that mounts later, pass as `open`
+ *  a value that changes when it does. */
+export function useGlass(ref: RefObject<HTMLElement | null>, kind: Kind, open?: unknown): void {
   useLayoutEffect(() => (ref.current ? register(ref.current, kind) : undefined), [ref, kind, open])
 }

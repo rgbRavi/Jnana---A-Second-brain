@@ -192,8 +192,8 @@
 }
 .toolbarInput:hover,
 .toolbarBtn:hover { border-color: var(--border-control-hover); }
-.toolbarBtn:hover { background: var(--surface-hover); color: var(--text-1); }
-.toolbarBtn[aria-pressed='true'] { background: var(--surface-selected); color: var(--text-1); }
+.toolbarBtn:hover { background: var(--surface-hover); color: var(--text-1); --fx-fill: color-mix(in srgb, var(--surface-hover) calc(var(--glass-tint) * 100% + 25%), transparent); }
+.toolbarBtn[aria-pressed='true'] { background: var(--surface-selected); color: var(--text-1); --fx-fill: color-mix(in srgb, var(--accent) 22%, transparent); }
 
 .jump {
   position: relative;

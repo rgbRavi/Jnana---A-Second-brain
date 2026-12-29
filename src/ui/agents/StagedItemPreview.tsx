@@ -3,6 +3,7 @@
 
 // Read-only peek at a staged item (agent / skill / quiz draft ...), rendered from its output's PreviewSpec.
 
+import { glassFloat } from '../../lib/glass/glass'
 import { useEscapeKey } from '../../hooks/useEscapeKey'
 import type { PreviewSpec } from '../../core/ai/agent/outputRegistry'
 import { MarkdownLite } from '../editor/MarkdownLite'
@@ -20,8 +21,8 @@ interface Props {
 export function StagedItemPreview({ title, spec, approveDisabledReason, onDiscard, onApproveFolder, onClose }: Props) {
   useEscapeKey(onClose)
   return (
-    <div className={styles.overlay} role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div className={styles.modal} role="dialog" aria-modal="true" aria-label={title}>
+    <div data-fx-overlay className={styles.overlay} role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div ref={glassFloat} className={styles.modal} role="dialog" aria-modal="true" aria-label={title}>
         <h2 className={styles.title}>{title}</h2>
         <div className={styles.body}>
           {spec.type === 'markdown' && <MarkdownLite content={spec.text} inert />}

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { useGlass } from '../../lib/glass/glass'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { SlashCommand } from '../../core/markdown/slashCommands'
@@ -28,6 +29,7 @@ export function SlashMenu({ items, activeIndex, coords, onPick, onHover, onClose
   const ref = useRef<HTMLDivElement>(null)
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([])
   const [pos, setPos] = useState({ left: coords.x, top: coords.y })
+  useGlass(ref, 'float', items.length > 0)
 
   // Keep the menu on-screen, and prefer opening below the caret; flip above if
   // it would overflow the bottom.

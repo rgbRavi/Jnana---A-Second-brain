@@ -1197,6 +1197,7 @@
 .composerBox:focus-within {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent), var(--fx-composer-shadow);
+  --fx-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 /* ── Mode line — what Send will do ──────────────────────────────────────── */
@@ -1371,6 +1372,7 @@
   border-color: var(--accent);
   border-style: dashed;
   background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  --fx-fill: color-mix(in srgb, var(--accent) 8%, var(--surface));
 }
 
 /* ── Reasoning ("thinking") above a reply ── */
@@ -1527,6 +1529,7 @@
   transition: transform var(--dur-base) var(--motion-ease);
 }
 /* Shadow only when open — closed, it would bleed in from the edge. */
+:global(:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass'])) .historyFloat:not(.historyFloatOpen) { box-shadow: none; }
 .historyFloatOpen { transform: none; pointer-events: auto; box-shadow: var(--shadow-lg); }
 
 /* Inline link-styled button inside the mode-line hint (opens a toolbar menu). */

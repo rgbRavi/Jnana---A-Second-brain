@@ -4,6 +4,7 @@
 // Right-hand settings panel of the Graph view: Filters, Groups, Display, Advanced.
 // Pure presentation — GraphView owns the state (useViewState('graph.*') /
 // useGraphForces) and passes it down, so persistence keys live in one place.
+import { glassFloat } from '../../lib/glass/glass'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronDown, ChevronRight, Plus, RotateCcw, X } from 'lucide-react'
 import { describeGroup, isValidRegex, type GraphGroup, type TitleOp } from './groupMatch'
@@ -456,7 +457,7 @@ export function GraphSettingsPanel(p: GraphSettingsPanelProps) {
     if (p.focusOnMount) closeRef.current?.focus()
   }, [])  // eslint-disable-line
   return (
-    <aside className={styles.panel} aria-label="Graph settings">
+    <aside ref={glassFloat} className={styles.panel} aria-label="Graph settings">
       <header className={styles.header}>
         <h2 className={styles.title}>Graph settings</h2>
         <button type="button" className={styles.iconBtn} onClick={p.onResetAll} title="Reset all graph settings" aria-label="Reset all graph settings">

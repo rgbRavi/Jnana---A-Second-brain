@@ -191,6 +191,12 @@
   backdrop-filter: none !important;
   animation-fill-mode: backwards;
 }
+/* backdrop-filter makes a surface the containing block for position:fixed children.
+   While it holds a dialog, or anything placed by window coordinates, it drops the filter. */
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) [data-fx]:has([data-fx-overlay], [data-fx-escape]) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
 @media (prefers-reduced-transparency: reduce) {
   :root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) :is([data-fx='float'], [data-fx='card'], [data-fx='row']) {
     /* The fill is layered over the solid surface, so hover and selection still show. */

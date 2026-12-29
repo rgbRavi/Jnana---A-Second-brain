@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassFloat } from '../../../lib/glass/glass'
 import { useMemo, useState } from 'react'
 import { useEscapeKey } from '../../../hooks/useEscapeKey'
 import type { Note } from '../../../types'
@@ -38,8 +39,8 @@ export function CanvasNotePicker({ notes, placedIds, onPick, onClose }: Props) {
     })
 
   return (
-    <div className={styles.overlay} onClick={onClose}>
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+    <div data-fx-overlay className={styles.overlay} onClick={onClose}>
+      <div ref={glassFloat} className={styles.modal} onClick={(e) => e.stopPropagation()}>
         <h2 className={styles.modalTitle}>Add note cards</h2>
         <input
           className={styles.search}

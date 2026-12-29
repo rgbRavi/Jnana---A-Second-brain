@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { useGlass } from '../lib/glass/glass'
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, Folder } from 'lucide-react'
@@ -67,6 +68,7 @@ function ScopeMenu({
 }) {
   const menuRef = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; bottom: number } | null>(null)
+  useGlass(menuRef, 'float', !!pos)
   useEscapeKey(onClose)
 
   useLayoutEffect(() => {

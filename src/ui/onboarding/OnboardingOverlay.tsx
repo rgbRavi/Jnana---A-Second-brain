@@ -5,6 +5,7 @@
 // global overlays; the launch gate (core/onboarding/gate) decides whether boot
 // opens it, and Settings → General (Replay the tour) or Developer can open it on demand.
 
+import { useGlass } from '../../lib/glass/glass'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { COMFORTS, ROLES, selectSteps, type StepId } from '../../core/onboarding/steps'
@@ -48,6 +49,7 @@ export function OnboardingOverlay() {
   const state = useOnboardingState()
   const open = useOnboardingOpen()
   const cardRef = useRef<HTMLDivElement>(null)
+  useGlass(cardRef, 'float', open)
 
   // The deck is recomputed from the answers, so answering the role/comfort
   // questions changes it mid-flow. Track position by StepId, never by index —
@@ -166,7 +168,7 @@ export function OnboardingOverlay() {
   const art = STEP_ART[stepId]
 
   return (
-    <div className={styles.overlay} role="presentation">
+    <div data-fx-overlay className={styles.overlay} role="presentation">
       <div
         ref={cardRef}
         className={styles.card}

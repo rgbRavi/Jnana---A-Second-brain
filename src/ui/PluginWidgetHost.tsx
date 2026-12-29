@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassFloat } from '../lib/glass/glass'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Puzzle, X } from 'lucide-react'
 import { listWidgets, subscribeContributions, getContributionsVersion } from '../lib/pluginContributions'
@@ -54,7 +55,7 @@ export function PluginWidgetHost() {
   return (
     <div className={Styles.root} ref={rootRef} onPointerDownCapture={() => { insideReact.current = true }}>
       {open && (
-        <div className={Styles.panel} role="dialog" aria-label="Plugin widgets">
+        <div ref={glassFloat} className={Styles.panel} role="dialog" aria-label="Plugin widgets">
           <div className={Styles.panelHead}>
             <span>Widgets</span>
             <button className={Styles.close} onClick={() => setOpen(false)} title="Close widgets (Esc)" aria-label="Close widgets">
@@ -80,7 +81,7 @@ export function PluginWidgetHost() {
         </div>
       )}
 
-      {showWidgetButton && <button
+      {showWidgetButton && <button ref={glassFloat}
         className={`${Styles.launcher} ${typing && !open ? Styles.launcherHidden : ''}`}
         onClick={() => setOpen((o) => !o)}
         aria-label={open ? 'Hide plugin widgets' : 'Show plugin widgets'}

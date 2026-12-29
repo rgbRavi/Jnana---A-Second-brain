@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassFloat } from '../../lib/glass/glass'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Link2, Quote } from 'lucide-react'
 import type { FormatKind } from '../../core/markdown/format'
@@ -144,7 +145,7 @@ function SwatchDropdown({ title, glyph, onPick, disabled, below }: SwatchDropdow
 function Palette({ onPick, onClose, below }: { onPick: (color: string) => void; onClose: () => void; below?: boolean }) {
   useEscapeKey(onClose, { onTop: true })
   return (
-    <div className={below ? `${styles.palette} ${styles.paletteBelow}` : styles.palette} role="menu">
+    <div ref={glassFloat} className={below ? `${styles.palette} ${styles.paletteBelow}` : styles.palette} role="menu">
       {COLOR_PALETTE.map((c) => (
         <button
           key={c.name}

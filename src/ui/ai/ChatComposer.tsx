@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { useGlass } from '../../lib/glass/glass'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { readText } from '@tauri-apps/plugin-clipboard-manager'
@@ -445,6 +446,7 @@ export function ChatComposer({
   // OS file drops arrive at the window, not as DOM events (Tauri), so hit-test
   // the drop point against the composer — same pattern as LiveEditor.
   const boxRef = useRef<HTMLDivElement>(null)
+  useGlass(boxRef, 'float')
   const onDropRef = useRef(onDropPaths)
   onDropRef.current = onDropPaths
   const [dropActive, setDropActive] = useState(false)

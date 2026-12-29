@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { useGlass } from '../lib/glass/glass'
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useEscapeKey } from "../hooks/useEscapeKey"
@@ -61,6 +62,7 @@ export function Sidebar() {
   const [wsMenu, setWsMenu] = useState<{ x: number; y: number; id: string } | null>(null)
   const toggleRef = useRef<HTMLButtonElement>(null)
   const trayRef = useRef<HTMLDivElement>(null)
+  useGlass(trayRef, 'float', trayOpen)
   const [trayPos, setTrayPos] = useState({ left: 0, bottom: 0, minWidth: 240 })
   const reveal = useHoverReveal(!!wsMenu || trayOpen)
   // Auto-hide rests as the icon-only rail and expands on hover; it overrides the collapse pref.

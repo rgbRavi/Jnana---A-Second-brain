@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { useGlass } from '../lib/glass/glass'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronRight } from 'lucide-react'
 import { createPortal } from 'react-dom'
@@ -56,6 +57,8 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
   const [openSubmenu, setOpenSubmenu] = useState<number | null>(null)
   /** Set when a submenu was opened from the keyboard, so its first item takes focus. */
   const focusSubOnOpen = useRef(false)
+  useGlass(ref, 'float')
+  useGlass(subRef, 'float', openSubmenu)
 
   // Keep the menu on-screen.
   useLayoutEffect(() => {

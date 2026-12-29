@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassFloat } from '../../lib/glass/glass'
 import type { AgentDefinition } from '../../core/ai/agent/agents'
 import { useEscapeKey } from '../../hooks/useEscapeKey'
 import { agentIcon } from '../agents/agentIcon'
@@ -18,7 +19,7 @@ export function AgentMentionMenu({ agents, active, onPick, onClose }: {
 }) {
   useEscapeKey(onClose)
   return (
-    <div id={MENTION_LISTBOX_ID} role="listbox" aria-label="Agents" className={styles.menu}>
+    <div ref={glassFloat} id={MENTION_LISTBOX_ID} role="listbox" aria-label="Agents" className={styles.menu}>
       {agents.map((a, i) => {
         const Icon = agentIcon(a.icon)
         return (

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 // src/ui/graph/GraphView.tsx
+import { glassFloat } from '../../lib/glass/glass'
 import { useState, useCallback, useRef, useMemo, useEffect, useId } from 'react'
 import { exportGraphPng } from '../../core/graph/exportPng'
 import { Link2, List, Network, Route, Scan, SlidersHorizontal, X } from 'lucide-react'
@@ -364,7 +365,7 @@ function JumpToNote({
         className={styles.toolbarInput}
       />
       {expanded && (
-        <div
+        <div ref={glassFloat}
           id={`${idPrefix}-list`}
           role="listbox"
           aria-label="Matching notes"
@@ -1614,7 +1615,7 @@ export function GraphView({ onUpdate, onRemove, onCreate, scopeIds, scopeNoun = 
             if (scopedNodes.some((n) => n.id === id)) selectNode(id)
           }}
         />
-        <button
+        <button ref={glassFloat}
           type="button"
           onClick={() => setViewMode(viewMode === 'list' ? 'graph' : 'list')}
           aria-pressed={viewMode === 'list'}
@@ -1624,7 +1625,7 @@ export function GraphView({ onUpdate, onRemove, onCreate, scopeIds, scopeNoun = 
         >
           {viewMode === 'list' ? <Network size={15} /> : <List size={15} />}
         </button>
-        <button type="button" className={styles.toolbarBtn} onClick={fitView} title="Fit all notes in view" aria-label="Fit all notes in view">
+        <button ref={glassFloat} type="button" className={styles.toolbarBtn} onClick={fitView} title="Fit all notes in view" aria-label="Fit all notes in view">
           <Scan size={15} />
         </button>
         <GraphMoreMenu
@@ -1644,7 +1645,7 @@ export function GraphView({ onUpdate, onRemove, onCreate, scopeIds, scopeNoun = 
        </div>
 
         {connectingFrom && (
-          <div className={styles.statusChip} role="status">
+          <div ref={glassFloat} className={styles.statusChip} role="status">
             <Link2 size={14} className={styles.connectIcon} aria-hidden="true" />
             <span className={styles.statusChipText}>Click a target note to link it, or press Esc to cancel</span>
             <button type="button" className={styles.statusChipBtn} onClick={() => setConnectingFrom(null)}>
@@ -1654,7 +1655,7 @@ export function GraphView({ onUpdate, onRemove, onCreate, scopeIds, scopeNoun = 
         )}
 
         {pathFrom && viewMode !== 'list' && (
-          <div className={styles.statusChip} role="status">
+          <div ref={glassFloat} className={styles.statusChip} role="status">
             <Route size={14} className={styles.connectIcon} aria-hidden="true" />
             <span className={styles.statusChipText}>Click the note to find a path to, or press Esc to cancel</span>
             <button type="button" className={styles.statusChipBtn} onClick={() => setPathFrom(null)}>
@@ -1664,7 +1665,7 @@ export function GraphView({ onUpdate, onRemove, onCreate, scopeIds, scopeNoun = 
         )}
 
         {path && path.length > 1 && (
-          <div className={styles.statusChip} role="status">
+          <div ref={glassFloat} className={styles.statusChip} role="status">
             <Route size={14} className={styles.connectIcon} aria-hidden="true" />
             <span className={styles.pathTrail}>
               {(path.length > 5 ? [path[0], path[1], null, path[path.length - 1]] : path).map((id, i) => (
@@ -1689,7 +1690,7 @@ export function GraphView({ onUpdate, onRemove, onCreate, scopeIds, scopeNoun = 
 
         {/* Spotlight chip: what the dashboard asked us to highlight. */}
         {spotlight && !connectingFrom && (
-          <div className={styles.statusChip} role="status">
+          <div ref={glassFloat} className={styles.statusChip} role="status">
             <span className={styles.statusChipText}>
               {spotlight === 'orphans'
                 ? `${orphanCount} unlinked note${orphanCount === 1 ? '' : 's'} highlighted`
@@ -1706,7 +1707,7 @@ export function GraphView({ onUpdate, onRemove, onCreate, scopeIds, scopeNoun = 
         )}
 
         {filterActive && (
-          <div className={styles.statusChip} role="status">
+          <div ref={glassFloat} className={styles.statusChip} role="status">
             <span className={styles.statusChipText}>{`Filtered · ${shownCount} of ${scopedNodes.length} notes`}</span>
             <button type="button" className={styles.statusChipBtn} onClick={clearFilters}>
               Clear
@@ -1719,7 +1720,7 @@ export function GraphView({ onUpdate, onRemove, onCreate, scopeIds, scopeNoun = 
       <div className={styles.corner}>
         {colorBy === 'clusters' ? (
           clusterInfo.legend.length > 0 && (
-            <ul className={`${styles.legend} ${styles.legendScroll}`} aria-label="Cluster colours">
+            <ul ref={glassFloat} className={`${styles.legend} ${styles.legendScroll}`} aria-label="Cluster colours">
               {clusterInfo.legend.map((g) => (
                 <li key={g.id} title={g.label}>
                   <span className={styles.legendSwatch} style={{ background: g.color }} aria-hidden="true" />
@@ -1729,7 +1730,7 @@ export function GraphView({ onUpdate, onRemove, onCreate, scopeIds, scopeNoun = 
             </ul>
           )
         ) : legendGroups.length > 0 && (
-          <ul className={`${styles.legend} ${styles.legendScroll}`} aria-label="Group colours">
+          <ul ref={glassFloat} className={`${styles.legend} ${styles.legendScroll}`} aria-label="Group colours">
             {legendGroups.map((g) => (
               <li key={g.id}>
                 <span className={styles.legendSwatch} style={{ background: g.color }} aria-hidden="true" />
@@ -1739,7 +1740,7 @@ export function GraphView({ onUpdate, onRemove, onCreate, scopeIds, scopeNoun = 
           </ul>
         )}
         {highlightStructure && (
-          <ul className={styles.legend} aria-label="Highlighted notes">
+          <ul ref={glassFloat} className={styles.legend} aria-label="Highlighted notes">
             <li>
               <span className={`${styles.legendRing} ${styles.legendRingDashed}`} style={{ color: ORPHAN_RING_COLOR }} aria-hidden="true" />
               Unlinked: no links
@@ -1751,7 +1752,7 @@ export function GraphView({ onUpdate, onRemove, onCreate, scopeIds, scopeNoun = 
           </ul>
         )}
         {(path && path.length > 1) || connectingFrom ? (
-          <ul className={styles.legend} aria-label="Active mode">
+          <ul ref={glassFloat} className={styles.legend} aria-label="Active mode">
             {path && path.length > 1 && (
               <li>
                 <span className={`${styles.legendRing} ${styles.legendRingDouble}`} style={{ color: FOCUS_COLOR }} aria-hidden="true" />
@@ -2184,7 +2185,7 @@ export function GraphView({ onUpdate, onRemove, onCreate, scopeIds, scopeNoun = 
       )}
 
       {focusedNoteForPanel && (
-        <div className={styles.notePanel}>
+        <div ref={glassFloat} className={styles.notePanel}>
           <div className={styles.noteHead}>
             <button type="button" className={styles.noteClose} onClick={() => setFocusNodeId(null)} title="Close note" aria-label="Close note">
               <X size={15} />

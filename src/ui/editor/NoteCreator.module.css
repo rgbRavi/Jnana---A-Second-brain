@@ -23,6 +23,9 @@
   padding: 0.7rem var(--space-xl);
   border: 1px solid var(--border-strong);
   border-radius: 999px;
+  background: var(--pill-bg);
+  -webkit-backdrop-filter: var(--pill-blur);
+  backdrop-filter: var(--pill-blur);
   color: var(--text-2);
   font-family: var(--font-body);
   font-size: 0.9rem;
@@ -94,6 +97,7 @@
   transform: translateY(0);
   opacity: 1;
   background: var(--surface); /* Keep it solid when fullscreen for performance/readability */
+  --fx-fill: var(--surface);
 }
 
 /* ── Header row ── */
@@ -287,6 +291,11 @@
   background: rgba(var(--surface-rgb), 0.7);
   backdrop-filter: blur(12px);
   flex-shrink: 0;
+}
+
+/* Under glass the panel already blurs; a second blur inside it can't see the page. */
+:global(:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass'])) .footer {
+  backdrop-filter: none;
 }
 
 .hint {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassFloat } from '../../lib/glass/glass'
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { ArrowRight, LayoutTemplate, Maximize2, Minimize2, Pencil, Star, X } from 'lucide-react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react'
@@ -254,18 +255,18 @@ export function NoteCreator({ onCreate, onUpdate }: Props) {
   // Pasting an image attaches it inline, same as the ＋ menu's upload — plain
   // text keeps the browser's native paste.
   const pillAlpha = Math.max(0, Math.min(1, (100 - options.transparency) / 100))
-  const pillStyle: CSSProperties = {
+  // Variables, not properties: inline properties would beat the glass rule.
+  const pillStyle = {
     // color-mix against --surface directly (not the --surface-rgb companion var) so
     // this can't drift out of sync with whatever Theme Studio currently has applied.
-    background: `color-mix(in srgb, var(--surface) ${Math.round(pillAlpha * 100)}%, transparent)`,
-    backdropFilter: options.glass ? 'blur(12px)' : undefined,
-    WebkitBackdropFilter: options.glass ? 'blur(12px)' : undefined,
-  }
+    '--pill-bg': `color-mix(in srgb, var(--surface) ${Math.round(pillAlpha * 100)}%, transparent)`,
+    '--pill-blur': options.glass ? 'blur(12px)' : 'none',
+  } as CSSProperties
 
   return (
     <div className={`${Styles.dock} ${Styles[state] ?? ''}`}>
       {/* Collapsed pill */}
-      <button
+      <button ref={glassFloat}
         type="button"
         className={Styles.pill}
         data-anchor="composer.pill"
@@ -283,7 +284,7 @@ export function NoteCreator({ onCreate, onUpdate }: Props) {
       </button>
 
       {/* Expanded / fullscreen panel */}
-      <div className={Styles.panel} data-anchor="composer" aria-label="Note composer" onKeyDown={handleKeyDown} inert={!open}>
+      <div ref={glassFloat} className={Styles.panel} data-anchor="composer" aria-label="Note composer" onKeyDown={handleKeyDown} inert={!open}>
         <div className={Styles.header}>
           <div className={Styles.headerRight}>
             <button

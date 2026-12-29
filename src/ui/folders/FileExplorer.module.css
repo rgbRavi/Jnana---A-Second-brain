@@ -146,3 +146,7 @@
   transition: opacity var(--dur-base) var(--motion-ease), transform var(--dur-base) var(--motion-ease);
 }
 .floatOpen { opacity: 1; transform: none; pointer-events: auto; }
+/* Glass: opacity on an ancestor cuts the panel off from the page, so the panel fades itself. */
+:global(:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass'])) .float { opacity: 1; box-shadow: none; }
+:global(:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass'])) .float > * { opacity: 0; transition: opacity var(--dur-base) var(--motion-ease); }
+:global(:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass'])) .floatOpen > * { opacity: 1; }

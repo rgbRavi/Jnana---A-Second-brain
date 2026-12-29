@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { useGlass } from '../../../lib/glass/glass'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import styles from './canvas.module.css'
 
@@ -26,6 +27,7 @@ interface Props {
  *  floating chrome (the edge menu). */
 export function CanvasContextMenu({ x, y, items, onClose }: Props) {
   const ref = useRef<HTMLDivElement>(null)
+  useGlass(ref, 'float')
   const [pos, setPos] = useState({ left: x, top: y })
 
   // Keep the menu on-screen.
@@ -56,7 +58,7 @@ export function CanvasContextMenu({ x, y, items, onClose }: Props) {
   }, [onClose])
 
   return (
-    <div
+    <div data-fx-escape
       ref={ref}
       className={styles.contextMenu}
       style={{ left: pos.left, top: pos.top }}

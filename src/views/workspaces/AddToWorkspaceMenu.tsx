@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassFloat } from '../../lib/glass/glass'
 import { useEffect, useState } from 'react'
 import { useEscapeKey } from '../../hooks/useEscapeKey'
 import { useWorkspaces } from '../../hooks/useWorkspaces'
@@ -85,8 +86,8 @@ export function AddToWorkspaceMenu({ noteIds, onClose }: Props) {
   }
 
   return (
-    <div className={styles.overlay} onClick={onClose}>
-      <div
+    <div data-fx-overlay className={styles.overlay} onClick={onClose}>
+      <div ref={glassFloat}
         className={styles.modal}
         role="dialog"
         aria-modal="true"

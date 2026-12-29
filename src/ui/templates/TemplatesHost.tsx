@@ -3,6 +3,7 @@
 
 // The one templates modal: picker, form and editor, mounted in the app shell.
 
+import { useGlass } from '../../lib/glass/glass'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useNotesContext } from '../../context/NotesContext'
@@ -41,6 +42,7 @@ export function TemplatesHost() {
   const navigate = useNavigate()
   const creating = useRef(false)
   const modalRef = useRef<HTMLDivElement>(null)
+  useGlass(modalRef, 'float', !!state)
 
   // A view with no autofocused control (a form that starts with a choice) must still hold focus.
   useEffect(() => {
@@ -122,7 +124,7 @@ export function TemplatesHost() {
   }
 
   return (
-    <div className={styles.overlay}>
+    <div data-fx-overlay className={styles.overlay}>
       <div ref={modalRef} className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="templates-title" onKeyDown={trapTab}>
         {view()}
       </div>
