@@ -9,6 +9,7 @@
 // Portals to <body> like the editor's other popups: the docked composer panel
 // has a CSS transform that would otherwise capture this fixed-position layer.
 
+import { glassFloat } from '../../lib/glass/glass'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import Styles from './TableSizePicker.module.css'
@@ -28,8 +29,8 @@ export function TableSizePicker({ onInsert, onClose }: Props) {
   useEscapeKey(onClose, { onTop: true })
 
   return createPortal(
-    <div className={Styles.overlay} onMouseDown={onClose}>
-      <div className={Styles.popover} onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Insert table">
+    <div data-fx-overlay className={Styles.overlay} onMouseDown={onClose}>
+      <div ref={glassFloat} className={Styles.popover} onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Insert table">
         <div className={Styles.grid} role="grid">
           {Array.from({ length: GRID_ROWS }, (_, r) =>
             Array.from({ length: GRID_COLS }, (_, c) => {

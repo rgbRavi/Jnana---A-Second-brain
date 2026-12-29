@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassCard, glassRow } from '../../../lib/glass/glass'
 import { useCallback, useRef, useState } from 'react'
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import { Bot, CalendarDays, File, FileText, FileUp, Film, Image, Link2, Mic, Music, Paperclip, Search, SearchX, SquarePen, Star, Tag, Unlink } from 'lucide-react'
@@ -103,7 +104,7 @@ export function HeroSection({ data, actions }: SectionProps) {
   const note = item?.note ?? latest
   if (!note)
     return (
-      <div className={styles.resume}>
+      <div ref={glassCard} className={styles.resume}>
         <p className={`${styles.resumeBody} ${styles.resumeEmpty}`}>No notes yet. Start one from the composer below.</p>
         <button type="button" className={styles.resumeBtn} onClick={actions.newNote}>
           New note
@@ -114,7 +115,7 @@ export function HeroSection({ data, actions }: SectionProps) {
   const menu = card.bind(note)
   return (
     <>
-    <div className={styles.resume} onContextMenu={menu.onContextMenu}>
+    <div ref={glassCard} className={styles.resume} onContextMenu={menu.onContextMenu}>
       <div className={styles.resumeBody}>
         <span className={styles.resumeKicker}>{item ? 'Pick up where you left off' : 'Latest note'}</span>
         <span className={styles.resumeTitle}>{noteDisplayTitle(note)}</span>
@@ -183,7 +184,7 @@ export function ContinueLearningSection({ data, actions }: SectionProps) {
       {rest.map((item) => {
         const pct = Math.round(item.progress * 100)
         return (
-          <button key={item.note.id} type="button" className={styles.learnCard} onClick={() => actions.openNote(item.note)} {...card.bind(item.note)}>
+          <button ref={glassRow} key={item.note.id} type="button" className={styles.learnCard} onClick={() => actions.openNote(item.note)} {...card.bind(item.note)}>
             <span className={styles.learnTitle}>{noteDisplayTitle(item.note)}</span>
             <span className={styles.learnMeta}>
               {relativeTime(item.lastOpenedAt)} · {item.linkedCount} link{item.linkedCount === 1 ? '' : 's'} ·{' '}
@@ -226,6 +227,7 @@ export function FavouritesSection({ data, actions }: SectionProps) {
         <button
           key={n.id}
           type="button"
+          ref={glassRow}
           className={styles.favCard}
           onClick={() => actions.openNote(n)}
           {...card.bind(n, [{ label: 'Unfavourite', separator: true, onClick: () => void unfavourite(n) }])}

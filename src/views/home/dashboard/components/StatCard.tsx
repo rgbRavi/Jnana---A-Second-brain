@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassCard } from '../../../../lib/glass/glass'
 import styles from '../Dashboard.module.css'
 
 interface Props {
@@ -14,7 +15,7 @@ interface Props {
 /** A single headline metric (used in the hero stat grid). */
 export function StatCard({ label, value, sub, icon, accent }: Props) {
   return (
-    <div className={styles.stat}>
+    <div ref={glassCard} className={styles.stat}>
       {icon && (
         <span className={styles.statIcon} style={accent ? { color: accent } : undefined} aria-hidden="true">
           {icon}

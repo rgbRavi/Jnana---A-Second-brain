@@ -5,6 +5,7 @@
 // faint and struck through, and its hover hint links to the setting. Lives inside
 // live-editor widgets (own React root): no context or router, hence the event.
 
+import { useGlass } from '../../lib/glass/glass'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Captions, LoaderCircle } from 'lucide-react'
@@ -76,6 +77,7 @@ function SetupButton() {
 function SetupHint({ anchor, onClose }: { anchor: DOMRect; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: 0, top: 0 })
+  useGlass(ref, 'float')
   useEscapeKey(onClose)
   // Fixed to where the button was: a scroll would leave it floating.
   const close = useRef(onClose)

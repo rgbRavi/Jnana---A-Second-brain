@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassFloat } from '../../lib/glass/glass'
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { Download, Folder, Trash2, X } from 'lucide-react'
 import { useNotesContext } from '../../context/NotesContext'
@@ -378,7 +379,7 @@ function Notes() {
         {/* The empty states above already say there's nothing — don't add "0 notes". */}
         {listed.length > 0 && (
           selected.size > 0 ? (
-            <div className={NoteStyles.selectionBar}>
+            <div ref={glassFloat} className={NoteStyles.selectionBar}>
               <span className={NoteStyles.selectionCount}>{selected.size} selected</span>
               <button className={NoteStyles.selectionBtn} onClick={() => setWorkspaceMenuNoteIds([...selected])}>
                 <Folder size={14} /> Add to workspace

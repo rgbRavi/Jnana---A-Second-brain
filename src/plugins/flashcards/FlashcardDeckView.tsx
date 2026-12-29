@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassCard } from '../../lib/glass/glass'
 import { useEffect, useMemo, useState } from 'react'
 import type { NoteViewProps } from '../../lib/noteTypes'
 import { parseDeck } from './deck'
@@ -91,7 +92,7 @@ export function FlashcardDeckView({ note }: NoteViewProps) {
         <strong>{queue.length}</strong> due · {cards.length} total
       </div>
 
-      <div
+      <div ref={glassCard}
         className={Styles.card}
         role="button"
         tabIndex={0}

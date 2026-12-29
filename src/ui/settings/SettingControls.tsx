@@ -7,6 +7,7 @@
 // app's conventions (no UI library — see CLAUDE.md React-19 / pointer-event
 // notes). Low-chrome and thin-stroked to sit alongside the lucide iconography.
 
+import { useGlass } from '../../lib/glass/glass'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown } from 'lucide-react'
@@ -140,6 +141,8 @@ export function SettingSelect({
   const menuRef = useRef<HTMLDivElement>(null)
   // Positioned under the trigger; closes on an outside pointerdown, any scroll, or resize.
   const rect = useAnchoredMenu(open, () => setOpen(false), triggerRef, menuRef)
+  useGlass(menuRef, 'float', open && !!rect)
+  useGlass(triggerRef, 'control')
 
   // Open: seed the active row (a typeahead match, else the current selection).
   useLayoutEffect(() => {

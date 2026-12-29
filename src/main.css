@@ -36,6 +36,7 @@
   --radius-md:    10px;
   --radius-lg:    14px;
   --radius-xl:    16px; /* hero/section cards — the tier above --radius-lg */
+  --glass-tint:   0.38; /* for stored themes that predate the token */
 
   /* Elevation scale — menus, popovers, cards and modals share these instead of
      each hand-rolling a bespoke rgba() shadow. */
@@ -117,12 +118,20 @@
   --space-2xl: calc(32px * var(--density));
 }
 
-/* Optional glass effects (Theme Studio → Design → "Glass & gradient effects").
+/* Optional glass effects (Theme Studio → Design → Glass).
    applyVars stamps data-glass on <html>. Components read these instead of
    hardcoding either look, so one switch flips every surface — inline styles
    included. Off (default) = solid, calm surfaces. */
 :root {
+  --accent-fill: var(--accent);  /* main action buttons; see-through on glass */
+  /* The theme's own surfaces, for glass fills: under glass the plain names turn see-through. */
+  --solid-bg: var(--bg);
+  --solid-surface: var(--surface);
+  --solid-surface-2: var(--surface-2);
+  --solid-surface-3: var(--surface-3);
+  --solid-surface-hover: var(--surface-hover);
   --fx-view-bg: var(--bg);
+  --fx-panel-bg: color-mix(in srgb, var(--surface) var(--fx-alpha-light), transparent);
   --fx-blur: none;
   --fx-blur-strong: none;
   --fx-alpha-glass: 100%;  /* composer, "start chat" */
@@ -133,14 +142,18 @@
   --fx-composer-border: var(--border-strong);
   --fx-composer-shadow: var(--shadow-sm);
 }
-:root[data-glass='on'] {
-  --fx-view-bg:
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) {
+  --accent-fill: color-mix(in srgb, var(--accent) 78%, transparent);
+  --fx-view-bg: transparent;
+  --fx-panel-bg: transparent;
+  --fx-backdrop:
     radial-gradient(circle at 15% 50%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 50%),
     radial-gradient(circle at 85% 30%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 50%),
     radial-gradient(circle at 50% 100%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 60%),
     var(--bg);
-  --fx-blur: blur(8px);
-  --fx-blur-strong: blur(24px) saturate(150%);
+  /* The surfaces that used these are glass now; a second blur would sit inside it. */
+  --fx-blur: none;
+  --fx-blur-strong: none;
   --fx-alpha-glass: 35%;
   --fx-alpha-soft: 70%;
   --fx-alpha-light: 90%;
@@ -148,6 +161,138 @@
   --fx-composer-radius: 28px;
   --fx-composer-border: color-mix(in srgb, var(--text-1) 12%, transparent);
   --fx-composer-shadow: 0 12px 36px rgba(0, 0, 0, 0.3), inset 0 1px 1px color-mix(in srgb, var(--text-1) 15%, transparent);
+  --fx-rim: inset 0 1px 0 rgba(var(--wash-rgb), 0.22), inset 0 -1px 0 rgba(var(--wash-rgb), 0.06);
+  --fx-depth: var(--shadow-md);
+}
+/* Cards are solid in Floating, so the old translucent AI fills would have no blur behind them. */
+:root[data-glass='floating'] {
+  --fx-alpha-glass: 100%;
+  --fx-alpha-soft: 100%;
+}
+/* A dark wash would read as a border on light themes, so their rim is surface-coloured. */
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass'])[data-base='light'] {
+  --fx-rim: inset 0 1px 0 color-mix(in srgb, var(--surface) 90%, transparent), inset 0 -1px 0 color-mix(in srgb, var(--surface) 40%, transparent);
+}
+
+/* Glass surfaces. lib/glass sets data-fx on them and, in Chromium, --fx-bend.
+   A component draws its selection or focus ring here through --fx-ring, and a
+   hover or selected fill through --fx-fill. */
+@property --fx-bend { syntax: '*'; inherits: false; }
+@property --fx-ring { syntax: '*'; inherits: false; }
+@property --fx-fill { syntax: '*'; inherits: false; }
+
+/* Boxes, buttons and inputs drawn on glass are see-through, without each one opting in.
+   Declared below <html>, so scripts that read the theme from <html> still get solid colours. */
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) body {
+  --surface-2: color-mix(in srgb, var(--solid-surface-2) 40%, transparent);
+  --surface-3: color-mix(in srgb, var(--solid-surface-3) 60%, transparent);
+  --surface-hover: color-mix(in srgb, var(--solid-surface-3) 60%, transparent);
+  --surface-hover-strong: color-mix(in srgb, var(--solid-surface-3) 80%, transparent);
+  --surface-selected: color-mix(in srgb, var(--solid-surface-3) 70%, transparent);
+  --accent-soft: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) [data-fx='float'],
+:root:is([data-glass='blurlass'], [data-glass='overklass']) [data-fx] {
+  --surface: color-mix(in srgb, var(--solid-surface) 55%, transparent);
+  --bg: color-mix(in srgb, var(--solid-bg) 45%, transparent);
+}
+/* Reading surfaces (note text, tables, code, PDF pages) and canvas items stay solid. */
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) [data-fx-solid] {
+  --bg: var(--solid-bg);
+  --surface: var(--solid-surface);
+  --surface-2: var(--solid-surface-2);
+  --surface-3: var(--solid-surface-3);
+  --surface-hover: var(--solid-surface-hover);
+  --surface-hover-strong: var(--solid-surface-3);
+  --surface-selected: var(--solid-surface-2);
+}
+
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) :is([data-fx='float'], [data-fx='control']),
+:root:is([data-glass='blurlass'], [data-glass='overklass']) :is([data-fx='card'], [data-fx='row']) {
+  background: var(--fx-fill, color-mix(in srgb, var(--solid-surface) calc(var(--glass-tint) * 100%), transparent));
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
+  backdrop-filter: var(--fx-bend, blur(10px) saturate(150%));
+  box-shadow: var(--fx-ring, 0 0 transparent), var(--fx-rim), var(--fx-depth);
+}
+/* Blurlass cards and rows get tint and rim only: filtering every card halves the frame rate
+   on integrated graphics. */
+:root[data-glass='blurlass'] :is([data-fx='card'], [data-fx='row']) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* A host is glass that holds menus. Its glass is painted by a layer behind its content, so
+   the menus still see the page and bend it themselves. It must not scroll (the layer would
+   scroll away) and must be positioned. */
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) [data-fx='float'][data-fx-host],
+:root:is([data-glass='blurlass'], [data-glass='overklass']) [data-fx][data-fx-host] {
+  isolation: isolate;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) [data-fx='float'][data-fx-host]::before,
+:root:is([data-glass='blurlass'], [data-glass='overklass']) [data-fx][data-fx-host]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  --fx-bend: inherit;
+  --fx-fill: inherit;
+  background: var(--fx-fill, color-mix(in srgb, var(--solid-surface) calc(var(--glass-tint) * 100%), transparent));
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
+  backdrop-filter: var(--fx-bend, blur(10px) saturate(150%));
+}
+:root[data-glass='blurlass'] [data-fx='card'][data-fx-host]::before {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* Glass inside other glass can't see the page: no second blur or bend. Boxes and controls
+   show the glass behind them; a menu gets a high tint, because it can hang over page content. */
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) [data-fx='float']:not([data-fx-host]) :is([data-fx='float'], [data-fx='control']),
+:root:is([data-glass='blurlass'], [data-glass='overklass']) [data-fx]:not([data-fx-host]) [data-fx] {
+  background: var(--fx-fill, color-mix(in srgb, var(--solid-surface-2) 35%, transparent));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--fx-ring, 0 0 transparent), var(--fx-rim);
+}
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) [data-fx='float']:not([data-fx-host]) [data-fx='float'],
+:root:is([data-glass='blurlass'], [data-glass='overklass']) [data-fx]:not([data-fx-host]) [data-fx='float'] {
+  background: var(--fx-fill, color-mix(in srgb, var(--solid-surface) 96%, transparent));
+  box-shadow: var(--fx-ring, 0 0 transparent), var(--fx-rim), var(--fx-depth);
+}
+/* A blurred or still-fading overlay would cut its dialog off from the page.
+   !important because an overlay may animate its blur. */
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) [data-fx-overlay] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  animation-fill-mode: backwards;
+}
+/* backdrop-filter makes a surface the containing block for position:fixed children.
+   While it holds a dialog, or anything placed by window coordinates, it drops the filter. */
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) [data-fx]:has([data-fx-overlay], [data-fx-escape]) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) body,
+  :root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) [data-fx] {
+    --bg: var(--solid-bg);
+    --surface: var(--solid-surface);
+    --surface-2: var(--solid-surface-2);
+    --surface-3: var(--solid-surface-3);
+    --surface-hover: var(--solid-surface-hover);
+    --surface-hover-strong: var(--solid-surface-3);
+    --surface-selected: var(--solid-surface-2);
+  }
+  :root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) [data-fx],
+  :root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) [data-fx][data-fx-host]::before {
+    /* The fill is layered over the solid surface, so hover and selection still show. */
+    background: linear-gradient(var(--fx-fill, transparent) 0 0), var(--solid-surface) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
 }
 
 /* Light-based themes flip the elevation wash to dark-on-light and lighten the

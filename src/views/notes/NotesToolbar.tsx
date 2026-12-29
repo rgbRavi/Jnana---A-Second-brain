@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassControl } from '../../lib/glass/glass'
 import { useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, ChevronDown, Pencil, Search, X } from 'lucide-react'
 import { ContextMenu, type MenuItem } from '../../ui/ContextMenu'
@@ -23,6 +24,7 @@ const SORT_OPTIONS: [SortBy, string][] = [
   ['length', 'Length'],
   ['links', 'Links'],
 ]
+
 
 const MODES: [DisplayMode, string][] = [
   ['card', 'Cards'],
@@ -75,7 +77,7 @@ export function NotesToolbar({
     <div className={Styles.toolbar}>
       <div className={Styles.searchWrap}>
         <span className={Styles.searchIcon} aria-hidden="true"><Search size={15} /></span>
-        <input
+        <input ref={glassControl}
           className={Styles.search}
           type="search"
           placeholder="Search notes…"
@@ -96,7 +98,7 @@ export function NotesToolbar({
       </div>
 
       <div className={Styles.filterGroupBtns}>
-        <button
+        <button ref={glassControl}
           className={`${Styles.toolBtn} ${filtersOpen ? Styles.toolBtnActive : ''}`}
           onClick={onToggleFilters}
           aria-expanded={filtersOpen}
@@ -127,7 +129,7 @@ export function NotesToolbar({
               id={`${prefsKey}-sort`}
             />
           </div>
-          <button
+          <button ref={glassControl}
             className={`${Styles.toolBtn} ${Styles.iconBtn}`}
             onClick={() => setNotesViewPrefs(prefsKey, { sortOrder: descending ? 'asc' : 'desc' })}
             title={orderLabel}

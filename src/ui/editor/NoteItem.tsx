@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { memo, useRef, useLayoutEffect, useState } from 'react'
+import { glassCard, glassRow } from '../../lib/glass/glass'
 import { ContextMenu } from '../ContextMenu'
 import { noteMenuItems } from '../noteMenuItems'
 import { MarkdownLite } from './MarkdownLite'
@@ -125,6 +126,7 @@ function NoteItemImpl({
 
   return (
     <div
+      ref={variant === 'compact' ? glassRow : glassCard}
       data-anchor="note"
       data-anchor-key={note.id}
       className={`${Styles.noteCard} ${Styles[variant]} ${selected ? Styles.noteCardSelected : ''}`}
@@ -181,7 +183,7 @@ function NoteItemImpl({
         >
           {noteDisplayTitle(note)}
         </button>
-        <div className={Styles.noteCardActions} onClick={(e) => e.stopPropagation()}>
+        <div data-fx-solid className={Styles.noteCardActions} onClick={(e) => e.stopPropagation()}>
           {onTogglePin && (
             <button
               className={`${Styles.noteCardAction} ${pinned ? Styles.noteCardFavOn : ''}`}

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassFloat } from '../lib/glass/glass'
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useNotesContext } from '../context/NotesContext'
@@ -499,8 +500,8 @@ export function CommandPalette() {
   return (
     <>
       {open && (
-        <div className={styles.overlay} onClick={close}>
-          <div className={styles.palette} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Search and commands">
+        <div data-fx-overlay className={styles.overlay} onClick={close}>
+          <div ref={glassFloat} className={styles.palette} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Search and commands">
             <div className={styles.inputRow}>
               {meaning && (
                 <button

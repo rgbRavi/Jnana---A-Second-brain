@@ -19,6 +19,7 @@ const BASE_TOKENS = {
   '--motion-duration-base': '220ms',
   '--motion-duration-slow': '420ms',
   '--motion-ease': 'cubic-bezier(0.4, 0, 0.2, 1)',
+  '--glass-tint': '0.38',
 }
 
 export interface ThemePreset {
@@ -207,9 +208,9 @@ export function swapBase(theme: Theme, base: ThemeBase): Theme {
   const keep = [
     '--accent', '--danger', '--radius-sm', '--radius-md', '--radius-lg',
     '--motion-scale', '--motion-duration-fast', '--motion-duration-base',
-    '--motion-duration-slow', '--motion-ease',
+    '--motion-duration-slow', '--motion-ease', '--glass-tint',
   ] as const
   const tokens = { ...BASE_TOKENS, ...src.tokens } as ThemeTokens
-  for (const k of keep) tokens[k] = theme.tokens[k]
+  for (const k of keep) tokens[k] = theme.tokens[k] ?? tokens[k]
   return { ...theme, base, tokens, presetId: null }
 }

@@ -9,6 +9,7 @@
 // strip's left. When no panel is available the rail renders nothing (zero width →
 // composer full). Mirrors the FileExplorer second-sidebar + persisted-store pattern.
 
+import { glassFloat } from '../../lib/glass/glass'
 import { useCallback, useEffect, useState, useSyncExternalStore, type ComponentType } from 'react'
 import { Bot, ChevronsRight, Link2, PanelRightClose, Plug, SlidersHorizontal, Sparkles, Table } from 'lucide-react'
 import {
@@ -244,7 +245,7 @@ export function RightRail() {
       {probes}
       <div className={styles.rail} data-rail="" data-anchor="rail">
         {open && Body && (
-          <div className={styles.body} style={{ width }}>
+          <div ref={glassFloat} className={styles.body} style={{ width }}>
             <div className={styles.resizeGrip} onPointerDown={onGripDown} title="Drag to resize" role="separator" aria-orientation="vertical" />
             <div className={styles.bodyHeader}>
               <span className={styles.bodyTitle}>{open.title}</span>
@@ -257,7 +258,7 @@ export function RightRail() {
             </div>
           </div>
         )}
-        <div className={styles.strip}>
+        <div ref={glassFloat} className={styles.strip}>
           <button
             className={styles.iconBtn}
             title={`Hide the right rail (${backVia.title} brings it back)`}

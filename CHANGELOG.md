@@ -7,6 +7,20 @@ All notable changes to Jnana are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **Liquid glass.** Settings → Appearance → Design has four glass levels in place of the old switch. **Floating**
+  turns menus, sidebars and dialogs into glass, **Blurlass** adds see-through cards that don't bend, to stay light, and **Overklass** bends
+  and blurs everything. Buttons, inputs and boxes on glass are see-through, and menus opened from glass
+  bend too; note text, tables, code and PDF pages stay solid. Edges bend on Windows; macOS and Linux get blur only. The Advanced tab sets how solid the
+  glass is. Themes that had the old switch on become Overklass.
+- **Note templates.** Make a note by answering a short form, from a built-in template (Lecture, Paper,
+  Lab report, Meeting and more) or your own. AI can draft a template from a description or up to 5 notes.
+  - Answers are saved with the note: edit them in the right rail, or list, filter and sort them in the
+    new **Table** view in Notes. Views can be saved and shown on Home.
+  - Fields can be text, long text, numbers, dates, choices, notes, files and tables.
+  - `<<ai: …>>` sections are written by your model when the note is made, and agents can write notes
+    through a template.
+  - `/template` inserts a template into the current note; commands open today's, this week's and this
+    month's note; plugins can add templates and placeholders.
 - **Agent mode shows the model's reasoning.** With a thinking model (DeepSeek, OpenRouter reasoning
   models, Ollama thinking models) each round's reasoning appears in the reply's Thinking block, as in chat.
 - **Better web reading and two new search providers.** Web pages are read with Readability and kept

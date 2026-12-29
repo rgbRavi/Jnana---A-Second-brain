@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassFloat } from '../../lib/glass/glass'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronRight, Lock, Sparkles, X } from 'lucide-react'
 import { agentToolCatalogue, findTool, limitsFor, type CatalogueEntry } from '../../core/ai/agent/toolRegistry'
@@ -354,8 +355,8 @@ function AgentEditor({ def }: { def?: AgentDefinition }) {
     setForm((f) => ({ ...f, extras: { ...f.extras, [s.pluginId]: { ...f.extras?.[s.pluginId], [key]: value as string | number | boolean } } }))
 
   return (
-    <div className={styles.overlay} role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) void requestClose() }}>
-      <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`}>
+    <div data-fx-overlay className={styles.overlay} role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) void requestClose() }}>
+      <div ref={glassFloat} className={styles.modal} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`}>
         <div className={styles.header}>
           <h2 id={`${id}-title`} className={styles.title}>{def?.id ? 'Edit agent' : 'New agent'}</h2>
         </div>

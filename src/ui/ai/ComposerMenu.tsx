@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassFloat } from '../../lib/glass/glass'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { useEscapeKey } from '../../hooks/useEscapeKey'
@@ -88,7 +89,7 @@ export function ComposerMenu({
         />
       </button>
       {open && (
-        <div className={`${styles.cPop} ${alignRight ? styles.alignRight : ''}`} role="menu">
+        <div ref={glassFloat} className={`${styles.cPop} ${alignRight ? styles.alignRight : ''}`} role="menu">
           {children(close)}
         </div>
       )}

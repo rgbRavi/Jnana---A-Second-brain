@@ -359,7 +359,7 @@ export function MarkdownLite({ content, noteId = '', lazy = true, fullscreen = f
   }, [lazy, fullscreen, noteId, layoutMap, embedChain, embeds, tasksOn, inert])
 
   return (
-    <div ref={containerRef} className={MdStyles.root} data-task-root="">
+    <div ref={containerRef} className={MdStyles.root} data-fx-solid data-task-root="">
       <MemoizedMarkdown content={content} components={components} />
     </div>
   )

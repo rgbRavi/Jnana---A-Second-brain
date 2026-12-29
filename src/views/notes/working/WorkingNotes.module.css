@@ -91,6 +91,7 @@
 /* Pane under the pointer during a tab drag. */
 .groupDropTarget {
   box-shadow: inset 0 0 0 2px var(--accent-soft);
+  --fx-ring: inset 0 0 0 2px var(--accent-soft);
 }
 
 /* Edge-drop preview — the half of the pane a split drop will occupy. */
@@ -127,6 +128,7 @@
 
 /* ---- tab strip ---- */
 
+:global(:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass'])) .tabStrip { --tab-active-bg: var(--surface-3); }
 .tabStrip {
   display: flex;
   align-items: stretch;
@@ -199,7 +201,7 @@
 }
 
 .tabActive {
-  background: var(--surface);
+  background: var(--tab-active-bg, var(--surface));
   color: var(--text-1);
   box-shadow: inset 0 -2px 0 var(--accent);
 }
@@ -343,7 +345,7 @@
 }
 
 .emptyPrimary {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   border: 1px solid transparent;
 }

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 // src/ui/media/PdfViewer.tsx
+import { glassFloat } from '../../lib/glass/glass'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight, Eraser, File, GalleryVertical, Highlighter, MapPin, MousePointer2, Pen, Pencil, Redo2, TableOfContents, Type, Undo2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
@@ -470,6 +471,7 @@ export function PdfViewer({ filename, noteId, pdfIndex = 0, onRegisterPageSetter
     // editor behind the overlay), so Ctrl+Z lands here, not in the note.
     <div
       ref={containerRef}
+      data-fx-solid
       className={`pdf-viewer-container ${styles.viewer} ${switching ? styles.switching : ''}`}
       tabIndex={-1}
       onKeyDown={onKeyDown}
@@ -1444,6 +1446,7 @@ function PdfPage({
 
             {!readOnly && pinMenu && (
               <div
+                ref={glassFloat}
                 className={styles.pinMenu}
                 style={{ left: pinMenu.left, top: pinMenu.top }}
                 // Keep the pointerdown off the overlay handler — it closes the

@@ -12,9 +12,12 @@
 .row:hover,
 .row:has(:focus-visible) {
   background: var(--surface-hover);
+  --fx-fill: color-mix(in srgb, var(--solid-surface-hover) calc(var(--glass-tint) * 100% + 25%), transparent);
 }
 .row.selected {
   background: var(--surface-selected);
+  --fx-ring: 0 0 0 1px var(--accent);
+  --fx-fill: color-mix(in srgb, var(--accent) 22%, color-mix(in srgb, var(--solid-surface) calc(var(--glass-tint) * 100%), transparent));
 }
 
 .seg {

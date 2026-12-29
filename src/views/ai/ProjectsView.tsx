@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassCard, glassFloat } from '../../lib/glass/glass'
 import { useEffect, useState, useMemo } from 'react'
 import { ArrowLeft, FileUp, Plus, Trash2, X, FolderKanban, MessageSquarePlus } from 'lucide-react'
 import { showConfirmDialog } from '../../lib/dialog'
@@ -229,14 +230,14 @@ export function ProjectsView() {
             </button>
             <FolderKanban size={24} color="var(--accent)" /> AI Projects
           </h1>
-          <button style={{ ...pill, background: 'var(--accent)', color: 'var(--on-accent)', borderColor: 'var(--accent)' }} onClick={createNew}>
+          <button style={{ ...pill, background: 'var(--accent-fill)', color: 'var(--on-accent)', borderColor: 'var(--accent)' }} onClick={createNew}>
             <Plus size={16} /> New Project
           </button>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.5rem' }}>
           {projects.map((p) => (
-            <div key={p.id} className={styles.card}>
+            <div ref={glassCard} key={p.id} className={styles.card}>
               <button type="button" className={styles.cardMain} onClick={() => openProject(p)}>
                 <h3 className={styles.cardTitle}>{p.name}</h3>
                 <p className={styles.cardDesc}>{p.description || 'No description provided.'}</p>
@@ -295,7 +296,7 @@ export function ProjectsView() {
                   // Keep focus in the textarea so its blur doesn't save a second time.
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={async () => { if (await persistProject(editing)) toast.success('Instructions saved.', 2000) }}
-                  style={{ ...pill, padding: '0.3rem 0.85rem', background: 'var(--accent)', color: 'var(--on-accent)', borderColor: 'var(--accent)' }}
+                  style={{ ...pill, padding: '0.3rem 0.85rem', background: 'var(--accent-fill)', color: 'var(--on-accent)', borderColor: 'var(--accent)' }}
                 >
                   Save
                 </button>
@@ -332,7 +333,7 @@ export function ProjectsView() {
               <div style={{ position: 'relative', flex: 1, minWidth: '200px' }}>
                 <input style={{ ...field, padding: '0.4rem 0.8rem', borderRadius: '999px' }} placeholder="Search notes to add…" value={noteQuery} onChange={(e) => setNoteQuery(e.target.value)} />
                 {noteMatches.length > 0 && (
-                  <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0, zIndex: 60, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', boxShadow: 'var(--shadow-lg)', maxHeight: '220px', overflowY: 'auto' }}>
+                  <div ref={glassFloat} style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0, zIndex: 60, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', boxShadow: 'var(--shadow-lg)', maxHeight: '220px', overflowY: 'auto' }}>
                     {noteMatches.map((n) => (
                       <button key={n.id} onClick={() => addNoteKnowledge(n)} style={{ display: 'block', width: '100%', textAlign: 'left', background: 'transparent', border: 'none', color: 'var(--text-1)', fontSize: '0.85rem', padding: '0.6rem 0.8rem', cursor: 'pointer', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {n.title?.trim() || 'Untitled'}
@@ -363,7 +364,7 @@ export function ProjectsView() {
           </div>
 
           <div style={{ marginTop: 'auto' }}>
-            <button type="button" className={styles.newChat} onClick={startNewChatInProject}>
+            <button ref={glassCard} type="button" className={styles.newChat} onClick={startNewChatInProject}>
               <MessageSquarePlus size={20} color="var(--accent)" /> Start New Chat
             </button>
           </div>

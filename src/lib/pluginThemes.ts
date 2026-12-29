@@ -144,6 +144,11 @@ function isEasing(v: string): boolean {
   return KEYWORD_EASE.has(v) || CUBIC.test(v)
 }
 
+function isGlassTint(v: string): boolean {
+  const n = Number(v)
+  return n >= 0.2 && n <= 1
+}
+
 function isScale(v: string): boolean {
   const n = Number(v)
   return Number.isFinite(n) && n >= 0 && n <= 2
@@ -174,6 +179,7 @@ const TOKEN_RULES: Record<keyof ThemeTokens, (v: string) => boolean> = {
   '--motion-duration-base': isTime,
   '--motion-duration-slow': isTime,
   '--motion-ease': isEasing,
+  '--glass-tint': isGlassTint,
 }
 
 /** Every token name Theme Studio stores — the only custom properties a theme may set. */

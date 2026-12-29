@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { useGlass } from '../lib/glass/glass'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Styles from './Tooltip.module.css'
@@ -147,6 +148,7 @@ export function Tooltip() {
     top = Math.max(margin, Math.min(top, window.innerHeight - t.height - margin))
     setPos({ left, top })
   }, [tip])
+  useGlass(ref, 'float', !!tip)
 
   if (!tip) return null
   return createPortal(

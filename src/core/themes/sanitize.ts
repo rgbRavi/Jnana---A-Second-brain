@@ -10,6 +10,7 @@
 import type { Theme, ThemeBase, ThemeDensity, ThemeFonts, ThemeWallpaper } from '../../types'
 import { sanitizeTokens } from '../../lib/pluginThemes'
 import { cleanFamily } from '../fonts/loadFaces'
+import { glassLevel, withGlass } from './glass'
 import { PRESETS, themeFromPreset } from './presets'
 import { DENSITY_SCALE, READING_SCALE_MAX, READING_SCALE_MIN } from './tokens'
 
@@ -78,10 +79,9 @@ export function sanitizeUserTheme(input: unknown): Theme | null {
       density,
       readingScale: num(o.readingScale, READING_SCALE_MIN, READING_SCALE_MAX, dflt.readingScale),
     }
-    if (typeof o.glassEffects === 'boolean') theme.glassEffects = o.glassEffects
     const wallpaper = sanitizeWallpaper(o.wallpaper)
     if (wallpaper) theme.wallpaper = wallpaper
-    return theme
+    return withGlass(theme, glassLevel(o as unknown as Theme))
   } catch {
     return null
   }
@@ -92,11 +92,12 @@ export function sanitizeUserTheme(input: unknown): Theme | null {
 export function themeFingerprint(t: Theme): string {
   return JSON.stringify([
     t.base,
-    Object.entries(t.tokens).sort(([a], [b]) => (a < b ? -1 : 1)),
+    // Themes stored before the tint existed look the same as ones at its default.
+    Object.entries({ '--glass-tint': '0.38', ...(t.tokens as Partial<Theme['tokens']>) }).sort(([a], [b]) => (a < b ? -1 : 1)),
     t.fonts.body, t.fonts.mono, t.fonts.reading,
     t.density,
     t.readingScale,
-    !!t.glassEffects,
+    glassLevel(t),
     t.wallpaper ?? null,
   ])
 }

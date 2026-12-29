@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassCard, glassControl } from '../../lib/glass/glass'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { NavLink } from 'react-router-dom'
 import { ArrowDown, Bot, ChevronLeft, Settings, ChevronRight, ChevronDown, FileSearch, GraduationCap, MoreHorizontal, RotateCcw, X } from 'lucide-react'
@@ -1450,21 +1451,21 @@ export function FreeChat({
             <div className={styles.starters}>
               <p className={styles.startersLead}>Start from your notes, or just talk.</p>
               <div className={styles.starterList}>
-                <button type="button" className={styles.starter} onClick={startWeekQuiz}>
+                <button ref={glassCard} type="button" className={styles.starter} onClick={startWeekQuiz}>
                   <GraduationCap size={17} />
                   <span>
                     <strong>Quiz me on this week's notes</strong>
                     <small>Sets up a quiz over the past 7 days — review the settings, then press Quiz me.</small>
                   </span>
                 </button>
-                <button type="button" className={styles.starter} onClick={startAsk}>
+                <button ref={glassCard} type="button" className={styles.starter} onClick={startAsk}>
                   <Bot size={17} />
                   <span>
                     <strong>Ask my notes…</strong>
                     <small>Answers only from the notes you pick, with sources.</small>
                   </span>
                 </button>
-                <button type="button" className={styles.starter} onClick={startAnalyzeLast} disabled={!lastSavedNote}>
+                <button ref={glassCard} type="button" className={styles.starter} onClick={startAnalyzeLast} disabled={!lastSavedNote}>
                   <FileSearch size={17} />
                   <span>
                     <strong>Analyze last saved note</strong>
@@ -1512,7 +1513,7 @@ export function FreeChat({
                     </div>
                   ) : (
                     <>
-                      <p className={styles.chatQ}>{(() => { const t = m.displayText ?? m.content; const l = leadingAgentMention(t, agents); return l ? <><AgentChip agent={l.agent} /> {l.rest}</> : t })()}</p>
+                      <p ref={glassCard} className={styles.chatQ}>{(() => { const t = m.displayText ?? m.content; const l = leadingAgentMention(t, agents); return l ? <><AgentChip agent={l.agent} /> {l.rest}</> : t })()}</p>
                       {m.attachments && m.attachments.length > 0 && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', justifyContent: 'flex-end' }}>
                           {m.attachments.map((a) => a.kind === 'image' && a.filename ? (
@@ -1590,7 +1591,7 @@ export function FreeChat({
                     />
                   ) : m.pending && m.steps?.length && !shownText(m) && !reasoningOf(m) ? null : (
                     // While the agent works with nothing written yet, its steps' "Working…" says so.
-                    <div className={styles.chatA}>
+                    <div ref={glassCard} className={styles.chatA}>
                       {m.role === 'assistant' && (
                         <ThinkingBlock reasoning={reasoningOf(m)} live={!!m.pending && !shownText(m)} thoughtMs={m.thoughtMs} />
                       )}
@@ -1703,7 +1704,7 @@ export function FreeChat({
         </div>
       </div>
       {farFromEnd && (
-        <button type="button" className={styles.jumpToEnd} onClick={jumpToEnd} title="Jump to end" aria-label="Jump to end">
+        <button ref={glassControl} type="button" className={styles.jumpToEnd} onClick={jumpToEnd} title="Jump to end" aria-label="Jump to end">
           <ArrowDown size={16} aria-hidden />
         </button>
       )}

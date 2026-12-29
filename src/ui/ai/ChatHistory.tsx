@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassControl, glassFloat } from '../../lib/glass/glass'
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronsLeft, ChevronsRight, Plus, FolderKanban, ChevronDown, MessageSquare, PanelLeftDashed, X } from 'lucide-react'
 import { eventBus } from '../../lib/eventBus'
@@ -127,17 +128,17 @@ export function ChatHistory({ mode }: { mode: string }) {
           paddingRight: '0.6rem',
         }}
       >
-        <button onClick={() => setCollapsed(false)} title="Expand side toolbar" aria-label="Expand side toolbar" style={iconBtn}>
+        <button onClick={() => setCollapsed(false)} title="Expand side toolbar" aria-label="Expand side toolbar" ref={glassControl} style={iconBtn}>
           <ChevronsRight size={16} />
         </button>
-        <button onClick={newChat} title="New chat" aria-label="New chat" style={{ ...iconBtn, color: 'var(--on-accent)', background: 'var(--accent)', border: 'none' }}>
+        <button onClick={newChat} title="New chat" aria-label="New chat" style={{ ...iconBtn, color: 'var(--on-accent)', background: 'var(--accent-fill)', border: 'none' }}>
           <Plus size={16} />
         </button>
         <div style={{ width: '100%', height: '1px', background: 'var(--border)', margin: '4px 0' }} />
-        <button onClick={showChats} title="Chats" aria-label="Chats" aria-current={inChatsList ? 'page' : undefined} style={{ ...iconBtn, background: inChatsList ? 'color-mix(in srgb, var(--accent) 15%, transparent)' : 'var(--surface-2)', color: inChatsList ? 'var(--accent)' : 'var(--text-2)' }}>
+        <button onClick={showChats} title="Chats" aria-label="Chats" aria-current={inChatsList ? 'page' : undefined} ref={glassControl} style={{ ...iconBtn, background: inChatsList ? 'color-mix(in srgb, var(--accent) 15%, transparent)' : 'var(--surface-2)', color: inChatsList ? 'var(--accent)' : 'var(--text-2)' }}>
           <MessageSquare size={16} />
         </button>
-        <button onClick={showProjects} title="Projects" aria-label="Projects" aria-current={inProjects ? 'page' : undefined} style={{ ...iconBtn, background: inProjects ? 'color-mix(in srgb, var(--accent) 15%, transparent)' : 'var(--surface-2)', color: inProjects ? 'var(--accent)' : 'var(--text-2)' }}>
+        <button onClick={showProjects} title="Projects" aria-label="Projects" aria-current={inProjects ? 'page' : undefined} ref={glassControl} style={{ ...iconBtn, background: inProjects ? 'color-mix(in srgb, var(--accent) 15%, transparent)' : 'var(--surface-2)', color: inProjects ? 'var(--accent)' : 'var(--text-2)' }}>
           <FolderKanban size={16} />
         </button>
       </div>
@@ -158,6 +159,7 @@ export function ChatHistory({ mode }: { mode: string }) {
       title={autoHide ? 'Auto-hide is on — click to keep the side toolbar open' : 'Auto-hide side toolbar (show on hover at the left edge)'}
       aria-label="Auto-hide side toolbar"
       aria-pressed={autoHide}
+      ref={glassControl}
       style={autoHide ? { ...iconBtn, color: 'var(--accent)', background: 'var(--accent-soft)', borderColor: 'color-mix(in srgb, var(--accent) 40%, transparent)' } : iconBtn}
     >
       <PanelLeftDashed size={15} />
@@ -182,7 +184,7 @@ export function ChatHistory({ mode }: { mode: string }) {
           sitting alone on an otherwise empty one. */}
       {!autoHide && (
         <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-          <button onClick={() => setCollapsed(true)} title="Collapse side toolbar" aria-label="Collapse side toolbar" style={iconBtn}>
+          <button onClick={() => setCollapsed(true)} title="Collapse side toolbar" aria-label="Collapse side toolbar" ref={glassControl} style={iconBtn}>
             <ChevronsLeft size={16} />
           </button>
           <span style={{ marginLeft: 'auto' }}>{autoHideToggle}</span>
@@ -390,7 +392,7 @@ export function ChatHistory({ mode }: { mode: string }) {
       className={styles.historyEdge}
       {...reveal.bind}
     >
-      <div className={`${styles.historyFloat} ${reveal.show ? styles.historyFloatOpen : ''}`}>{panel}</div>
+      <div ref={glassFloat} className={`${styles.historyFloat} ${reveal.show ? styles.historyFloatOpen : ''}`}>{panel}</div>
     </div>
   )
 }

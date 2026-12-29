@@ -162,7 +162,7 @@
 }
 
 .confirm {
-  background: var(--accent);
+  background: var(--accent-fill);
   border: 1px solid var(--accent);
   border-radius: var(--radius-sm);
   color: var(--on-accent);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { useGlass } from '../../../lib/glass/glass'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CANVAS_PALETTE } from './palette'
 import styles from './canvas.module.css'
@@ -19,6 +20,7 @@ interface Props {
  *  CanvasContextMenu's positioning/close behavior. */
 export function CanvasColorPicker({ x, y, value, onPick, onClose }: Props) {
   const ref = useRef<HTMLDivElement>(null)
+  useGlass(ref, 'float')
   const [pos, setPos] = useState({ left: x, top: y })
 
   useLayoutEffect(() => {
@@ -46,7 +48,7 @@ export function CanvasColorPicker({ x, y, value, onPick, onClose }: Props) {
   }, [onClose])
 
   return (
-    <div ref={ref} className={styles.colorPicker} style={{ left: pos.left, top: pos.top }}>
+    <div data-fx-escape ref={ref} className={styles.colorPicker} style={{ left: pos.left, top: pos.top }}>
       <button
         type="button"
         className={`${styles.swatch} ${styles.swatchDefault} ${!value ? styles.swatchOn : ''}`}

@@ -7,6 +7,7 @@
 // props. It is driven by the canvas note-type editor (CanvasNoteEditor), which
 // feeds it a serialized CanvasDoc from the note's content.
 
+import { glassFloat } from '../../../lib/glass/glass'
 import {
   useCallback, useEffect, useMemo, useRef, useState,
   type ReactNode, type PointerEvent as ReactPointerEvent, type MouseEvent as ReactMouseEvent,
@@ -1011,6 +1012,7 @@ export function CanvasBoardCore({
     <div
       ref={boardRef}
       className={`${styles.board}${fullscreen ? ' ' + styles.boardFullscreen : ''}`}
+      data-fx-escape={fullscreen || undefined}
       tabIndex={0}
       role="application"
       aria-label="Canvas board — arrow keys nudge the selection, Delete removes it"
@@ -1106,7 +1108,7 @@ export function CanvasBoardCore({
 
       {/* Edge menu (screen-space, anchored at the edge midpoint) */}
       {selEdge && selEdgeGeom && (
-        <div
+        <div ref={glassFloat}
           className={styles.edgeMenu}
           style={{ left: selEdgeGeom.mid.x * view.scale + view.tx, top: selEdgeGeom.mid.y * view.scale + view.ty }}
         >
@@ -1138,7 +1140,7 @@ export function CanvasBoardCore({
 
       {headerSlot}
 
-      <button
+      <button ref={glassFloat}
         className={styles.fsToggle}
         onClick={() => setFullscreen((v) => !v)}
         title={fullscreen ? 'Exit fullscreen' : 'Fullscreen canvas'}

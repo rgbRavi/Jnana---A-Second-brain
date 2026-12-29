@@ -186,7 +186,7 @@
 /* Primary action: icon-only like its neighbours, but accent-filled so it
    still reads as the main thing to do here. */
 .noteModalEditBtn {
-  background: var(--accent);
+  background: var(--accent-fill);
   border: none;
   color: var(--on-accent);
   cursor: pointer;

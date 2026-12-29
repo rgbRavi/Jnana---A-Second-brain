@@ -26,6 +26,12 @@
   border-top: 1px solid var(--border);
 }
 .section:first-child { padding-top: 0; border-top: none; }
+/* On glass a section is a card, so it needs a box. */
+:global(:root:is([data-glass='blurlass'], [data-glass='overklass'])) .section {
+  padding: var(--space-lg);
+  border-radius: var(--radius-lg);
+  border-top: none;
+}
 /* Focus lands here when Settings search jumps to a section; the flash is the cue, not a ring. */
 .section:focus { outline: none; }
 
@@ -197,7 +203,7 @@ textarea.input { resize: vertical; line-height: 1.45; }
 .default:hover:not(:disabled) { border-color: var(--border-control-hover); background: var(--surface-hover-strong); }
 
 .primary {
-  background: var(--accent);
+  background: var(--accent-fill);
   border: 1px solid var(--accent);
   color: var(--on-accent);
   font-weight: 600;

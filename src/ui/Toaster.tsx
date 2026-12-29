@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassFloat } from '../lib/glass/glass'
 import { useSyncExternalStore } from 'react'
 import { subscribeToasts, getToasts, dismissToast, type Toast, type ToastVariant } from '../lib/toast'
 import styles from './Toaster.module.css'
@@ -33,7 +34,7 @@ export function Toaster() {
   return (
     <div className={styles.stack} role="region" aria-label="Notifications">
       {toasts.map((t) => (
-        <div key={t.id} className={`${styles.toast} ${styles[t.variant]}`} role="status" aria-live="polite">
+        <div ref={glassFloat} key={t.id} className={`${styles.toast} ${styles[t.variant]}`} role="status" aria-live="polite">
           <div className={styles.row}>
             <span className={styles.icon} aria-hidden="true">
               {ICON[t.variant]}

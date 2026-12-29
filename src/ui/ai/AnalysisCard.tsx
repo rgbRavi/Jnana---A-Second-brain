@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassCard } from '../../lib/glass/glass'
 import type { AnalysisResult } from '../../types'
 import styles from './Ai.module.css'
 
@@ -29,7 +30,7 @@ export function AnalysisCard({
   onOpenNote: (noteId: string) => void
 }) {
   return (
-    <div className={styles.analysisCard}>
+    <div ref={glassCard} className={styles.analysisCard}>
       {result.summary && <p className={styles.summary}>{result.summary}</p>}
       <Section title="Key concepts" items={result.keyConcepts} />
       <Section title="Open questions" items={result.openQuestions} />

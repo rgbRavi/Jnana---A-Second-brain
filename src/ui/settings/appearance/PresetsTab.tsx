@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassRow } from '../../../lib/glass/glass'
 import { useState, useSyncExternalStore } from 'react'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { showConfirmDialog, showPromptDialog } from '../../../lib/dialog'
@@ -120,7 +121,7 @@ export function PresetsTab({ api }: { api: UseThemeApi }) {
             <button
               key={p.id}
               type="button"
-              className={`${styles.presetCard} ${active ? styles.presetCardActive : ''}`}
+              ref={glassRow} className={`${styles.presetCard} ${active ? styles.presetCardActive : ''}`}
               onClick={() => pickPreset(p.id)}
               title={p.blurb}
             >
@@ -157,7 +158,7 @@ export function PresetsTab({ api }: { api: UseThemeApi }) {
                 <button
                   key={t.key}
                   type="button"
-                  className={`${styles.presetCard} ${active ? styles.presetCardActive : ''}`}
+                  ref={glassRow} className={`${styles.presetCard} ${active ? styles.presetCardActive : ''}`}
                   onClick={() => switchThemeWithUndo(() => importTheme(pluginTheme))}
                   title={`${t.name} — from ${owner}`}
                 >
