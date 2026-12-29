@@ -7,6 +7,7 @@ import type { UseThemeApi } from '../../../hooks/useTheme'
 import { useInstalledFonts } from '../../../hooks/useInstalledFonts'
 import type { GlassLevel, ThemeFonts } from '../../../types'
 import { glassLevel } from '../../../core/themes/glass'
+import { canBend } from '../../../lib/glass/bendMap'
 import { ColorField, SegmentedField, SliderField, StudioField } from './controls'
 import { hintId, SettingSection } from '../SettingLayout'
 import { SettingSelect, type SelectOption, type SelectGroup } from '../SettingControls'
@@ -84,7 +85,7 @@ export function DesignTab({ api }: { api: UseThemeApi }) {
       <StudioField
         label="Glass"
         htmlFor="glass"
-        hint="Floating turns menus, sidebars and dialogs into glass. Overklass does it to everything. A wallpaper shows it best."
+        hint={`Floating turns menus, sidebars and dialogs into glass. Overklass does it to everything. A wallpaper shows it best.${canBend() ? '' : ' Edges only bend on Windows.'}`}
       >
         <SettingSelect
           id="glass"

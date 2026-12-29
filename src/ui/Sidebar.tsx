@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useEscapeKey } from "../hooks/useEscapeKey"
+import { glassFloat } from "../lib/glass/glass"
 import { JnanaMark } from './JnanaMark'
 import { NavLink, useNavigate, useLocation } from "react-router-dom"
 import { useTranscription } from "../context/TranscriptionContext"
@@ -106,7 +107,7 @@ export function Sidebar() {
   }
 
   const sidebar = (
-    <aside data-anchor="sidebar" className={`${SidebarStyles.sidebar}${collapsed ? " " + SidebarStyles.collapsed : ""}`}>
+    <aside ref={glassFloat} data-anchor="sidebar" className={`${SidebarStyles.sidebar}${collapsed ? " " + SidebarStyles.collapsed : ""}`}>
       <div className={SidebarStyles.sidebarLogo}>
         <div className={SidebarStyles.logoRow}>
           <span className={SidebarStyles.logoBrand}>
