@@ -274,8 +274,8 @@ through Rust to only the host you configured.
   guardrail** (AA/AAA/AA Large/Fail) over the 5 critical text/surface pairs
 - Persisted to SQLite (with a localStorage mirror so the right theme applies before first paint —
   no flash of default); density, motion, reading scale and fonts apply app-wide
-- Optional **Glass & gradient effects** (Design tab) — frosted translucent surfaces and a soft accent
-  gradient behind the AI view; off by default for a calm, solid look
+- Optional **Glass** (Design tab): Off, Floating, Blurlass or Overklass — see-through surfaces whose edges
+  bend what is behind them (blur only on macOS and Linux); off by default for a calm, solid look
 
 ### Plugins
 - **A real plugin system** — plugins can add **custom note types** (their own view + editor over a
