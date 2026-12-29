@@ -106,7 +106,8 @@ describe('glass surfaces', () => {
     ['floating', 'card', /^$/],
     ['floating', 'row', /^$/],
     ['blurlass', 'float', /^blur\(3px\) url/],
-    ['blurlass', 'card', /^url/],
+    ['blurlass', 'control', /^blur\(3px\) url/],
+    ['blurlass', 'card', /^$/],
     ['blurlass', 'row', /^$/],
     ['overklass', 'float', /^blur\(3px\) url/],
     ['overklass', 'card', /^blur\(2px\) url/],
@@ -118,13 +119,13 @@ describe('glass surfaces', () => {
     expect(bendOf(s.el)).toMatch(expected)
   })
 
-  it('rewrites a card on a level switch although its size is the same', async () => {
+  it('drops the bend of a card in Blurlass and restores it in Overklass', async () => {
     const card = surface('card')
     await flush()
     const over = bendOf(card.el)
     document.documentElement.dataset.glass = 'blurlass'
     await flush()
-    expect(bendOf(card.el)).toMatch(/^url/)
+    expect(bendOf(card.el)).toBe('')
     document.documentElement.dataset.glass = 'overklass'
     await flush()
     expect(bendOf(card.el)).toBe(over)

@@ -8,7 +8,7 @@
 import { useLayoutEffect, type RefObject } from 'react'
 import { bendPixels, canBend, edgeFor, MAP_SCALE } from './bendMap'
 
-/** `row` is for small dense surfaces, which Blurlass only tints. `control` is a button or
+/** Blurlass only tints a `card` and a `row` (small dense surfaces). `control` is a button or
  *  input: glass at every level like `float`, but see-through when it sits on other glass. */
 type Kind = 'float' | 'control' | 'card' | 'row'
 
@@ -89,10 +89,8 @@ function update(el: HTMLElement): void {
   const s = surfaces.get(el)
   if (!s || s.timer) return
   const level = document.documentElement.dataset.glass
-  const on =
-    level === 'overklass' ||
-    (level === 'blurlass' && s.kind !== 'row') ||
-    (level === 'floating' && (s.kind === 'float' || s.kind === 'control'))
+  const floats = s.kind === 'float' || s.kind === 'control'
+  const on = level === 'overklass' || ((level === 'blurlass' || level === 'floating') && floats)
   // Glass inside glass can't see past its parent, unless the parent is a host (see main.css).
   const bends = s.visible && on && !el.parentElement?.closest(`${level === 'floating' ? '[data-fx="float"]' : '[data-fx]'}:not([data-fx-host])`)
   const w = bends ? el.offsetWidth : 0
@@ -113,11 +111,7 @@ function update(el: HTMLElement): void {
     f.users++
     s.key = key
   }
-  // Written even when the map is unchanged: Blurlass and Overklass share maps
-  // but filter a card differently.
-  const url = `url(#glass-bend-${key})`
-  const bend = level === 'blurlass' && s.kind === 'card' ? url : `blur(${s.kind === 'float' || s.kind === 'control' ? 3 : 2}px) ${url} saturate(150%)`
-  el.style.setProperty('--fx-bend', bend)
+  el.style.setProperty('--fx-bend', `blur(${floats ? 3 : 2}px) url(#glass-bend-${key}) saturate(150%)`)
 }
 
 function onResize(el: HTMLElement): void {

@@ -8,7 +8,7 @@ All notable changes to Jnana are documented here. The format is based on
 
 ### Added
 - **Liquid glass.** Settings → Appearance → Design has four glass levels in place of the old switch. **Floating**
-  turns menus, sidebars and dialogs into glass, **Blurlass** adds cards and stays light, and **Overklass** bends
+  turns menus, sidebars and dialogs into glass, **Blurlass** adds see-through cards that don't bend, to stay light, and **Overklass** bends
   and blurs everything. Buttons, inputs and boxes on glass are see-through, and menus opened from glass
   bend too; note text, tables, code and PDF pages stay solid. Edges bend on Windows; macOS and Linux get blur only. The Advanced tab sets how solid the
   glass is. Themes that had the old switch on become Overklass.
