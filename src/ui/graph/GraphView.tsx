@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 // src/ui/graph/GraphView.tsx
-import { glassFloat } from '../../lib/glass/glass'
+import { glassControl, glassFloat } from '../../lib/glass/glass'
 import { useState, useCallback, useRef, useMemo, useEffect, useId } from 'react'
 import { exportGraphPng } from '../../core/graph/exportPng'
 import { Link2, List, Network, Route, Scan, SlidersHorizontal, X } from 'lucide-react'
@@ -362,6 +362,7 @@ function JumpToNote({
         placeholder={placeholder}
         aria-label={label}
         autoFocus={autoFocus}
+        ref={glassControl}
         className={styles.toolbarInput}
       />
       {expanded && (
@@ -1478,6 +1479,11 @@ export function GraphView({ onUpdate, onRemove, onCreate, scopeIds, scopeNoun = 
   }, [resetAllSettings])
 
   const openBtnRef = useRef<HTMLButtonElement>(null)
+  // Not useGlass: the button first mounts when the graph has loaded.
+  const setOpenBtn = useCallback((el: HTMLButtonElement | null) => {
+    openBtnRef.current = el
+    return glassControl(el)
+  }, [])
   const focusPanelRef = useRef(false)
   const closeSettings = useCallback(() => {
     focusPanelRef.current = false
@@ -2168,7 +2174,7 @@ export function GraphView({ onUpdate, onRemove, onCreate, scopeIds, scopeNoun = 
             onRerunLayout={rerunLayout}
           />
         ) : (
-          <button ref={openBtnRef} type="button" className={styles.openPanelBtn} onClick={() => { focusPanelRef.current = true; setShowPanel(true) }} title={filterActive ? 'Graph settings (filters active)' : 'Graph settings'} aria-label={filterActive ? 'Graph settings (filters active)' : 'Graph settings'}>
+          <button ref={setOpenBtn} type="button" className={styles.openPanelBtn} onClick={() => { focusPanelRef.current = true; setShowPanel(true) }} title={filterActive ? 'Graph settings (filters active)' : 'Graph settings'} aria-label={filterActive ? 'Graph settings (filters active)' : 'Graph settings'}>
             <SlidersHorizontal size={16} />
             {filterActive && <span className={styles.filterDot} aria-hidden="true" />}
           </button>

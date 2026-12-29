@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassRow } from '../../../lib/glass/glass'
 import { X, Plus } from 'lucide-react'
 import { open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
@@ -79,7 +80,7 @@ export function FontManager({
       {installed.length > 0 && (
         <ul className={styles.fontList}>
           {installed.map((f) => (
-            <li key={f.id} className={styles.fontRow}>
+            <li ref={glassRow} key={f.id} className={styles.fontRow}>
               <span className={styles.fontName} style={{ fontFamily: `'${cleanFamily(f.family)}'` }}>
                 {f.family}
               </span>

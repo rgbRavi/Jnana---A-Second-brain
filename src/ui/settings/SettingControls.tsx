@@ -142,6 +142,7 @@ export function SettingSelect({
   // Positioned under the trigger; closes on an outside pointerdown, any scroll, or resize.
   const rect = useAnchoredMenu(open, () => setOpen(false), triggerRef, menuRef)
   useGlass(menuRef, 'float', open && !!rect)
+  useGlass(triggerRef, 'control')
 
   // Open: seed the active row (a typeahead match, else the current selection).
   useLayoutEffect(() => {

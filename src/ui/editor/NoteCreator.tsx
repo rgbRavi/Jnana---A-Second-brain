@@ -284,7 +284,7 @@ export function NoteCreator({ onCreate, onUpdate }: Props) {
       </button>
 
       {/* Expanded / fullscreen panel */}
-      <div ref={glassFloat} className={Styles.panel} data-anchor="composer" aria-label="Note composer" onKeyDown={handleKeyDown} inert={!open}>
+      <div ref={glassFloat} data-fx-host className={Styles.panel} data-anchor="composer" aria-label="Note composer" onKeyDown={handleKeyDown} inert={!open}>
         <div className={Styles.header}>
           <div className={Styles.headerRight}>
             <button

@@ -13,7 +13,7 @@
   border: 1px solid var(--border-control); border-radius: 6px;
   padding: 0.25rem 0.65rem; font-size: 0.8125rem; cursor: pointer;
 }
-.btn:hover { background: var(--surface-hover-strong); }
+.btn:hover { background: var(--surface-hover-strong); --fx-fill: var(--surface-hover-strong); }
 .chat {
   display: flex; flex-direction: column; gap: 1px; width: 100%; min-width: 0; text-align: left;
   background: none; border: none; color: var(--text-1); font: inherit; font-size: 0.8125rem;

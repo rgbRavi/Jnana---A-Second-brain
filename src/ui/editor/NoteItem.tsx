@@ -183,7 +183,7 @@ function NoteItemImpl({
         >
           {noteDisplayTitle(note)}
         </button>
-        <div className={Styles.noteCardActions} onClick={(e) => e.stopPropagation()}>
+        <div data-fx-solid className={Styles.noteCardActions} onClick={(e) => e.stopPropagation()}>
           {onTogglePin && (
             <button
               className={`${Styles.noteCardAction} ${pinned ? Styles.noteCardFavOn : ''}`}

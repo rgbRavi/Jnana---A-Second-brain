@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { glassCard } from '../../lib/glass/glass'
+import { glassCard, glassControl } from '../../lib/glass/glass'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { NavLink } from 'react-router-dom'
 import { ArrowDown, Bot, ChevronLeft, Settings, ChevronRight, ChevronDown, FileSearch, GraduationCap, MoreHorizontal, RotateCcw, X } from 'lucide-react'
@@ -1704,7 +1704,7 @@ export function FreeChat({
         </div>
       </div>
       {farFromEnd && (
-        <button type="button" className={styles.jumpToEnd} onClick={jumpToEnd} title="Jump to end" aria-label="Jump to end">
+        <button ref={glassControl} type="button" className={styles.jumpToEnd} onClick={jumpToEnd} title="Jump to end" aria-label="Jump to end">
           <ArrowDown size={16} aria-hidden />
         </button>
       )}

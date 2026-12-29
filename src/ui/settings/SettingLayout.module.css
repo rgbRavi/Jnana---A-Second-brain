@@ -203,7 +203,7 @@ textarea.input { resize: vertical; line-height: 1.45; }
 .default:hover:not(:disabled) { border-color: var(--border-control-hover); background: var(--surface-hover-strong); }
 
 .primary {
-  background: var(--accent);
+  background: var(--accent-fill);
   border: 1px solid var(--accent);
   color: var(--on-accent);
   font-weight: 600;

@@ -6,6 +6,7 @@
   inset: 0;
   overflow-y: auto;
   background: var(--bg);
+  --fx-fill: color-mix(in srgb, var(--solid-bg) 80%, transparent); /* it covers the graph */
   /* Clear the jump search and view toggle (top-left) and the settings panel. */
   padding: 4.5rem var(--space-xl) var(--space-xl);
   z-index: 2;

@@ -726,7 +726,7 @@ export function ChatComposer({
       {menuOpen && (
         <AgentMentionMenu agents={mentionMatches} active={mentionIdx} onPick={(a) => pickAgent(a, boxRef.current!.querySelector('textarea')!)} onClose={() => setMentionDismissed(true)} />
       )}
-      <div ref={boxRef} data-agent-drop className={`${styles.composerBox} ${dropActive ? styles.composerBoxDrop : ''}`}>
+      <div ref={boxRef} data-fx-host data-agent-drop className={`${styles.composerBox} ${dropActive ? styles.composerBoxDrop : ''}`}>
         <div style={{ position: 'relative' }}>
         {chip && <span style={{ position: 'absolute', top: 0, left: 0, display: 'flex', height: '1.38rem', alignItems: 'center' }}><AgentChip ref={chipRef} agent={chip.agent} /></span>}
         <textarea

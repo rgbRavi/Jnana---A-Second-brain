@@ -109,7 +109,7 @@ export function CanvasToolbar({
   const togglePopover = (key: PopoverKey) => setOpenPopover((cur) => (cur === key ? null : key))
 
   return (
-    <div ref={glassFloat} className={styles.toolbar}>
+    <div ref={glassFloat} data-fx-host className={styles.toolbar}>
       <button className={styles.toolBtn} onClick={onUndo} disabled={!canUndo} title={`Undo (${formatChord('mod+z')})`} aria-label="Undo"><Undo2 size={16} /></button>
       <button className={styles.toolBtn} onClick={onRedo} disabled={!canRedo} title={`Redo (${formatChord('mod+shift+z')})`} aria-label="Redo"><Redo2 size={16} /></button>
 

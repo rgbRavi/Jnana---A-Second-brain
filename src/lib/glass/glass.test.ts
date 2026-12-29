@@ -33,13 +33,13 @@ class RO {
 // Lets the observer stubs and jsdom's MutationObserver run.
 const flush = () => vi.advanceTimersByTimeAsync(0)
 
-function surface(kind: 'float' | 'card' | 'row' = 'float', w = 300, h = 200, parent: HTMLElement = document.body) {
+function surface(kind: 'float' | 'control' | 'card' | 'row' = 'float', w = 300, h = 200, parent: HTMLElement = document.body) {
   const el = document.createElement('div')
   let size = { w, h }
   Object.defineProperty(el, 'offsetWidth', { get: () => size.w })
   Object.defineProperty(el, 'offsetHeight', { get: () => size.h })
   parent.appendChild(el)
-  const done = { float: glass.glassFloat, card: glass.glassCard, row: glass.glassRow }[kind](el) as () => void
+  const done = { float: glass.glassFloat, control: glass.glassControl, card: glass.glassCard, row: glass.glassRow }[kind](el) as () => void
   cleanups.push(done)
   return { el, done, size: (nw: number, nh: number) => { size = { w: nw, h: nh }; resize(el) } }
 }
@@ -102,6 +102,7 @@ describe('glass surfaces', () => {
 
   it.each([
     ['floating', 'float', /^blur\(3px\) url/],
+    ['floating', 'control', /^blur\(3px\) url/],
     ['floating', 'card', /^$/],
     ['floating', 'row', /^$/],
     ['blurlass', 'float', /^blur\(3px\) url/],
@@ -128,6 +129,18 @@ describe('glass surfaces', () => {
     await flush()
     expect(bendOf(card.el)).toBe(over)
     expect(filterCount()).toBe(1)
+  })
+
+  it.each(['floating', 'blurlass', 'overklass'])('%s: a menu inside a host bends, inside plain glass it does not', async (level) => {
+    document.documentElement.dataset.glass = level
+    const host = surface('float')
+    host.el.setAttribute('data-fx-host', '')
+    const plain = surface('float')
+    const inHost = surface('float', 100, 80, host.el)
+    const inPlain = surface('float', 100, 80, plain.el)
+    await flush()
+    expect(bendOf(inHost.el)).toMatch(/url/)
+    expect(bendOf(inPlain.el)).toBe('')
   })
 
   it('does not bend glass inside a card or row in Blurlass', async () => {

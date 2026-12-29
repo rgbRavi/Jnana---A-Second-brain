@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassRow } from '../../../../lib/glass/glass'
 import { CircleAlert, CircleCheck, LoaderCircle } from 'lucide-react'
 import styles from '../Dashboard.module.css'
 
@@ -16,7 +17,7 @@ const STATUS_LABEL = { running: 'In progress', done: 'Done', error: 'Failed' }
 export function TaskCard({ label, sublabel, status }: Props) {
   const Icon = ICON[status]
   return (
-    <div className={`${styles.task} ${styles[`task_${status}`]}`}>
+    <div ref={glassRow} className={`${styles.task} ${styles[`task_${status}`]}`}>
       <span className={styles.taskStatus} role="img" aria-label={STATUS_LABEL[status]}>
         <Icon size={16} aria-hidden="true" />
       </span>

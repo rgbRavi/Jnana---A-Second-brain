@@ -234,7 +234,7 @@ export function PresetManager({ onClose, onChanged }: { onClose: () => void; onC
             <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
               <button style={pill} onClick={() => setEditing(null)}>Cancel</button>
               <button
-                style={{ ...pill, background: 'var(--accent)', color: 'var(--on-accent)', borderColor: 'var(--accent)' }}
+                style={{ ...pill, background: 'var(--accent-fill)', color: 'var(--on-accent)', borderColor: 'var(--accent)' }}
                 disabled={!editing.name.trim() || !editing.body.trim()}
                 onClick={save}
               >

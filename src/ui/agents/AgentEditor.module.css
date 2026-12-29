@@ -207,7 +207,7 @@
 }
 
 .primary {
-  background: var(--accent);
+  background: var(--accent-fill);
   border: 1px solid var(--accent);
   color: var(--on-accent);
   font-weight: 600;
