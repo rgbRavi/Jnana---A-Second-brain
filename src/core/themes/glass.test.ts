@@ -17,6 +17,7 @@ describe('glass level', () => {
   it('reads levels, old themes and junk', () => {
     expect(glassLevel(dark)).toBe('off')
     expect(glassLevel({ ...dark, glass: 'floating' })).toBe('floating')
+    expect(glassLevel({ ...dark, glass: 'blurlass' })).toBe('blurlass')
     expect(glassLevel({ ...dark, glassEffects: true })).toBe('overklass')
     expect(glassLevel({ ...dark, glassEffects: false })).toBe('off')
     expect(glassLevel({ ...dark, glass: 'x' as never })).toBe('off')

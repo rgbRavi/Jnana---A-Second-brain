@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Jnana Project
 
 import { memo, useRef, useLayoutEffect, useState } from 'react'
-import { glassCard } from '../../lib/glass/glass'
+import { glassCard, glassRow } from '../../lib/glass/glass'
 import { ContextMenu } from '../ContextMenu'
 import { noteMenuItems } from '../noteMenuItems'
 import { MarkdownLite } from './MarkdownLite'
@@ -126,7 +126,7 @@ function NoteItemImpl({
 
   return (
     <div
-      ref={glassCard}
+      ref={variant === 'compact' ? glassRow : glassCard}
       data-anchor="note"
       data-anchor-key={note.id}
       className={`${Styles.noteCard} ${Styles[variant]} ${selected ? Styles.noteCardSelected : ''}`}

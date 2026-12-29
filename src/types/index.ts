@@ -549,7 +549,7 @@ export interface Plugin {
 export type ThemeBase = 'dark' | 'light'
 
 export type ThemeDensity = 'compact' | 'cozy' | 'comfortable'
-export type GlassLevel = 'off' | 'floating' | 'overklass'
+export type GlassLevel = 'off' | 'floating' | 'blurlass' | 'overklass'
 
 /** Stored CSS custom-property overrides, written onto the root element. */
 export interface ThemeTokens {

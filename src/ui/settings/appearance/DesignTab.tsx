@@ -18,6 +18,7 @@ import styles from './Appearance.module.css'
 const GLASS_OPTIONS: { value: GlassLevel; label: string }[] = [
   { value: 'off', label: 'Off' },
   { value: 'floating', label: 'Floating' },
+  { value: 'blurlass', label: 'Blurlass' },
   { value: 'overklass', label: 'Overklass' },
 ]
 
@@ -85,7 +86,7 @@ export function DesignTab({ api }: { api: UseThemeApi }) {
       <StudioField
         label="Glass"
         htmlFor="glass"
-        hint={`Floating turns menus, sidebars and dialogs into glass. Overklass does it to everything. A wallpaper shows it best.${canBend() ? '' : ' Edges only bend on Windows.'}`}
+        hint={`Floating turns menus, sidebars and dialogs into glass. Blurlass adds cards and stays light. Overklass bends and blurs everything, and wants a fast graphics chip. A wallpaper shows it best.${canBend() ? '' : ' Edges only bend on Windows.'}`}
       >
         <SettingSelect
           id="glass"

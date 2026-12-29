@@ -33,13 +33,13 @@ class RO {
 // Lets the observer stubs and jsdom's MutationObserver run.
 const flush = () => vi.advanceTimersByTimeAsync(0)
 
-function surface(kind: 'float' | 'card' = 'float', w = 300, h = 200, parent: HTMLElement = document.body) {
+function surface(kind: 'float' | 'card' | 'row' = 'float', w = 300, h = 200, parent: HTMLElement = document.body) {
   const el = document.createElement('div')
   let size = { w, h }
   Object.defineProperty(el, 'offsetWidth', { get: () => size.w })
   Object.defineProperty(el, 'offsetHeight', { get: () => size.h })
   parent.appendChild(el)
-  const done = (kind === 'float' ? glass.glassFloat : glass.glassCard)(el) as () => void
+  const done = { float: glass.glassFloat, card: glass.glassCard, row: glass.glassRow }[kind](el) as () => void
   cleanups.push(done)
   return { el, done, size: (nw: number, nh: number) => { size = { w: nw, h: nh }; resize(el) } }
 }
@@ -98,6 +98,47 @@ describe('glass surfaces', () => {
     await flush()
     expect(bendOf(float.el)).not.toBe('')
     expect(bendOf(card.el)).toBe('')
+  })
+
+  it.each([
+    ['floating', 'float', /^blur\(3px\) url/],
+    ['floating', 'card', /^$/],
+    ['floating', 'row', /^$/],
+    ['blurlass', 'float', /^blur\(3px\) url/],
+    ['blurlass', 'card', /^url/],
+    ['blurlass', 'row', /^$/],
+    ['overklass', 'float', /^blur\(3px\) url/],
+    ['overklass', 'card', /^blur\(2px\) url/],
+    ['overklass', 'row', /^blur\(2px\) url/],
+  ] as const)('%s: a %s gets its filter', async (level, kind, expected) => {
+    document.documentElement.dataset.glass = level
+    const s = surface(kind)
+    await flush()
+    expect(bendOf(s.el)).toMatch(expected)
+  })
+
+  it('rewrites a card on a level switch although its size is the same', async () => {
+    const card = surface('card')
+    await flush()
+    const over = bendOf(card.el)
+    document.documentElement.dataset.glass = 'blurlass'
+    await flush()
+    expect(bendOf(card.el)).toMatch(/^url/)
+    document.documentElement.dataset.glass = 'overklass'
+    await flush()
+    expect(bendOf(card.el)).toBe(over)
+    expect(filterCount()).toBe(1)
+  })
+
+  it('does not bend glass inside a card or row in Blurlass', async () => {
+    document.documentElement.dataset.glass = 'blurlass'
+    const card = surface('card')
+    const row = surface('row')
+    const a = surface('float', 100, 80, card.el)
+    const b = surface('float', 100, 80, row.el)
+    await flush()
+    expect(bendOf(a.el)).toBe('')
+    expect(bendOf(b.el)).toBe('')
   })
 
   it('drops every bend when the level goes to off', async () => {

@@ -71,6 +71,10 @@ describe('glass level', () => {
     expect(sanitizeUserTheme({ ...dark, glass: 'nope' })).not.toHaveProperty('glass')
   })
 
+  it('keeps Blurlass', () => {
+    expect(sanitizeUserTheme({ ...dark, glass: 'blurlass' })?.glass).toBe('blurlass')
+  })
+
   it('fingerprints an old-switch theme like its converted form', () => {
     expect(themeFingerprint({ ...dark, glassEffects: true })).toBe(themeFingerprint({ ...dark, glass: 'overklass' }))
   })

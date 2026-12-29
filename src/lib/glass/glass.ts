@@ -8,7 +8,8 @@
 import { useLayoutEffect, type RefObject } from 'react'
 import { bendPixels, canBend, edgeFor, MAP_SCALE } from './bendMap'
 
-type Kind = 'float' | 'card'
+/** `row` is for small dense surfaces, which Blurlass only tints. */
+type Kind = 'float' | 'card' | 'row'
 
 interface Surface {
   kind: Kind
@@ -87,29 +88,35 @@ function update(el: HTMLElement): void {
   const s = surfaces.get(el)
   if (!s || s.timer) return
   const level = document.documentElement.dataset.glass
-  const bends =
-    s.visible &&
-    (level === 'overklass' || (level === 'floating' && s.kind === 'float')) &&
-    // Glass inside glass can't see past its parent.
-    !el.parentElement?.closest(level === 'overklass' ? '[data-fx]' : '[data-fx="float"]')
+  const on =
+    level === 'overklass' ||
+    (level === 'blurlass' && s.kind !== 'row') ||
+    (level === 'floating' && s.kind === 'float')
+  // Glass inside glass can't see past its parent.
+  const bends = s.visible && on && !el.parentElement?.closest(level === 'floating' ? '[data-fx="float"]' : '[data-fx]')
   const w = bends ? el.offsetWidth : 0
   const h = bends ? el.offsetHeight : 0
   if (!w || !h) return release(el, s)
 
   const radius = Math.round(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0)
   const key = `${w}x${h}x${radius}`
-  if (s.key === key) return
-  release(el, s)
-  let f = filters.get(key)
-  if (!f) {
-    const node = buildFilter(`glass-bend-${key}`, w, h, radius)
-    if (!node) return
-    f = { node, users: 0 }
-    filters.set(key, f)
+  if (s.key !== key) {
+    release(el, s)
+    let f = filters.get(key)
+    if (!f) {
+      const node = buildFilter(`glass-bend-${key}`, w, h, radius)
+      if (!node) return
+      f = { node, users: 0 }
+      filters.set(key, f)
+    }
+    f.users++
+    s.key = key
   }
-  f.users++
-  s.key = key
-  el.style.setProperty('--fx-bend', `blur(${s.kind === 'card' ? 2 : 3}px) url(#${f.node.id}) saturate(150%)`)
+  // Written even when the map is unchanged: Blurlass and Overklass share maps
+  // but filter a card differently.
+  const url = `url(#glass-bend-${key})`
+  const bend = level === 'blurlass' && s.kind === 'card' ? url : `blur(${s.kind === 'float' ? 3 : 2}px) ${url} saturate(150%)`
+  el.style.setProperty('--fx-bend', bend)
 }
 
 function onResize(el: HTMLElement): void {
@@ -173,8 +180,10 @@ function register(el: HTMLElement, kind: Kind): () => void {
 
 /** Ref callback for a control that floats (both glass levels). */
 export const glassFloat = (el: HTMLElement | null) => (el ? register(el, 'float') : undefined)
-/** Ref callback for a card or panel (Overklass only). */
+/** Ref callback for a card or panel (Blurlass and Overklass). */
 export const glassCard = (el: HTMLElement | null) => (el ? register(el, 'card') : undefined)
+/** Ref callback for a small dense surface, such as a list row. */
+export const glassRow = (el: HTMLElement | null) => (el ? register(el, 'row') : undefined)
 
 /** For an element that already has a ref. `open` re-registers one that mounts later. */
 export function useGlass(ref: RefObject<HTMLElement | null>, kind: Kind, open?: boolean): void {

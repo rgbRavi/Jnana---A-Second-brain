@@ -134,7 +134,7 @@
   --fx-composer-border: var(--border-strong);
   --fx-composer-shadow: var(--shadow-sm);
 }
-:root:is([data-glass='floating'], [data-glass='overklass']) {
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) {
   --fx-view-bg:
     radial-gradient(circle at 15% 50%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 50%),
     radial-gradient(circle at 85% 30%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 50%),
@@ -153,40 +153,48 @@
   --fx-depth: var(--shadow-md);
 }
 /* A dark wash would read as a border on light themes, so their rim is surface-coloured. */
-:root:is([data-glass='floating'], [data-glass='overklass'])[data-base='light'] {
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass'])[data-base='light'] {
   --fx-rim: inset 0 1px 0 color-mix(in srgb, var(--surface) 90%, transparent), inset 0 -1px 0 color-mix(in srgb, var(--surface) 40%, transparent);
 }
 
 /* Glass surfaces. lib/glass sets data-fx on them and, in Chromium, --fx-bend.
-   A component draws its selection or focus ring here through --fx-ring. */
+   A component draws its selection or focus ring here through --fx-ring, and a
+   hover or selected fill through --fx-fill. */
 @property --fx-bend { syntax: '*'; inherits: false; }
 @property --fx-ring { syntax: '*'; inherits: false; }
+@property --fx-fill { syntax: '*'; inherits: false; }
 
-:root:is([data-glass='floating'], [data-glass='overklass']) [data-fx='float'],
-:root[data-glass='overklass'] [data-fx='card'] {
-  background: color-mix(in srgb, var(--surface) calc(var(--glass-tint) * 100%), transparent);
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) [data-fx='float'],
+:root:is([data-glass='blurlass'], [data-glass='overklass']) :is([data-fx='card'], [data-fx='row']) {
+  background: var(--fx-fill, color-mix(in srgb, var(--surface) calc(var(--glass-tint) * 100%), transparent));
   -webkit-backdrop-filter: blur(10px) saturate(150%);
   backdrop-filter: var(--fx-bend, blur(10px) saturate(150%));
   box-shadow: var(--fx-ring, 0 0 transparent), var(--fx-rim), var(--fx-depth);
 }
+/* Blurlass rows are many and small: tint and rim only. */
+:root[data-glass='blurlass'] [data-fx='row'] {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 /* Glass inside glass: no second blur or bend. The tint is high because a menu
    inside a panel can hang over page content. */
-:root:is([data-glass='floating'], [data-glass='overklass']) [data-fx='float'] [data-fx='float'],
-:root[data-glass='overklass'] [data-fx] [data-fx] {
-  background: color-mix(in srgb, var(--surface) 96%, transparent);
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) [data-fx='float'] [data-fx='float'],
+:root:is([data-glass='blurlass'], [data-glass='overklass']) [data-fx] [data-fx] {
+  background: var(--fx-fill, color-mix(in srgb, var(--surface) 96%, transparent));
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 /* A blurred or still-fading overlay would cut its dialog off from the page.
    !important because an overlay may animate its blur. */
-:root:is([data-glass='floating'], [data-glass='overklass']) [data-fx-overlay] {
+:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) [data-fx-overlay] {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
   animation-fill-mode: backwards;
 }
 @media (prefers-reduced-transparency: reduce) {
-  :root:is([data-glass='floating'], [data-glass='overklass']) :is([data-fx='float'], [data-fx='card']) {
-    background: var(--surface) !important;
+  :root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) :is([data-fx='float'], [data-fx='card'], [data-fx='row']) {
+    /* The fill is layered over the solid surface, so hover and selection still show. */
+    background: linear-gradient(var(--fx-fill, transparent) 0 0), var(--surface) !important;
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
   }

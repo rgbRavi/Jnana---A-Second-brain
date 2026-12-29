@@ -6,7 +6,7 @@ import type { GlassLevel, Theme } from '../../types'
 /** The one place a theme's glass level is read: themes saved before the levels
  *  carry `glassEffects: true`, which means Overklass. */
 export function glassLevel(theme: Theme): GlassLevel {
-  if (theme.glass === 'floating' || theme.glass === 'overklass') return theme.glass
+  if (theme.glass === 'floating' || theme.glass === 'blurlass' || theme.glass === 'overklass') return theme.glass
   return theme.glassEffects === true ? 'overklass' : 'off'
 }
 

@@ -22,6 +22,8 @@
   background-color: var(--surface-hover); 
   transform: translateY(-2px);
   box-shadow: var(--shadow-md);
+  /* On glass the fill above is overridden; this one shows instead. */
+  --fx-fill: color-mix(in srgb, var(--surface-hover) calc(var(--glass-tint) * 100% + 25%), transparent);
 }
 
 /* Part of a multi-selection (Ctrl/Cmd-click). Ring rather than a fill, so the
@@ -31,6 +33,7 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent), var(--shadow-md);
   --fx-ring: 0 0 0 1px var(--accent);
+  --fx-fill: color-mix(in srgb, var(--accent) 22%, color-mix(in srgb, var(--surface) calc(var(--glass-tint) * 100%), transparent));
   background: var(--surface-selected);
 }
 

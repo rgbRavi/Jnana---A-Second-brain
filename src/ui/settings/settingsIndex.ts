@@ -62,7 +62,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { label: 'Accent colour', tab: 'appearance', where: 'Theme Studio → Design', anchor: 'theme-design', keywords: 'accent color highlight brand' },
   { label: 'Corner radius', tab: 'appearance', where: 'Theme Studio → Design', anchor: 'theme-design', keywords: 'rounded corners radius' },
   { label: 'Density', tab: 'appearance', where: 'Theme Studio → Design', anchor: 'theme-design', keywords: 'compact spacing comfortable' },
-  { label: 'Glass', tab: 'appearance', where: 'Theme Studio → Design', anchor: 'theme-design', keywords: 'blur transparency floating overklass liquid' },
+  { label: 'Glass', tab: 'appearance', where: 'Theme Studio → Design', anchor: 'theme-design', keywords: 'blur transparency floating blurlass overklass liquid' },
   { label: 'Wallpaper', tab: 'appearance', where: 'Theme Studio → Design', anchor: 'theme-design', keywords: 'background image dim blur' },
   { label: 'Fonts', tab: 'appearance', where: 'Theme Studio → Design', anchor: 'theme-design', keywords: 'font typeface interface reading monospace code' },
   { label: 'Reading scale', tab: 'appearance', where: 'Theme Studio → Design', anchor: 'theme-design', keywords: 'text size zoom bigger smaller' },
