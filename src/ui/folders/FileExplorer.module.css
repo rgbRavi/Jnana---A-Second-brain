@@ -150,3 +150,6 @@
 :global(:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass'])) .float { opacity: 1; box-shadow: none; }
 :global(:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass'])) .float > * { opacity: 0; transition: opacity var(--dur-base) var(--motion-ease); }
 :global(:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass'])) .floatOpen > * { opacity: 1; }
+:global(:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass'])) .edge { background: transparent; }
+/* It lies over page text, so it needs a denser tint than a docked panel. */
+.float > * { --fx-fill: color-mix(in srgb, var(--surface) calc(var(--glass-tint) * 100% + 40%), transparent); }

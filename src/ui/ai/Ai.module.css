@@ -1532,7 +1532,12 @@
 }
 /* Shadow only when open — closed, it would bleed in from the edge. */
 :global(:root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass'])) .historyFloat:not(.historyFloatOpen) { box-shadow: none; }
-.historyFloatOpen { transform: none; pointer-events: auto; box-shadow: var(--shadow-lg); }
+.historyFloatOpen {
+  transform: none;
+  pointer-events: auto;
+  box-shadow: var(--shadow-lg);
+  --fx-fill: color-mix(in srgb, var(--surface) calc(var(--glass-tint) * 100% + 40%), transparent);
+}
 
 /* Inline link-styled button inside the mode-line hint (opens a toolbar menu). */
 .modeLineLink {
