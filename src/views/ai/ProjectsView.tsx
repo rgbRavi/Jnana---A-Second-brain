@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassCard } from '../../lib/glass/glass'
 import { useEffect, useState, useMemo } from 'react'
 import { ArrowLeft, FileUp, Plus, Trash2, X, FolderKanban, MessageSquarePlus } from 'lucide-react'
 import { showConfirmDialog } from '../../lib/dialog'
@@ -236,7 +237,7 @@ export function ProjectsView() {
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.5rem' }}>
           {projects.map((p) => (
-            <div key={p.id} className={styles.card}>
+            <div ref={glassCard} key={p.id} className={styles.card}>
               <button type="button" className={styles.cardMain} onClick={() => openProject(p)}>
                 <h3 className={styles.cardTitle}>{p.name}</h3>
                 <p className={styles.cardDesc}>{p.description || 'No description provided.'}</p>
@@ -363,7 +364,7 @@ export function ProjectsView() {
           </div>
 
           <div style={{ marginTop: 'auto' }}>
-            <button type="button" className={styles.newChat} onClick={startNewChatInProject}>
+            <button ref={glassCard} type="button" className={styles.newChat} onClick={startNewChatInProject}>
               <MessageSquarePlus size={20} color="var(--accent)" /> Start New Chat
             </button>
           </div>

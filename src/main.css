@@ -124,6 +124,7 @@
    included. Off (default) = solid, calm surfaces. */
 :root {
   --fx-view-bg: var(--bg);
+  --fx-panel-bg: color-mix(in srgb, var(--surface) var(--fx-alpha-light), transparent);
   --fx-blur: none;
   --fx-blur-strong: none;
   --fx-alpha-glass: 100%;  /* composer, "start chat" */
@@ -135,13 +136,16 @@
   --fx-composer-shadow: var(--shadow-sm);
 }
 :root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass']) {
-  --fx-view-bg:
+  --fx-view-bg: transparent;
+  --fx-panel-bg: transparent;
+  --fx-backdrop:
     radial-gradient(circle at 15% 50%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 50%),
     radial-gradient(circle at 85% 30%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 50%),
     radial-gradient(circle at 50% 100%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 60%),
     var(--bg);
-  --fx-blur: blur(8px);
-  --fx-blur-strong: blur(24px) saturate(150%);
+  /* The surfaces that used these are glass now; a second blur would sit inside it. */
+  --fx-blur: none;
+  --fx-blur-strong: none;
   --fx-alpha-glass: 35%;
   --fx-alpha-soft: 70%;
   --fx-alpha-light: 90%;
@@ -151,6 +155,11 @@
   --fx-composer-shadow: 0 12px 36px rgba(0, 0, 0, 0.3), inset 0 1px 1px color-mix(in srgb, var(--text-1) 15%, transparent);
   --fx-rim: inset 0 1px 0 rgba(var(--wash-rgb), 0.22), inset 0 -1px 0 rgba(var(--wash-rgb), 0.06);
   --fx-depth: var(--shadow-md);
+}
+/* Cards are solid in Floating, so the old translucent AI fills would have no blur behind them. */
+:root[data-glass='floating'] {
+  --fx-alpha-glass: 100%;
+  --fx-alpha-soft: 100%;
 }
 /* A dark wash would read as a border on light themes, so their rim is surface-coloured. */
 :root:is([data-glass='floating'], [data-glass='blurlass'], [data-glass='overklass'])[data-base='light'] {

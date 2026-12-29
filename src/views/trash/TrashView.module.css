@@ -147,4 +147,6 @@
 .rowSelected {
   border-color: var(--accent);
   background: var(--surface-selected);
+  --fx-ring: 0 0 0 1px var(--accent);
+  --fx-fill: color-mix(in srgb, var(--accent) 22%, color-mix(in srgb, var(--surface) calc(var(--glass-tint) * 100%), transparent));
 }

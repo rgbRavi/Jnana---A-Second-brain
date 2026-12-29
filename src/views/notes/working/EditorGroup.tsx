@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassCard } from '../../../lib/glass/glass'
 import type { GroupNode } from './layout'
 import { setWorkingActiveGroup } from './useWorkingLayout'
 import { useTabDrag } from './tabDrag'
@@ -28,7 +29,7 @@ export function EditorGroup({
   const dropSide = isDropTarget ? drag?.target?.side : undefined
 
   return (
-    <div
+    <div ref={glassCard}
       data-group-id={group.id}
       className={`${Styles.group} ${isDropTarget && !dropSide ? Styles.groupDropTarget : ''}`}
       onPointerDownCapture={(e) => {

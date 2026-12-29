@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassCard } from '../../../../lib/glass/glass'
 import { useId, type ReactNode } from 'react'
 import { ChevronDown, GripVertical } from 'lucide-react'
 import styles from '../Dashboard.module.css'
@@ -20,7 +21,7 @@ export function DashboardCard({ title, collapsed, onToggleCollapse, children }: 
   const titleId = useId()
   const helpId = useId()
   return (
-    <section className={styles.card} aria-labelledby={titleId}>
+    <section ref={glassCard} className={styles.card} aria-labelledby={titleId}>
       <header className={styles.cardHeader}>
         <div className={styles.cardHeaderLeft}>
           <button

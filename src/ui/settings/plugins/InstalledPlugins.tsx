@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassCard } from '../../../lib/glass/glass'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { ShieldCheck, ChevronRight, ExternalLink, Palette, Search, X } from 'lucide-react'
@@ -72,7 +73,7 @@ function OrphanStorage({ rows, onClear }: { rows: PluginStorageOwner[]; onClear:
   if (rows.length === 0) return null
   const total = rows.reduce((n, r) => n + r.bytes, 0)
   return (
-    <div className={Styles.card}>
+    <div ref={glassCard} className={Styles.card}>
       <div className={Styles.cardMain}>
         <div className={Styles.cardHead}>
           <h4 className={Styles.cardName}>Leftover plugin data</h4>
@@ -417,7 +418,7 @@ export function InstalledPlugins() {
         const u = usage[row.id]
 
         return (
-          <div key={`${row.sourceLabel === 'Built-in' ? 'b' : 'i'}:${row.id}`} className={Styles.card}>
+          <div ref={glassCard} key={`${row.sourceLabel === 'Built-in' ? 'b' : 'i'}:${row.id}`} className={Styles.card}>
             <div className={Styles.cardMain}>
               <div className={Styles.cardHead}>
                 <h4 className={Styles.cardName}>{row.name}</h4>

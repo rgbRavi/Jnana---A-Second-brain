@@ -8,6 +8,7 @@
 // (The panel *title* is rendered once by the Settings shell — panels don't
 // repeat it.)
 
+import { glassCard } from '../../lib/glass/glass'
 import { useId, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { Info, Loader2 } from 'lucide-react'
 import styles from './SettingLayout.module.css'
@@ -100,7 +101,7 @@ export const settingAnchor = (title: string) =>
 /** A titled group of fields inside a panel. */
 export function SettingSection({ title, intro, children }: { title: ReactNode; intro?: ReactNode; children: ReactNode }) {
   return (
-    <section
+    <section ref={glassCard}
       className={styles.section}
       data-setting-anchor={typeof title === 'string' ? settingAnchor(title) : undefined}
       tabIndex={-1}
