@@ -1,7 +1,7 @@
 # Custom Font Install System — Design
 
 **Date:** 2026-07-20
-**Status:** Approved (design), pending implementation plan
+**Status:** Built
 **Branch context:** builds on the completed design-token refactor (fonts are now resolved from a
 catalog into `--font-body/mono/reading` in [apply.ts](../../../src/core/themes/apply.ts) `resolveVars`,
 and Theme Studio's Design tab has a Fonts picker per role).
