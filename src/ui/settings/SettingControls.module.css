@@ -23,7 +23,7 @@
 .selectTrigger:hover {
   border-color: var(--border-control-hover);
   background: var(--surface-hover-strong);
-  --fx-fill: color-mix(in srgb, var(--surface-hover) calc(var(--glass-tint) * 100% + 25%), transparent);
+  --fx-fill: color-mix(in srgb, var(--solid-surface-hover) calc(var(--glass-tint) * 100% + 25%), transparent);
 }
 .selectTrigger:focus-visible {
   outline: 2px solid var(--accent);

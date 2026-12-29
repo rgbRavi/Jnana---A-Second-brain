@@ -198,7 +198,7 @@
 }
 
 .applyBtn {
-  background: var(--accent);
+  background: var(--accent-fill);
   border: none;
   color: var(--on-accent);
   border-radius: var(--radius-sm);

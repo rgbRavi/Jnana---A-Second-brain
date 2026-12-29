@@ -3,6 +3,7 @@
 
 // Right-rail "Agents" panel: manage agents and form-made tools, and reopen the chats that ran an agent.
 
+import { glassControl } from '../../lib/glass/glass'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { ArrowUpDown, ChevronDown, ChevronRight, Pin, Wrench } from 'lucide-react'
 import { useAgents } from '../../hooks/useAgents'
@@ -322,8 +323,8 @@ export function AgentsPanel() {
   return (
     <div className={styles.panel}>
       <div className={styles.actions}>
-        <button className={styles.btn} onMouseDown={keepFocus} onClick={() => openAgentEditor()}>New agent</button>
-        <button className={styles.btn} onMouseDown={keepFocus} onClick={() => fileRef.current?.click()}>Import</button>
+        <button ref={glassControl} className={styles.btn} onMouseDown={keepFocus} onClick={() => openAgentEditor()}>New agent</button>
+        <button ref={glassControl} className={styles.btn} onMouseDown={keepFocus} onClick={() => fileRef.current?.click()}>Import</button>
         <input
           ref={fileRef}
           type="file"
@@ -387,8 +388,8 @@ export function AgentsPanel() {
       </Section>
       <Section title="My tools" open={toolsOpen} onToggle={() => setToolsOpen(!toolsOpen)}>
         <div className={styles.actions}>
-          <button className={styles.btn} onMouseDown={keepFocus} onClick={() => openToolEditor()}>New tool</button>
-          <button className={styles.btn} onMouseDown={keepFocus} onClick={() => toolFileRef.current?.click()} title="Import a tool from a file" aria-label="Import tool">Import</button>
+          <button ref={glassControl} className={styles.btn} onMouseDown={keepFocus} onClick={() => openToolEditor()}>New tool</button>
+          <button ref={glassControl} className={styles.btn} onMouseDown={keepFocus} onClick={() => toolFileRef.current?.click()} title="Import a tool from a file" aria-label="Import tool">Import</button>
           <input
             ref={toolFileRef}
             type="file"

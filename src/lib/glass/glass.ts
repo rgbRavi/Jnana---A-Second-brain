@@ -8,8 +8,9 @@
 import { useLayoutEffect, type RefObject } from 'react'
 import { bendPixels, canBend, edgeFor, MAP_SCALE } from './bendMap'
 
-/** `row` is for small dense surfaces, which Blurlass only tints. */
-type Kind = 'float' | 'card' | 'row'
+/** `row` is for small dense surfaces, which Blurlass only tints. `control` is a button or
+ *  input: glass at every level like `float`, but see-through when it sits on other glass. */
+type Kind = 'float' | 'control' | 'card' | 'row'
 
 interface Surface {
   kind: Kind
@@ -91,9 +92,9 @@ function update(el: HTMLElement): void {
   const on =
     level === 'overklass' ||
     (level === 'blurlass' && s.kind !== 'row') ||
-    (level === 'floating' && s.kind === 'float')
-  // Glass inside glass can't see past its parent.
-  const bends = s.visible && on && !el.parentElement?.closest(level === 'floating' ? '[data-fx="float"]' : '[data-fx]')
+    (level === 'floating' && (s.kind === 'float' || s.kind === 'control'))
+  // Glass inside glass can't see past its parent, unless the parent is a host (see main.css).
+  const bends = s.visible && on && !el.parentElement?.closest(`${level === 'floating' ? '[data-fx="float"]' : '[data-fx]'}:not([data-fx-host])`)
   const w = bends ? el.offsetWidth : 0
   const h = bends ? el.offsetHeight : 0
   if (!w || !h) return release(el, s)
@@ -115,7 +116,7 @@ function update(el: HTMLElement): void {
   // Written even when the map is unchanged: Blurlass and Overklass share maps
   // but filter a card differently.
   const url = `url(#glass-bend-${key})`
-  const bend = level === 'blurlass' && s.kind === 'card' ? url : `blur(${s.kind === 'float' ? 3 : 2}px) ${url} saturate(150%)`
+  const bend = level === 'blurlass' && s.kind === 'card' ? url : `blur(${s.kind === 'float' || s.kind === 'control' ? 3 : 2}px) ${url} saturate(150%)`
   el.style.setProperty('--fx-bend', bend)
 }
 
@@ -180,6 +181,8 @@ function register(el: HTMLElement, kind: Kind): () => void {
 
 /** Ref callback for a control that floats (both glass levels). */
 export const glassFloat = (el: HTMLElement | null) => (el ? register(el, 'float') : undefined)
+/** Ref callback for a button or input (every glass level). */
+export const glassControl = (el: HTMLElement | null) => (el ? register(el, 'control') : undefined)
 /** Ref callback for a card or panel (Blurlass and Overklass). */
 export const glassCard = (el: HTMLElement | null) => (el ? register(el, 'card') : undefined)
 /** Ref callback for a small dense surface, such as a list row. */

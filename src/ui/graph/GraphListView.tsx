@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassFloat } from '../../lib/glass/glass'
 import { noteDisplayTitle } from '../../lib/noteTypes'
 import { useId, useMemo, useState, type ReactNode } from 'react'
 import { ChevronRight, MoreHorizontal } from 'lucide-react'
@@ -112,7 +113,7 @@ export function GraphListView({
   }
 
   return (
-    <div className={styles.root}>
+    <div ref={glassFloat} className={styles.root}>
       {header}
       <ul className={styles.list} aria-label="Notes">
         {notes.map((n) => {

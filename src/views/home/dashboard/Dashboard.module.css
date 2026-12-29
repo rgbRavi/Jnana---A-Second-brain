@@ -115,6 +115,7 @@
 }
 .layoutItem:hover {
   background: var(--surface-hover);
+  --fx-fill: var(--surface-hover);
 }
 .layoutItemActive {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
@@ -180,6 +181,7 @@
 }
 .layoutSaveAs:hover {
   background: var(--surface-hover);
+  --fx-fill: var(--surface-hover);
 }
 
 /* ── Draggable / resizable grid (custom DashboardGrid) ───────────────────── */
@@ -320,7 +322,7 @@
 }
 .resumeBtn {
   flex-shrink: 0;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   border: none;
   border-radius: var(--radius-md);
@@ -468,6 +470,7 @@
 .dragHandle:hover {
   color: var(--text-2);
   background: var(--surface-hover);
+  --fx-fill: var(--surface-hover);
 }
 .dragHandle:active {
   cursor: grabbing;
@@ -614,6 +617,7 @@
 .quickAction:hover {
   border-color: var(--accent);
   background: var(--surface-hover);
+  --fx-fill: var(--surface-hover);
 }
 
 /* ── Daily summary ───────────────────────────────────────────────────────── */
@@ -654,6 +658,7 @@
 .learnCard:hover {
   border-color: var(--accent);
   background: var(--surface-hover);
+  --fx-fill: var(--surface-hover);
 }
 .learnTitle {
   font-size: 0.875rem;
@@ -713,6 +718,7 @@
 .favCard:hover {
   border-color: var(--border-hover);
   background: var(--surface-hover);
+  --fx-fill: var(--surface-hover);
 }
 .favStar {
   color: var(--star);
@@ -769,6 +775,7 @@
 }
 .insight:hover {
   background: var(--surface-hover);
+  --fx-fill: var(--surface-hover);
 }
 .insightIcon {
   display: inline-flex;
@@ -873,6 +880,7 @@
 .project:hover {
   border-color: var(--border-hover);
   background: var(--surface-hover);
+  --fx-fill: var(--surface-hover);
 }
 .projectDot {
   width: 12px;
@@ -1128,6 +1136,7 @@
 }
 .customizeRow:hover {
   background: var(--surface-hover);
+  --fx-fill: var(--surface-hover);
 }
 .customizeFooter {
   display: flex;
@@ -1207,6 +1216,7 @@
 
 .viewRow:hover {
   background: var(--surface-hover);
+  --fx-fill: var(--surface-hover);
 }
 
 .viewTitle,

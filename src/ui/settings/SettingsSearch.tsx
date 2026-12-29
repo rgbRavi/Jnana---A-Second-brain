@@ -3,6 +3,7 @@
 
 // Settings shell header: find any setting by name and jump to it. `/` or Ctrl/⌘+F focuses it.
 
+import { glassFloat, useGlass } from '../../lib/glass/glass'
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { CornerDownLeft, Search } from 'lucide-react'
@@ -22,6 +23,7 @@ export function SettingsSearch() {
   const location = useLocation()
   const id = useId()
   const inputRef = useRef<HTMLInputElement>(null)
+  useGlass(inputRef, 'control')
   const listId = `${id}-results`
   const results = useMemo(() => searchSettings(query, { showDev: showDeveloperOptions }), [query, showDeveloperOptions])
   const open = query.trim().length > 0
@@ -97,7 +99,7 @@ export function SettingsSearch() {
       </div>
 
       {open && (
-        <ul id={listId} role="listbox" aria-label="Matching settings" className={styles.results}>
+        <ul ref={glassFloat} id={listId} role="listbox" aria-label="Matching settings" className={styles.results}>
           {results.length === 0 ? (
             <li className={styles.empty} role="presentation">
               No settings match “{shortEcho(query.trim())}”. Try a broader word, like “theme”, “backup” or “AI”.

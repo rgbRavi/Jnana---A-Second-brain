@@ -1185,6 +1185,7 @@ export const LiveEditor = forwardRef<LiveEditorHandle, Props>(function LiveEdito
     <>
       <div
         ref={hostRef}
+        data-fx-solid
         className={`${styles.host} ${dropActive ? styles.dropActive : ''} ${className ?? ''}`}
       />
       {dropBar && (

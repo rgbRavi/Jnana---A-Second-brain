@@ -30,6 +30,7 @@ export function EditorGroup({
 
   return (
     <div ref={glassCard}
+      data-fx-host
       data-group-id={group.id}
       className={`${Styles.group} ${isDropTarget && !dropSide ? Styles.groupDropTarget : ''}`}
       onPointerDownCapture={(e) => {

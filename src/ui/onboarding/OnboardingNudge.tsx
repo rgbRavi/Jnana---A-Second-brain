@@ -5,6 +5,7 @@
 // (see core/onboarding/gate). Not a toast — a toast self-dismisses, and this
 // needs to stay put for the boot.
 
+import { glassFloat } from '../../lib/glass/glass'
 import { X } from 'lucide-react'
 import { decideGate } from '../../core/onboarding/gate'
 import { dismissNudge, openOnboarding, useOnboardingState } from '../../hooks/useOnboarding'
@@ -15,7 +16,7 @@ export function OnboardingNudge() {
   if (decideGate(state) !== 'nudge') return null
 
   return (
-    <div className={styles.nudge} role="status">
+    <div ref={glassFloat} className={styles.nudge} role="status">
       <span>New to Jnana? The two-minute tour covers capture, links and where things live.</span>
       <div className={styles.nudgeActions}>
         <button type="button" className={styles.secondaryBtn} onClick={openOnboarding}>

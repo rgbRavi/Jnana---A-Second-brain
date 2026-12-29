@@ -559,5 +559,5 @@
 .autoSlotOpen > .sidebar {
   box-shadow: var(--shadow-lg);
   /* On glass: it lies over page text, so it needs a denser tint than the docked rail. */
-  --fx-fill: color-mix(in srgb, var(--surface) calc(var(--glass-tint) * 100% + 40%), transparent);
+  --fx-fill: color-mix(in srgb, var(--solid-surface) calc(var(--glass-tint) * 100% + 40%), transparent);
 }

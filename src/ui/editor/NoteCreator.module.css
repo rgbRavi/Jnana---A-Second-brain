@@ -54,6 +54,8 @@
 
 /* ── Expanded / fullscreen panel ── */
 .panel {
+  /* On glass: it opens over page text. */
+  --fx-fill: color-mix(in srgb, var(--solid-surface) calc(var(--glass-tint) * 100% + 35%), transparent);
   position: absolute;
   left: 1.25rem;
   right: 1.25rem;
@@ -97,7 +99,7 @@
   transform: translateY(0);
   opacity: 1;
   background: var(--surface); /* Keep it solid when fullscreen for performance/readability */
-  --fx-fill: var(--surface);
+  --fx-fill: var(--solid-surface);
 }
 
 /* ── Header row ── */
@@ -340,7 +342,7 @@
 }
 
 .save {
-  background: linear-gradient(135deg, var(--accent-hover) 0%, var(--accent) 100%);
+  background: linear-gradient(135deg, var(--accent-hover) 0%, var(--accent-fill) 100%);
   color: var(--on-accent);
   border: 1px solid rgba(var(--wash-rgb), 0.2);
   border-radius: 999px;

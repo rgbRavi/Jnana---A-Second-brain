@@ -73,7 +73,7 @@
 .btnPrimary {
   appearance: none;
   border: none;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   border-radius: var(--radius-sm);
   padding: 0.55rem 1.1rem;
@@ -346,7 +346,7 @@
   white-space: pre-wrap;
   word-break: break-word;
   box-shadow: var(--shadow-sm);
-  --fx-fill: color-mix(in srgb, var(--accent) 20%, color-mix(in srgb, var(--surface) calc(var(--glass-tint) * 100%), transparent));
+  --fx-fill: color-mix(in srgb, var(--accent) 20%, color-mix(in srgb, var(--solid-surface) calc(var(--glass-tint) * 100%), transparent));
 }
 
 .chatA {
@@ -829,6 +829,8 @@
 .cMenu { position: relative; display: inline-flex; }
 
 .cPop {
+  /* On glass: it opens over the text of the message box. */
+  --fx-fill: color-mix(in srgb, var(--solid-surface) calc(var(--glass-tint) * 100% + 35%), transparent);
   position: absolute;
   bottom: calc(100% + 8px);
   left: 0;
@@ -1183,6 +1185,7 @@
 
 /* ── Composer box — solid surface, accent ring while typing ─────────────── */
 .composerBox {
+  position: relative; /* holds its glass layer (data-fx-host) */
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
@@ -1292,7 +1295,7 @@
 .starter:hover:not(:disabled) {
   background: var(--surface-hover);
   border-color: var(--border-strong);
-  --fx-fill: color-mix(in srgb, var(--surface-hover) calc(var(--glass-tint) * 100% + 25%), transparent);
+  --fx-fill: color-mix(in srgb, var(--solid-surface-hover) calc(var(--glass-tint) * 100% + 25%), transparent);
 }
 .starter svg {
   flex: none;
@@ -1374,7 +1377,7 @@
   border-color: var(--accent);
   border-style: dashed;
   background: color-mix(in srgb, var(--accent) 8%, var(--surface));
-  --fx-fill: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  --fx-fill: color-mix(in srgb, var(--accent) 8%, var(--solid-surface));
 }
 
 /* ── Reasoning ("thinking") above a reply ── */
@@ -1536,7 +1539,7 @@
   transform: none;
   pointer-events: auto;
   box-shadow: var(--shadow-lg);
-  --fx-fill: color-mix(in srgb, var(--surface) calc(var(--glass-tint) * 100% + 40%), transparent);
+  --fx-fill: color-mix(in srgb, var(--solid-surface) calc(var(--glass-tint) * 100% + 40%), transparent);
 }
 
 /* Inline link-styled button inside the mode-line hint (opens a toolbar menu). */
@@ -1629,6 +1632,7 @@
 
 .jumpToEnd:hover {
   background: var(--surface-hover-strong);
+  --fx-fill: var(--surface-hover-strong);
   border-color: var(--border-hover);
 }
 

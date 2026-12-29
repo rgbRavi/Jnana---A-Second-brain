@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
-import { glassFloat } from '../../../lib/glass/glass'
+import { glassControl, glassFloat } from '../../../lib/glass/glass'
 import { useEffect, useRef, useState } from 'react'
 import { useEscapeKey } from '../../../hooks/useEscapeKey'
 import { Check, ChevronDown, Pencil, Plus, X } from 'lucide-react'
@@ -59,6 +59,7 @@ export function LayoutSwitcher() {
     <div className={styles.layoutSwitch} ref={wrapRef}>
       <button
         type="button"
+        ref={glassControl}
         className={styles.layoutBtn}
         title="Layouts"
         aria-label={`Layouts: ${active?.name ?? 'Layout'}`}

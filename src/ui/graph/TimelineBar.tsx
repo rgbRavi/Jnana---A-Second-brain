@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { useGlass } from '../../lib/glass/glass'
 import { useEffect, useRef, useState } from 'react'
 import { Pause, Play, X } from 'lucide-react'
 import { SettingSlider } from '../settings/SettingControls'
@@ -65,6 +66,8 @@ export function TimelineBar({ count, step, at, shown, total, onChange, onClose, 
 
   const labelText = at === null ? 'No notes yet' : `${fmt(at)} · ${shown} of ${total} notes`
   const speedTitle = `Playback speed: ${speed}×, click to change`
+
+  useGlass(barRef, 'float')
 
   return (
     <div ref={barRef} className={`${styles.bar} ${className ?? ''}`} role="group" aria-label="Timeline">

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Jnana Project
 
+import { glassRow } from '../../../../lib/glass/glass'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import ForceGraph2D, { type ForceGraphMethods } from 'react-force-graph-2d'
 import styles from '../Dashboard.module.css'
@@ -144,7 +145,7 @@ export function GraphPreviewCard({ nodes, links, stats, onOpen }: Props) {
 
 function GraphStat({ n, label }: { n: number; label: string }) {
   return (
-    <div className={styles.graphStat}>
+    <div ref={glassRow} className={styles.graphStat}>
       <span className={styles.graphStatVal}>{n}</span>
       <span className={styles.graphStatLabel}>{label}</span>
     </div>

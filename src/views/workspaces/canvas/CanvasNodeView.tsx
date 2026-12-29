@@ -71,6 +71,7 @@ function CanvasNodeViewInner({ node, selected, scale, note, onOpenNote, onChange
     <div
       data-node-id={node.id}
       data-drag={!isNote && !(isText && editing) ? true : undefined}
+      data-fx-solid
       className={`${styles.node} ${selected ? styles.nodeSelected : ''}`}
       style={{
         left: node.x, top: node.y, width: node.width, height: node.height,

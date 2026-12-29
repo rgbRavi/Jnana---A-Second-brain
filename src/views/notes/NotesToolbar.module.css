@@ -104,7 +104,7 @@
   color: var(--text-1);
   border-color: var(--border-control-hover);
   background: var(--surface-hover-strong);
-  --fx-fill: color-mix(in srgb, var(--surface-hover) calc(var(--glass-tint) * 100% + 25%), transparent);
+  --fx-fill: color-mix(in srgb, var(--solid-surface-hover) calc(var(--glass-tint) * 100% + 25%), transparent);
 }
 
 .toolBtnActive {
@@ -173,7 +173,7 @@
   gap: 0.4rem;
   height: 2rem;
   box-sizing: border-box;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   border: 1px solid transparent;
   font-size: 0.875rem;

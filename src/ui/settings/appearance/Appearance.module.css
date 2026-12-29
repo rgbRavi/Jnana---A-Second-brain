@@ -166,7 +166,7 @@
   /* --dur-base is scaled by --motion-scale, so reduced motion makes this instant. */
   transition: border-color var(--dur-base) var(--motion-ease), background var(--dur-base) var(--motion-ease);
 }
-.presetCard:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+.presetCard:hover { border-color: var(--border-strong); background: var(--surface-hover); --fx-fill: var(--surface-hover); }
 
 .presetCardActive,
 .presetCardActive:hover {
