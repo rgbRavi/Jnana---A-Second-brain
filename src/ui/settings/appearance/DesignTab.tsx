@@ -5,13 +5,20 @@ import { ACCENT_SWATCHES, FONTS, READING_SCALE_MAX, READING_SCALE_MIN, READING_S
 import { deriveAccent } from '../../../core/themes/apply'
 import type { UseThemeApi } from '../../../hooks/useTheme'
 import { useInstalledFonts } from '../../../hooks/useInstalledFonts'
-import type { ThemeFonts } from '../../../types'
+import type { GlassLevel, ThemeFonts } from '../../../types'
+import { glassLevel } from '../../../core/themes/glass'
 import { ColorField, SegmentedField, SliderField, StudioField } from './controls'
-import { SettingSection } from '../SettingLayout'
-import { SettingSelect, SettingToggle, type SelectOption, type SelectGroup } from '../SettingControls'
+import { hintId, SettingSection } from '../SettingLayout'
+import { SettingSelect, type SelectOption, type SelectGroup } from '../SettingControls'
 import { FontManager } from './FontManager'
 import { WallpaperField } from './WallpaperField'
 import styles from './Appearance.module.css'
+
+const GLASS_OPTIONS: { value: GlassLevel; label: string }[] = [
+  { value: 'off', label: 'Off' },
+  { value: 'floating', label: 'Floating' },
+  { value: 'overklass', label: 'Overklass' },
+]
 
 const FONT_ROLES: { role: keyof ThemeFonts; label: string }[] = [
   { role: 'body', label: 'Interface' },
@@ -20,7 +27,7 @@ const FONT_ROLES: { role: keyof ThemeFonts; label: string }[] = [
 ]
 
 export function DesignTab({ api }: { api: UseThemeApi }) {
-  const { theme, setToken, setBase, setRadius, setGlassEffects, patch, setFont } = api
+  const { theme, setToken, setBase, setRadius, setGlass, patch, setFont } = api
   const { fonts: installed, installing, install, remove } = useInstalledFonts()
   const accent = theme.tokens['--accent']
   const derived = deriveAccent(accent, theme.base)
@@ -74,12 +81,20 @@ export function DesignTab({ api }: { api: UseThemeApi }) {
         onChange={setRadius}
       />
 
-      <SettingToggle
-        checked={!!theme.glassEffects}
-        onChange={setGlassEffects}
-        label="Glass & gradient effects"
-        hint="Frosted, translucent panels and a soft accent gradient behind the AI view. Off keeps surfaces solid and calm."
-      />
+      <StudioField
+        label="Glass"
+        htmlFor="glass"
+        hint="Floating turns menus, sidebars and dialogs into glass. Overklass does it to everything. A wallpaper shows it best."
+      >
+        <SettingSelect
+          id="glass"
+          ariaLabel="Glass"
+          ariaDescribedBy={hintId('glass')}
+          value={glassLevel(theme)}
+          options={GLASS_OPTIONS}
+          onChange={(v) => setGlass(v as GlassLevel)}
+        />
+      </StudioField>
       </SettingSection>
 
       <WallpaperField api={api} />

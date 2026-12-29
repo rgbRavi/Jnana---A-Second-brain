@@ -549,6 +549,7 @@ export interface Plugin {
 export type ThemeBase = 'dark' | 'light'
 
 export type ThemeDensity = 'compact' | 'cozy' | 'comfortable'
+export type GlassLevel = 'off' | 'floating' | 'overklass'
 
 /** Stored CSS custom-property overrides, written onto the root element. */
 export interface ThemeTokens {
@@ -574,6 +575,8 @@ export interface ThemeTokens {
   '--motion-duration-base': string
   '--motion-duration-slow': string
   '--motion-ease': string
+  /** 0.2–1: how much of the surface colour glass keeps. */
+  '--glass-tint': string
 }
 
 /** Font role → font catalog id. Stored for forward-compat; not yet applied. */
@@ -614,8 +617,9 @@ export interface Theme {
   fonts: ThemeFonts
   density: ThemeDensity
   readingScale: number
-  /** Opt-in frosted-glass surfaces + accent gradient backdrop (AI view). Absent
-   *  on older themes and every preset — i.e. off by default. */
+  /** Glass surfaces. Absent on every preset — i.e. off by default. */
+  glass?: Exclude<GlassLevel, 'off'>
+  /** Read-only: the on/off switch of older themes. Read it through `glassLevel`. */
   glassEffects?: boolean
   /** A background image the user picked. Absent on every preset. When set it
    *  takes precedence over a plugin's backdrop — the user's own choice wins. */

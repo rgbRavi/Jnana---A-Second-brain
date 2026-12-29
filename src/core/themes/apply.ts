@@ -7,6 +7,7 @@
 import type { Theme } from '../../types'
 import { DENSITY_SCALE, FONTS } from './tokens'
 import { installedStack } from '../fonts/registry'
+import { glassLevel } from './glass'
 import { THEME_TOKEN_KEYS } from '../../lib/pluginThemes'
 
 const KNOWN_VARS = new Set<string>(THEME_TOKEN_KEYS)
@@ -141,7 +142,7 @@ export function applyVars(el: HTMLElement | null, theme: Theme): void {
   for (const [k, v] of Object.entries(vars)) if (k.startsWith('--')) el.style.setProperty(k, v)
   el.dataset.base = theme.base
   // main.css maps this to the --fx-* effect vars (solid when off).
-  el.dataset.glass = theme.glassEffects ? 'on' : 'off'
+  el.dataset.glass = glassLevel(theme)
 }
 
 // ─── WCAG contrast ──────────────────────────────────────────────────────────

@@ -14,6 +14,7 @@ export interface TokenDef {
   kind: TokenKind
   min?: number
   max?: number
+  step?: number
   /** The surface/text token this one is typically read against, for contrast hints. */
   pairWith?: string
 }
@@ -65,6 +66,11 @@ export const TOKEN_GROUPS: TokenGroup[] = [
       { k: '--radius-md', label: 'Medium', kind: 'px', min: 0, max: 24 },
       { k: '--radius-lg', label: 'Large', kind: 'px', min: 0, max: 32 },
     ],
+  },
+  {
+    id: 'glass',
+    label: 'Glass',
+    tokens: [{ k: '--glass-tint', label: 'Glass tint', kind: 'scale', min: 0.2, max: 1, step: 0.01 }],
   },
   {
     id: 'motion',

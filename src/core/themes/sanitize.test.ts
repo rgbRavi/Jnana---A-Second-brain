@@ -60,3 +60,18 @@ describe('sanitizeUserTheme', () => {
     expect(themeFingerprint(a)).not.toBe(themeFingerprint({ ...a, tokens: { ...a.tokens, '--accent': '#000001' } }))
   })
 })
+
+describe('glass level', () => {
+  const dark = themeFromPreset('dark')
+
+  it('converts the old switch and drops junk', () => {
+    const out = sanitizeUserTheme({ ...dark, glassEffects: true })!
+    expect(out.glass).toBe('overklass')
+    expect(out).not.toHaveProperty('glassEffects')
+    expect(sanitizeUserTheme({ ...dark, glass: 'nope' })).not.toHaveProperty('glass')
+  })
+
+  it('fingerprints an old-switch theme like its converted form', () => {
+    expect(themeFingerprint({ ...dark, glassEffects: true })).toBe(themeFingerprint({ ...dark, glass: 'overklass' }))
+  })
+})

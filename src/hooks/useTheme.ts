@@ -8,12 +8,13 @@
 // on boot, before the SQLite round-trip resolves (no flash of default).
 
 import { useEffect, useSyncExternalStore } from 'react'
-import type { SavedTheme, Theme } from '../types'
+import type { GlassLevel, SavedTheme, Theme } from '../types'
 import { eventBus } from '../lib/eventBus'
 import { toast } from '../lib/toast'
 import { logEvent } from '../lib/logger'
 import { registerCloseFlush } from '../core/closeGuard'
 import { applyVars, THEME_STORAGE_KEY } from '../core/themes/apply'
+import { glassLevel, withGlass } from '../core/themes/glass'
 import { PRESETS, swapBase, themeFromPreset } from '../core/themes/presets'
 import { MAX_THEME_NAME, sanitizeUserTheme, themeFingerprint } from '../core/themes/sanitize'
 import { sanitizeTokens } from '../lib/pluginThemes'
@@ -126,8 +127,9 @@ async function hydrate(): Promise<void> {
 
     const active = await getActiveTheme()
     if (active) {
-      applyVars(document.documentElement, active)
-      theme = active
+      const next = withGlass(active, glassLevel(active))
+      applyVars(document.documentElement, next)
+      theme = next
       themeVersion++
       persistMirror(theme)
     } else {
@@ -177,8 +179,8 @@ function setWallpaper(w: Theme['wallpaper']): void {
   commit({ ...theme, wallpaper: w ?? null })
 }
 
-function setGlassEffects(on: boolean): void {
-  commit({ ...theme, glassEffects: on })
+function setGlass(level: GlassLevel): void {
+  commit(withGlass(theme, level))
 }
 
 function setBase(base: Theme['base']): void {
@@ -204,7 +206,7 @@ function setRadius(v: number): void {
 }
 
 function pickPreset(id: string): void {
-  switchThemeWithUndo(() => commit({ ...themeFromPreset(id), glassEffects: theme.glassEffects }))
+  switchThemeWithUndo(() => commit(withGlass(themeFromPreset(id), glassLevel(theme))))
 }
 
 /** Run `apply` (a theme switch). If it discards unsaved custom work (no preset,
@@ -239,7 +241,7 @@ function importTheme(input: unknown): boolean {
 }
 
 function reset(): void {
-  switchThemeWithUndo(() => commit({ ...themeFromPreset('dark'), glassEffects: theme.glassEffects }))
+  switchThemeWithUndo(() => commit(withGlass(themeFromPreset('dark'), glassLevel(theme))))
 }
 
 /** Save the current theme under `name`. `replaceId` overwrites that custom theme in place. */
@@ -279,7 +281,7 @@ export interface UseThemeApi {
   setBase: (base: Theme['base']) => void
   setFont: (role: keyof Theme['fonts'], id: string) => void
   setRadius: (v: number) => void
-  setGlassEffects: (on: boolean) => void
+  setGlass: (level: GlassLevel) => void
   setWallpaper: (w: Theme['wallpaper']) => void
   patch: (obj: Partial<Pick<Theme, 'density' | 'readingScale'>>) => void
   pickPreset: (id: string) => void
@@ -305,7 +307,7 @@ export function useTheme(): UseThemeApi {
     setBase,
     setFont,
     setRadius,
-    setGlassEffects,
+    setGlass,
     setWallpaper,
     patch,
     pickPreset,

@@ -49,11 +49,13 @@ export function AdvancedTab({ api }: { api: UseThemeApi }) {
                 <SliderField
                   key={t.k}
                   label={t.label}
-                  value={parseInt(theme.tokens[k], 10) || 0}
+                  // Themes stored before a token existed lack it; 0.38 is the only scale token's default.
+                  value={t.kind === 'scale' ? Number(theme.tokens[k] ?? 0.38) : parseInt(theme.tokens[k], 10) || 0}
                   min={t.min ?? 0}
                   max={t.max ?? 100}
-                  suffix="px"
-                  onChange={(v) => setToken(k, `${v}px`)}
+                  step={t.step}
+                  suffix={t.kind === 'px' ? 'px' : ''}
+                  onChange={(v) => setToken(k, t.kind === 'px' ? `${v}px` : String(v))}
                 />
               )
             })}

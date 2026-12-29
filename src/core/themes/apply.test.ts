@@ -122,13 +122,18 @@ describe('apply.ts', () => {
 })
 
 describe('applyVars glass effects', () => {
-  it('stamps data-glass on/off from the theme (absent = off)', async () => {
+  it('stamps data-glass with the level (absent = off, old switch = overklass)', async () => {
     const { applyVars } = await import('./apply')
     const { themeFromPreset } = await import('./presets')
     const el = document.createElement('div')
-    applyVars(el, themeFromPreset('dark'))
+    const dark = themeFromPreset('dark')
+    applyVars(el, dark)
     expect(el.dataset.glass).toBe('off')
-    applyVars(el, { ...themeFromPreset('dark'), glassEffects: true })
-    expect(el.dataset.glass).toBe('on')
+    applyVars(el, { ...dark, glass: 'floating' })
+    expect(el.dataset.glass).toBe('floating')
+    applyVars(el, { ...dark, glass: 'overklass' })
+    expect(el.dataset.glass).toBe('overklass')
+    applyVars(el, { ...dark, glassEffects: true })
+    expect(el.dataset.glass).toBe('overklass')
   })
 })
